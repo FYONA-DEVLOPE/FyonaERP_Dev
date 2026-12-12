@@ -158,7 +158,7 @@ class _WhatsNewState extends State<_WhatsNew> with TickerProviderStateMixin {
         key: const Key('whats-new'),
         color: Colors.transparent,
         child: Container(
-          width: math.min(MediaQuery.sizeOf(context).width - 40, 420),
+          width: math.min(MediaQuery.sizeOf(context).width - 40, widget.route == UpdateRoute.windows ? 520 : 420),
           constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .8),
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
@@ -409,7 +409,7 @@ class _UpdatePromptState extends ConsumerState<_UpdatePrompt> with TickerProvide
         key: Key(u.forced ? 'update-forced' : 'update-optional'),
         color: Colors.transparent,
         child: Container(
-          width: math.min(MediaQuery.sizeOf(context).width - 40, 420),
+          width: math.min(MediaQuery.sizeOf(context).width - 40, widget.route == UpdateRoute.windows ? 520 : 420),
           constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .82),
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
@@ -440,6 +440,17 @@ class _UpdatePromptState extends ConsumerState<_UpdatePrompt> with TickerProvide
                 if (_progress != null) ...[
                   const SizedBox(height: 6),
                   LinearProgressIndicator(value: _progress, color: AppColors.primary, minHeight: 6, borderRadius: BorderRadius.circular(4)),
+                  const SizedBox(height: 8),
+                  // The computer: what happens next, so a closing window is
+                  // expected and not a surprise.
+                  if (widget.route == UpdateRoute.windows)
+                    Text(
+                      ar
+                          ? 'جارٍ تنزيل التحديث ${((_progress ?? 0) * 100).round()}٪ — بعد اكتماله يُثبَّت ويُعاد فتح FYONA تلقائياً.'
+                          : 'Downloading ${((_progress ?? 0) * 100).round()}% — FYONA will install it and open again by itself.',
+                      key: const Key('update-progress-text'),
+                      style: TextStyle(color: AppColors.textSecondary, fontSize: 13, height: 1.4),
+                    ),
                   const SizedBox(height: 6),
                 ],
                 if (_error != null)

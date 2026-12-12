@@ -136,6 +136,27 @@ try {
     $run = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).FYONA
     if ($run -notlike '*fyona_flutter.exe*') { throw "Run key: $run" }
   }
+  # Owner 12-12: an update started from inside FYONA asks nothing and opens
+  # FYONA again by itself. The same switches FYONA gives its setup
+  # (kWindowsUpdateArgs), while FYONA is open, as the merchant.
+  Check 'EXE: an update from inside FYONA installs without questions and opens FYONA again' {
+    $before = Get-Process fyona_flutter -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $before) { AsUser explorer.exe "`"$app`"" 60 | Out-Null; Start-Sleep 20; $before = Get-Process fyona_flutter | Select-Object -First 1 }
+    $was = $before.Id
+    $r = AsUser "$programs\product-1.0.0.exe" '/SILENT /SUPPRESSMSGBOXES /NORESTART /fyonaupdate=1' 300
+    if ($r -ne 0) { throw "setup answered $r" }
+    $end = (Get-Date).AddSeconds(90); $now = $null
+    while (-not $now) {
+      $now = Get-Process fyona_flutter -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $was } | Select-Object -First 1
+      if (-not $now -and (Get-Date) -gt $end) { Shot 'update-did-not-reopen'; throw 'FYONA did not open again' }
+      Start-Sleep 2
+    }
+    Start-Sleep 20
+    $now = Get-Process -Id $now.Id; if (-not $now.Responding) { throw 'opened again but not responding' }
+    if (Get-Process -Id $was -ErrorAction SilentlyContinue) { throw 'the old program is still running' }
+    Shot 'exe-after-update'
+    "closed $was, opened $($now.Id), window «$($now.MainWindowTitle)»"
+  }
   Stop-Fyona
   Check 'EXE: uninstalls' { Uninstall }
 

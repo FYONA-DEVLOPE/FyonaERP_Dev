@@ -63,3 +63,12 @@ Name: "{autodesktop}\FYONA ERP"; Filename: "{app}\fyona_flutter.exe"; Tasks: des
 
 [Run]
 Filename: "{app}\fyona_flutter.exe"; Description: "{cm:LaunchProgram,FYONA ERP}"; Flags: nowait postinstall skipifsilent
+; An update started from inside FYONA (owner 12-12): the setup runs without
+; questions and opens FYONA again by itself when it has finished.
+Filename: "{app}\fyona_flutter.exe"; Flags: nowait; Check: StartedByFyona
+
+[Code]
+function StartedByFyona: Boolean;
+begin
+  Result := ExpandConstant('{param:fyonaupdate|0}') = '1';
+end;

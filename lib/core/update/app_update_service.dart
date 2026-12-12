@@ -261,6 +261,10 @@ class PlayInAppUpdate {
 
 const _windowsKinds = {'.exe', '.msix'};
 
+/// How FYONA starts its own setup for an update: silent (progress only), no
+/// message boxes, no Windows restart, and «open FYONA again when done».
+const kWindowsUpdateArgs = ['/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/fyonaupdate=1'];
+
 /// Downloads the Windows package from the FYONA server into [dir] and
 /// returns it only after its size and SHA-256 were verified; a bad or
 /// partial file is removed.
@@ -298,7 +302,10 @@ Future<bool> launchWindowsPackage(File file) async {
     if (file.path.toLowerCase().endsWith('.msix')) {
       await Process.start('explorer.exe', [file.path], mode: ProcessStartMode.detached);
     } else {
-      await Process.start(file.path, const [], mode: ProcessStartMode.detached);
+      // Owner 12-12: no questions, a small progress window, and FYONA opens
+      // again by itself (the setup's own «fyonaupdate» switch). The setup
+      // closes this program before it replaces it.
+      await Process.start(file.path, kWindowsUpdateArgs, mode: ProcessStartMode.detached);
     }
     return true;
   } catch (_) {

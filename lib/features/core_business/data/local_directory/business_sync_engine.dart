@@ -1315,17 +1315,25 @@ extension BusinessSyncEngine on DirectoryDatabase {
       BusinessSyncConflict reason,
       String? winner,
       Map<String, Object?>? batch,
+      String key,
     })? earliest;
+    var floorAt = 0;
     void found(
       String op,
       int? seq,
       BusinessSyncConflict reason,
-      String? winner, {
+      String? winner,
+      String pk, {
       Map<String, Object?>? batch,
     }) {
       final at = seq ?? _syncNever;
-      if (earliest == null || at < earliest!.seq) {
-        earliest = (op: op, seq: at, reason: reason, winner: winner, batch: batch);
+      // One operation can cross several rows: which of them is taken first
+      // must not depend on the order this device happens to hold its rows.
+      final key = '${floorAt.toString().padLeft(3, '0')}|$pk';
+      if (earliest == null ||
+          at < earliest!.seq ||
+          at == earliest!.seq && key.compareTo(earliest!.key) < 0) {
+        earliest = (op: op, seq: at, reason: reason, winner: winner, batch: batch, key: key);
       }
     }
 
@@ -1338,6 +1346,7 @@ extension BusinessSyncEngine on DirectoryDatabase {
     final saved = await _syncGet(txn, 'floors_checked_through');
     final checked = int.tryParse(saved ?? '') ?? through;
     for (final floor in _syncFloors) {
+      floorAt++;
       final keys = _syncTables[floor.table]!;
       final columns = await _syncColumns(txn, floor.table);
       final touched = {
@@ -1432,7 +1441,7 @@ extension BusinessSyncEngine on DirectoryDatabase {
                       closed(state) &&
                       _syncAuthorSaw(e, floor.column) != null &&
                       _syncAuthorSaw(e, floor.column) != before)) {
-            found(op, seq, BusinessSyncConflict.dependent, previous);
+            found(op, seq, BusinessSyncConflict.dependent, previous, pk);
             break;
           }
           final crossed = await crossedAt(state, seq);
@@ -1451,6 +1460,7 @@ extension BusinessSyncEngine on DirectoryDatabase {
               seq,
               floor.reason,
               previous,
+              pk,
               // A batch taken below zero: the sale may only have drawn on the
               // wrong batch (see _syncReallotBatch).
               batch: floor.table == 'business_commerce_lots' &&
@@ -1734,7 +1744,10 @@ extension BusinessSyncEngine on DirectoryDatabase {
         final made = <String, Object?>{
           for (final MapEntry(:key, :value) in line.entries)
             if (columns.contains(key)) key: value,
-          'id': const Uuid().v5(fromId, 'fyona.sync.reallot.v1:$toLot'),
+          // Named by the sale line and the batch alone: a device that came
+          // to this batch from another of the sale's batch lines (it looked
+          // at the rows in another order) makes the very same row.
+          'id': const Uuid().v5(item, 'fyona.sync.reallot.v1:$toLot'),
           'lot_id': toLot,
           'quantity_micro': m.qty,
           'unit_cost_4': m.to['unit_cost_4'],
