@@ -72,3 +72,23 @@ function StartedByFyona: Boolean;
 begin
   Result := ExpandConstant('{param:fyonaupdate|0}') = '1';
 end;
+
+{ An update started from inside FYONA: FYONA closes itself after starting the
+  setup. A copy that is still there (a second window, one slow to close) is
+  ended here, before the files are looked at: on the Windows 10 and Windows 11
+  desktops of the lab the silent setup otherwise stopped at the open program
+  (exit code 5), 12-12. A setup the merchant opens by hand keeps Windows' own
+  «close the program» question. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code, Tries: Integer;
+begin
+  Result := '';
+  if not StartedByFyona then Exit;
+  for Tries := 1 to 3 do
+  begin
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM fyona_flutter.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Sleep(1500);
+    if Code <> 0 then Break;  { nothing left to close }
+  end;
+end;

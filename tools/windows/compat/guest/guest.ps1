@@ -143,7 +143,7 @@ try {
     $before = Get-Process fyona_flutter -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $before) { AsUser explorer.exe "`"$app`"" 60 | Out-Null; Start-Sleep 20; $before = Get-Process fyona_flutter | Select-Object -First 1 }
     $was = $before.Id
-    $r = AsUser "$programs\product-1.0.0.exe" '/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS /fyonaupdate=1' 300
+    $r = AsUser "$programs\product-1.0.0.exe" "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /FORCECLOSEAPPLICATIONS /fyonaupdate=1 /LOG=`"$lab\update-setup.log`"" 300
     if ($r -ne 0) { throw "setup answered $r" }
     $end = (Get-Date).AddSeconds(90); $now = $null
     while (-not $now) {
