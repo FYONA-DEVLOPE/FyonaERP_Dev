@@ -157,6 +157,11 @@ void main() {
     for (final d in devices) {
       expect(await d.db.syncOutbox(), isEmpty, reason: '$d sent everything');
     }
-  });
+  // 12-12: one decision in server order looks again after every cancelled
+  // operation, so this stress takes about half as long again (4 s → 6 s a
+  // seed on the build server). On Windows 11 ARM the x64 tests run translated
+  // and seed 101 passed the 30 s default: the time allowed is for that
+  // machine, not a limit of the app.
+  }, timeout: const Timeout(Duration(minutes: 3)));
   }
 }

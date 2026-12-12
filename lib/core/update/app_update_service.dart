@@ -263,7 +263,12 @@ const _windowsKinds = {'.exe', '.msix'};
 
 /// How FYONA starts its own setup for an update: silent (progress only), no
 /// message boxes, no Windows restart, and «open FYONA again when done».
-const kWindowsUpdateArgs = ['/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/fyonaupdate=1'];
+/// A copy of FYONA still open (kept in the tray, a second window) is closed
+/// by the setup itself: found on Windows 10/11 desktops 12-12, where the
+/// setup otherwise stopped at the open program («answered 5»).
+const kWindowsUpdateArgs = [
+  '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/CLOSEAPPLICATIONS', '/FORCECLOSEAPPLICATIONS', '/fyonaupdate=1',
+];
 
 /// Downloads the Windows package from the FYONA server into [dir] and
 /// returns it only after its size and SHA-256 were verified; a bad or
