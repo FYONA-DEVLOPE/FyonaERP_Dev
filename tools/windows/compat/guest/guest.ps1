@@ -136,6 +136,35 @@ try {
     $run = (Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Run).FYONA
     if ($run -notlike '*fyona_flutter.exe*') { throw "Run key: $run" }
   }
+  # Owner 12-12: «Continue with Google» opens Google directly; Google's answer
+  # comes back through FYONA's own address. Windows must hand that address to
+  # the FYONA already open (no second FYONA), which reads it from this file.
+  Check 'EXE: the address Google answers on reaches the open FYONA' {
+    $scheme = 'com.googleusercontent.apps.1008683392214-3gpvabn5vv0sfe2ubtbknth59n12j7fs'
+    if (-not (Get-Process fyona_flutter -ErrorAction SilentlyContinue)) { AsUser explorer.exe "`"$app`"" 60 | Out-Null; Start-Sleep 20 }
+    $before = @(Get-Process fyona_flutter).Count
+    Get-ChildItem "$env:LOCALAPPDATA\Temp" -Filter fyona-google-return.txt -Recurse -Depth 1 -ErrorAction SilentlyContinue | Remove-Item -Force
+    # The same three entries FYONA writes when the button is pressed.
+    $key = "HKCU:\Software\Classes\$scheme"
+    New-Item "$key\shell\open\command" -Force | Out-Null
+    Set-ItemProperty $key '(default)' 'URL:FYONA'
+    Set-ItemProperty $key 'URL Protocol' ''
+    Set-ItemProperty "$key\shell\open\command" '(default)' "`"$app`" `"%1`""
+    AsUser cmd.exe "/c start `"`" `"${scheme}:/oauth2redirect?state=lab-state&code=lab-code`"" 60 | Out-Null
+    $end = (Get-Date).AddSeconds(30); $got = $null
+    while (-not $got) {
+      $got = Get-ChildItem "$env:LOCALAPPDATA\Temp" -Filter fyona-google-return.txt -Recurse -Depth 1 -ErrorAction SilentlyContinue | Select-Object -First 1
+      if (-not $got -and (Get-Date) -gt $end) { throw 'the answer did not reach FYONA' }
+      Start-Sleep 1
+    }
+    $text = Get-Content $got.FullName -Raw
+    Remove-Item $got.FullName -Force
+    if ($text -notlike "*${scheme}:/oauth2redirect?state=lab-state&code=lab-code*") { throw "handed over: $text" }
+    Start-Sleep 3
+    $after = @(Get-Process fyona_flutter).Count
+    if ($after -ne $before) { throw "FYONA programs before $before, after $after" }
+    "one FYONA, answer handed over"
+  }
   # Owner 12-12: an update started from inside FYONA asks nothing and opens
   # FYONA again by itself. The same switches FYONA gives its setup
   # (kWindowsUpdateArgs), while FYONA is open, as the merchant.

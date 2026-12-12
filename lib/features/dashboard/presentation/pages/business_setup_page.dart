@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../../core/desktop/desktop_edition.dart';
 import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/router/route_names.dart';
@@ -305,11 +306,13 @@ class _BusinessSetupPageState extends ConsumerState<BusinessSetupPage> {
                 child: KeyedSubtree(
                   key: ValueKey(current),
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
-                    child: switch (current) {
+                    padding: _wide
+                        ? const EdgeInsets.fromLTRB(32, 36, 32, 28)
+                        : const EdgeInsets.fromLTRB(18, 20, 18, 18),
+                    child: _framed(switch (current) {
                       'activity' => _activityStep(context),
                       _ => _questionStep(context, _question!),
-                    },
+                    }),
                   ),
                 ),
               ),
@@ -323,19 +326,38 @@ class _BusinessSetupPageState extends ConsumerState<BusinessSetupPage> {
 
   // ── steps ──
 
+  /// The computer (owner 12-12): the same questions and the same buttons,
+  /// laid out as square cards in a centred column instead of rows as wide
+  /// as the window. The phone keeps its layout exactly.
+  bool get _wide => DesktopEdition.enabled;
+  static const double _wideWidth = 860;
+
+  Widget _framed(Widget child) => _wide
+      ? Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: _wideWidth), child: child),
+        )
+      : child;
+
   Widget _title(String text, {String? hint}) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(text,
               style: TextStyle(
-                  fontFamily: 'Cairo', fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textPrimary)),
+                  fontFamily: 'Cairo',
+                  fontSize: _wide ? 26 : 20,
+                  fontWeight: FontWeight.w900,
+                  color: AppColors.textPrimary)),
           if (hint != null)
             Padding(
-              padding: const EdgeInsets.only(top: 2),
+              padding: EdgeInsets.only(top: _wide ? 6 : 2),
               child: Text(hint,
-                  style: TextStyle(fontFamily: 'Cairo', fontSize: 12, color: AppColors.textTertiary)),
+                  style: TextStyle(
+                      fontFamily: 'Cairo',
+                      fontSize: _wide ? 14.5 : 12,
+                      color: _wide ? AppColors.textSecondary : AppColors.textTertiary)),
             ),
-          const SizedBox(height: 16),
+          SizedBox(height: _wide ? 24 : 16),
         ],
       );
 
@@ -344,8 +366,8 @@ class _BusinessSetupPageState extends ConsumerState<BusinessSetupPage> {
         children: [
           _title(ws(context, 'activityQ'), hint: ws(context, 'activityHint')),
           LayoutBuilder(builder: (context, c) {
-            final cols = c.maxWidth > 560 ? 4 : 3;
-            const gap = 10.0;
+            final cols = _wide ? (c.maxWidth > 700 ? 5 : 4) : (c.maxWidth > 560 ? 4 : 3);
+            final gap = _wide ? 14.0 : 10.0;
             final w = (c.maxWidth - gap * (cols - 1)) / cols;
             return Wrap(
               spacing: gap,
@@ -383,8 +405,8 @@ class _BusinessSetupPageState extends ConsumerState<BusinessSetupPage> {
           onLongPress: () => showWorkspaceExplanation(context,
               icon: wsActivityIcon(id), title: ws(context, 'act_$id'), body: ws(context, 'act_${id}_help')),
           child: Container(
-            height: 96,
-            padding: const EdgeInsets.all(8),
+            height: _wide ? 132 : 96,
+            padding: EdgeInsets.all(_wide ? 12 : 8),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(16),
               border: Border.all(
@@ -394,15 +416,16 @@ class _BusinessSetupPageState extends ConsumerState<BusinessSetupPage> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(wsActivityIcon(id), color: selected ? AppColors.primary : AppColors.textSecondary, size: 28),
-                const SizedBox(height: 6),
+                Icon(wsActivityIcon(id),
+                    color: selected ? AppColors.primary : AppColors.textSecondary, size: _wide ? 36 : 28),
+                SizedBox(height: _wide ? 10 : 6),
                 Text(ws(context, 'act_$id'),
                     textAlign: TextAlign.center,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                         fontFamily: 'Cairo',
-                        fontSize: 11.5,
+                        fontSize: _wide ? 14 : 11.5,
                         height: 1.25,
                         fontWeight: FontWeight.w700,
                         color: selected ? AppColors.primary : AppColors.textPrimary)),
@@ -425,12 +448,30 @@ class _BusinessSetupPageState extends ConsumerState<BusinessSetupPage> {
               icon: Icons.help_outline_rounded, title: ws(context, 'q_${q.id}'), body: ws(context, 'q_${q.id}_help')),
           child: _title(ws(context, 'q_${q.id}'), hint: ws(context, 'pickHint')),
         ),
-        for (final f in q.options) ...[
-          _option(context, q, f, picks.contains(f)),
-          const SizedBox(height: 8),
-        ],
-        const SizedBox(height: 4),
-        OutlinedButton.icon(
+        if (_wide)
+          Wrap(
+            spacing: 14,
+            runSpacing: 14,
+            children: [for (final f in q.options) _optionCard(context, q, f, picks.contains(f))],
+          )
+        else
+          for (final f in q.options) ...[
+            _option(context, q, f, picks.contains(f)),
+            const SizedBox(height: 8),
+          ],
+        SizedBox(height: _wide ? 22 : 4),
+        if (_wide)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: SizedBox(width: 300, child: _allButton(context, q, all)),
+          )
+        else
+          _allButton(context, q, all),
+      ],
+    );
+  }
+
+  Widget _allButton(BuildContext context, WorkspaceQuestion q, bool all) => OutlinedButton.icon(
           key: Key('ws-${q.id}-all'),
           onPressed: () => setState(() => _picks[q.id] = all ? <WorkspaceFeature>{} : q.options.toSet()),
           style: OutlinedButton.styleFrom(
@@ -443,8 +484,73 @@ class _BusinessSetupPageState extends ConsumerState<BusinessSetupPage> {
           icon: Icon(all ? Icons.check_circle_rounded : Icons.done_all_rounded),
           label: Text(ws(context, 'allAbove'),
               style: const TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w800)),
+        );
+
+  void _toggle(WorkspaceQuestion q, WorkspaceFeature f, bool on) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      final next = {..._picksOf(q)};
+      on ? next.remove(f) : next.add(f);
+      _picks[q.id] = next;
+    });
+  }
+
+  void _explain(BuildContext context, WorkspaceFeature f) => showWorkspaceExplanation(context,
+      icon: wsFeatureIcon(f),
+      title: wsFeatureName(f, arabic: wsArabic(context)),
+      body: ws(context, 'f_${f.name}_help'));
+
+  /// The computer's option: the same button as a square card.
+  Widget _optionCard(BuildContext context, WorkspaceQuestion q, WorkspaceFeature f, bool on) {
+    return SizedBox(
+      width: 200,
+      height: 156,
+      child: Material(
+        color: on ? AppColors.primary.withAlpha(22) : AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        child: InkWell(
+          key: Key('ws-opt-${f.name}'),
+          borderRadius: BorderRadius.circular(18),
+          onTap: () => _toggle(q, f, on),
+          onLongPress: () => _explain(context, f),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                  color: on ? AppColors.primary : AppColors.border, width: on ? 2 : 1),
+            ),
+            child: Column(
+              children: [
+                Align(
+                  alignment: AlignmentDirectional.topEnd,
+                  child: Icon(
+                    on ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                    size: 22,
+                    color: on ? AppColors.primary : AppColors.textTertiary,
+                  ),
+                ),
+                Icon(wsFeatureIcon(f),
+                    size: 38, color: on ? AppColors.primary : AppColors.textSecondary),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: Text(ws(context, 'o_${f.name}'),
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontFamily: 'Cairo',
+                          fontSize: 15,
+                          height: 1.3,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.textPrimary)),
+                ),
+              ],
+            ),
+          ),
         ),
-      ],
+      ),
     );
   }
 
@@ -455,18 +561,8 @@ class _BusinessSetupPageState extends ConsumerState<BusinessSetupPage> {
       child: InkWell(
         key: Key('ws-opt-${f.name}'),
         borderRadius: BorderRadius.circular(14),
-        onTap: () {
-          HapticFeedback.selectionClick();
-          setState(() {
-            final next = {..._picksOf(q)};
-            on ? next.remove(f) : next.add(f);
-            _picks[q.id] = next;
-          });
-        },
-        onLongPress: () => showWorkspaceExplanation(context,
-            icon: wsFeatureIcon(f),
-            title: wsFeatureName(f, arabic: wsArabic(context)),
-            body: ws(context, 'f_${f.name}_help')),
+        onTap: () => _toggle(q, f, on),
+        onLongPress: () => _explain(context, f),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
@@ -518,10 +614,13 @@ class _BusinessSetupPageState extends ConsumerState<BusinessSetupPage> {
         color: AppColors.surface,
         border: Border(top: BorderSide(color: AppColors.border)),
       ),
-      child: Row(
+      child: _framed(Row(
+        mainAxisAlignment: MainAxisAlignment.end,
         children: [
           if (_step > 0) ...[
-            Expanded(
+            _barSlot(
+              flex: 1,
+              width: 170,
               child: OutlinedButton(
                 key: const Key('ws-back'),
                 style: OutlinedButton.styleFrom(
@@ -532,8 +631,9 @@ class _BusinessSetupPageState extends ConsumerState<BusinessSetupPage> {
             ),
             const SizedBox(width: 8),
           ],
-          Expanded(
+          _barSlot(
             flex: 2,
+            width: 300,
             child: FilledButton(
               key: const Key('ws-next'),
               style: FilledButton.styleFrom(
@@ -550,7 +650,10 @@ class _BusinessSetupPageState extends ConsumerState<BusinessSetupPage> {
             ),
           ),
         ],
-      ),
+      )),
     );
   }
+
+  Widget _barSlot({required int flex, required double width, required Widget child}) =>
+      _wide ? SizedBox(width: width, child: child) : Expanded(flex: flex, child: child);
 }

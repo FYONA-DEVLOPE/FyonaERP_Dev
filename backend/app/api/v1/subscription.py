@@ -446,10 +446,19 @@ async def get_plans(db: AsyncSession = Depends(get_db)):
 async def complete_business_setup(
     org_id: str = Depends(get_current_org_id),
     db: AsyncSession = Depends(get_db),
+    request: Request = None,
 ):
     org = await _get_org(org_id, db)
-    snapshot = await _calc_status(org, db)
-    if not snapshot["sections"]["business"]["active"]:
+    from app.domain.services import desktop_edition as _desk
+    if _desk.is_desktop_request(request):
+        # A computer's Business is the computer Merchant plan (trial or
+        # paid), never the phone section: a new account on a computer was
+        # refused here and could not leave the questions (owner 12-12).
+        allowed = _desk.is_active(org, await _desk.load_config(db))
+    else:
+        snapshot = await _calc_status(org, db)
+        allowed = snapshot["sections"]["business"]["active"]
+    if not allowed:
         raise HTTPException(status_code=403, detail="Business subscription required")
     # Questions are intentionally deferred. Store completion per account,
     # not per device, so login/reinstall does not repeat the empty wizard.

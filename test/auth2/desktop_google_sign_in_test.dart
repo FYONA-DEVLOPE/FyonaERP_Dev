@@ -1,95 +1,134 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fyona_flutter/features/auth/auth2/desktop_google_sign_in.dart';
 import 'package:fyona_flutter/features/auth/auth2/social_sign_in.dart';
 
-/// The computer's «Continue with Google»: the page FYONA serves to the
-/// person's browser on this computer, and what it accepts back.
+/// The computer's «Continue with Google»: Google's own window straight away,
+/// and the answer Windows hands back to FYONA.
 void main() {
-  Future<HttpClientResponse> post(Uri base, Map<String, Object?> body,
-      {String? origin}) async {
-    final c = HttpClient();
-    final r = await c.postUrl(base.replace(path: '/done', query: ''));
-    r.headers.set('Origin', origin ?? 'http://localhost:${base.port}');
-    r.headers.contentType = ContentType.json;
-    r.write(jsonEncode(body));
-    final res = await r.close();
-    await res.drain<void>();
-    c.close(force: true);
-    return res;
-  }
+  late Directory dir;
+  late File back;
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('fyona-google');
+    back = File('${dir.path}/return.txt');
+  });
+  tearDown(() => dir.deleteSync(recursive: true));
 
-  Future<String> get(Uri u) async {
-    final c = HttpClient();
-    final res = await (await c.getUrl(u)).close();
-    final text = await utf8.decoder.bind(res).join();
-    c.close(force: true);
-    return '${res.statusCode}\n$text';
-  }
+  String jwt(Map<String, Object?> claims) =>
+      'h.${base64Url.encode(utf8.encode(jsonEncode(claims))).replaceAll('=', '')}.s';
 
-  test('the browser page gives the Google token back to FYONA', () async {
+  DesktopGoogleSignIn make({
+    required Future<bool> Function(Uri) open,
+    Future<Map<String, dynamic>> Function(Map<String, String>)? exchange,
+    Duration wait = const Duration(seconds: 5),
+  }) =>
+      DesktopGoogleSignIn(
+        open: open,
+        register: () async {},
+        exchange: exchange ?? (_) async => {'id_token': jwt({'name': 'Sara Ali'})},
+        returned: back,
+        wait: wait,
+        every: const Duration(milliseconds: 20),
+      );
+
+  test('the browser goes straight to Google: no page of FYONA in between', () async {
     late Uri opened;
-    final g = DesktopGoogleSignIn(open: (u) async {
-      opened = u;
-      final secret = u.queryParameters['s']!;
-      final page = await get(u);
-      expect(page, startsWith('200'));
-      expect(page, contains('/app.js'));
-      final js = await get(u.replace(path: '/app.js', query: ''));
-      expect(js, contains('fyonaerp.firebaseapp.com'));
-      expect(js, contains('signInWithPopup'));
-      // Someone else on this computer, without the secret or from another
-      // page, is refused and does not end the sign-in.
-      expect((await get(u.replace(query: 's=wrong'))).startsWith('403'), true);
-      expect((await post(u, {'s': 'wrong', 'id_token': 'x'})).statusCode, 403);
-      expect(
-          (await post(u, {'s': secret, 'id_token': 'x'},
-                  origin: 'http://evil.example'))
-              .statusCode,
-          403);
-      expect(
-          (await post(u, {'s': secret, 'id_token': 'tok.en.value', 'name': 'Sara'}))
-              .statusCode,
-          204);
+    late Map<String, String> sent;
+    final g = make(
+      open: (u) async {
+        opened = u;
+        // What Windows starts FYONA with when Google comes back.
+        back.writeAsStringSync(
+            '"C:\\Program Files\\FYONA\\fyona_flutter.exe" "${DesktopGoogleSignIn.redirect}?state=${u.queryParameters['state']}&code=4%2F0Acode&scope=email"');
+        return true;
+      },
+      exchange: (form) async {
+        sent = form;
+        return {'id_token': jwt({'name': 'Sara Ali', 'email': 'a@b.c'})};
+      },
+    );
+    final cred = await g.signIn();
+    expect(opened.host, 'accounts.google.com');
+    expect(opened.scheme, 'https');
+    expect(opened.queryParameters['client_id'], kGoogleIosClientId);
+    expect(opened.queryParameters['redirect_uri'], DesktopGoogleSignIn.redirect);
+    expect(opened.queryParameters['response_type'], 'code');
+    expect(opened.queryParameters['prompt'], 'select_account');
+    expect(opened.queryParameters['code_challenge_method'], 'S256');
+    // Only this FYONA can finish: the code goes with the half it kept.
+    expect(sent['code'], '4/0Acode');
+    expect(sent['client_id'], kGoogleIosClientId);
+    expect(sent.containsKey('client_secret'), false);
+    expect(
+        base64Url.encode(sha256.convert(ascii.encode(sent['code_verifier']!)).bytes).replaceAll('=', ''),
+        opened.queryParameters['code_challenge']);
+    expect(cred.provider, 'google');
+    expect(cred.idToken, startsWith('h.'));
+    expect(cred.fullName, 'Sara Ali');
+    expect(back.existsSync(), false, reason: 'read once and removed');
+  });
+
+  test('an answer to another attempt is not taken; the right one is', () async {
+    final g = make(open: (u) async {
+      back.writeAsStringSync('${DesktopGoogleSignIn.redirect}?state=someone-else&code=stolen');
+      Future<void>.delayed(const Duration(milliseconds: 150), () {
+        back.writeAsStringSync(
+            '${DesktopGoogleSignIn.redirect}?state=${u.queryParameters['state']}&code=mine');
+      });
       return true;
+    }, exchange: (form) async {
+      expect(form['code'], 'mine');
+      return {'id_token': jwt({})};
     });
     final cred = await g.signIn();
-    expect(opened.host, 'localhost');
-    expect(cred.provider, 'google');
-    expect(cred.idToken, 'tok.en.value');
-    expect(cred.fullName, 'Sara');
+    expect(cred.fullName, isNull);
   });
 
-  test('cancel on the page ends quietly; no answer ends quietly too', () async {
-    final a = DesktopGoogleSignIn(open: (u) async {
-      await post(u, {'s': u.queryParameters['s'], 'cancel': true});
+  test('a leftover answer from before is removed before Google opens', () async {
+    back.writeAsStringSync('${DesktopGoogleSignIn.redirect}?state=old&code=old');
+    final g = make(
+      open: (u) async {
+        expect(back.existsSync(), false);
+        return true;
+      },
+      wait: const Duration(milliseconds: 200),
+    );
+    await expectLater(g.signIn(), throwsA(isA<SocialSignInCancelled>()));
+  });
+
+  test('the person refuses at Google, or closes the window: cancelled', () async {
+    final refused = make(open: (u) async {
+      back.writeAsStringSync(
+          '${DesktopGoogleSignIn.redirect}?error=access_denied&state=${u.queryParameters['state']}');
       return true;
     });
-    await expectLater(a.signIn(), throwsA(isA<SocialSignInCancelled>()));
-    final b = DesktopGoogleSignIn(
-        open: (_) async => true, wait: const Duration(milliseconds: 200));
-    await expectLater(b.signIn(), throwsA(isA<SocialSignInCancelled>()));
+    await expectLater(refused.signIn(), throwsA(isA<SocialSignInCancelled>()));
+    final closed = make(open: (_) async => true, wait: const Duration(milliseconds: 200));
+    await expectLater(closed.signIn(), throwsA(isA<SocialSignInCancelled>()));
   });
 
-  test('a browser that cannot be opened is an error, not a silent wait',
-      () async {
-    final g = DesktopGoogleSignIn(open: (_) async => false);
-    await expectLater(g.signIn(), throwsA(isA<SocialSignInFailed>()));
-  });
-
-  test('the page speaks the app language', () async {
-    for (final ar in [true, false]) {
-      final g = DesktopGoogleSignIn(
-          arabic: ar,
-          open: (u) async {
-            final page = await get(u);
-            expect(page.contains('dir="rtl"'), ar);
-            await post(u, {'s': u.queryParameters['s'], 'cancel': true});
-            return true;
-          });
-      await expectLater(g.signIn(), throwsA(isA<SocialSignInCancelled>()));
+  test('no browser, Google refusing the code, no network: a clear failure', () async {
+    await expectLater(make(open: (_) async => false).signIn(),
+        throwsA(isA<SocialSignInFailed>().having((e) => e.code, 'code', 'browser_not_opened')));
+    Future<bool> ok(Uri u) async {
+      back.writeAsStringSync('${DesktopGoogleSignIn.redirect}?state=${u.queryParameters['state']}&code=c');
+      return true;
     }
+
+    await expectLater(make(open: ok, exchange: (_) async => {'error': 'invalid_grant'}).signIn(),
+        throwsA(isA<SocialSignInFailed>().having((e) => e.code, 'code', 'invalid_grant')));
+    await expectLater(make(open: ok, exchange: (_) async => throw const SocketException('x')).signIn(),
+        throwsA(isA<SocialSignInFailed>().having((e) => e.code, 'code', 'network')));
+  });
+
+  test('the address is FYONA\'s own Google address, read out of the command line', () {
+    expect(DesktopGoogleSignIn.scheme,
+        'com.googleusercontent.apps.1008683392214-3gpvabn5vv0sfe2ubtbknth59n12j7fs');
+    final u = DesktopGoogleSignIn.returnedUri('"C:\\a b\\fyona_flutter.exe" "${DesktopGoogleSignIn.redirect}?code=1&state=2" --x');
+    expect(u!.queryParameters, {'code': '1', 'state': '2'});
+    expect(DesktopGoogleSignIn.returnedUri('fyona_flutter.exe --background'), isNull);
   });
 }

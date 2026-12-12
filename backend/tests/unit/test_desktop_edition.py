@@ -164,3 +164,59 @@ def test_merchant_check_honours_the_computer_plan_on_computers_only():
         require_merchant_subscription(org)
     finally:
         desk._PLATFORM.reset(token)
+
+
+@pytest.mark.asyncio
+async def test_a_new_account_on_a_computer_finishes_the_business_questions(monkeypatch):
+    """Owner 12-12: a new account on a computer (computer trial, no phone
+    Business section) was refused at the end of the questions: ✕ and «تخطي»
+    answered «network error». The phone keeps its own rule."""
+    from fastapi import HTTPException
+    from app.api.v1 import subscription as sub
+
+    class Db:
+        commits = 0
+
+        async def commit(self):
+            self.commits += 1
+
+    cfg = _cfg(enabled=True, days=5)
+    org = _org({}, business_setup_completed=False)
+    desk.start_trial(org, cfg)
+    assert desk.is_active(org, cfg)
+
+    async def get_org(_id, _db):
+        return org
+
+    async def load_config(_db):
+        return cfg
+
+    async def phone_status(_org, _db):
+        return {"sections": {"business": {"active": False}}}
+
+    monkeypatch.setattr(sub, "_get_org", get_org)
+    monkeypatch.setattr(sub, "_calc_status", phone_status)
+    monkeypatch.setattr(desk, "load_config", load_config)
+    computer = SimpleNamespace(headers={"X-Device-Platform": "windows"})
+    phone = SimpleNamespace(headers={"X-Device-Platform": "android"})
+
+    db = Db()
+    await sub.complete_business_setup(org_id="o", db=db, request=computer)
+    assert org.business_setup_completed is True and db.commits == 1
+
+    # The same account on a phone: the phone section decides, as before.
+    org.business_setup_completed = False
+    with pytest.raises(HTTPException) as refused:
+        await sub.complete_business_setup(org_id="o", db=Db(), request=phone)
+    assert refused.value.status_code == 403 and org.business_setup_completed is False
+
+    # A computer without a plan (trial ended, nothing paid) is still refused.
+    bare = _org({}, business_setup_completed=False)
+
+    async def get_bare(_id, _db):
+        return bare
+
+    monkeypatch.setattr(sub, "_get_org", get_bare)
+    with pytest.raises(HTTPException):
+        await sub.complete_business_setup(org_id="o", db=Db(), request=computer)
+    assert bare.business_setup_completed is False
