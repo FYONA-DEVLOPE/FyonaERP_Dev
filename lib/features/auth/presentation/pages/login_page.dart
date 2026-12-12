@@ -127,6 +127,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
   Future<void> _social({required bool apple}) async {
     if (!await _ensureOnline() || !mounted) return;
+    desktopSignInArabic = Localizations.localeOf(context).languageCode == 'ar';
     setState(() => _socialBusy = true);
     final notifier = ref.read(authProvider.notifier);
     try {

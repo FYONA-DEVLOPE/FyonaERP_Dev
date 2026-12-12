@@ -6,6 +6,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../../../core/desktop/desktop_edition.dart';
+import 'desktop_google_sign_in.dart';
+
 /// Public OAuth web client of project `fyonaerp` (not a secret): Google
 /// returns an ID token whose `aud` is this client; the backend verifies it.
 const String kGoogleWebClientId =
@@ -43,10 +46,12 @@ class SocialSignInFailed implements Exception {
   String toString() => 'SocialSignInFailed($code)';
 }
 
-/// Google on Android and iPhone/iPad (owner 05-12); Apple only on iOS.
+/// Google on Android and iPhone/iPad (owner 05-12) and on the computer
+/// (owner 12-12); Apple only on iOS.
 bool get googleSignInAvailable =>
     defaultTargetPlatform == TargetPlatform.android ||
-    defaultTargetPlatform == TargetPlatform.iOS;
+    defaultTargetPlatform == TargetPlatform.iOS ||
+    DesktopEdition.enabled;
 bool get appleSignInAvailable => defaultTargetPlatform == TargetPlatform.iOS;
 
 abstract class SocialSignIn {
@@ -129,4 +134,22 @@ class NativeSocialSignIn implements SocialSignIn {
   }
 }
 
-final socialSignInProvider = Provider<SocialSignIn>((ref) => NativeSocialSignIn());
+/// The computer: Google in the person's browser (see [DesktopGoogleSignIn]).
+class DesktopSocialSignIn implements SocialSignIn {
+  const DesktopSocialSignIn();
+
+  @override
+  Future<SocialCredential> google() => DesktopGoogleSignIn(
+        arabic: desktopSignInArabic,
+      ).signIn();
+
+  @override
+  Future<SocialCredential> apple() async =>
+      throw const SocialSignInFailed('not_available');
+}
+
+/// The app's own language (set by the login page before the browser opens).
+bool desktopSignInArabic = true;
+
+final socialSignInProvider = Provider<SocialSignIn>((ref) =>
+    DesktopEdition.enabled ? const DesktopSocialSignIn() : NativeSocialSignIn());

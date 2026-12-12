@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_flags.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -229,7 +230,7 @@ class PhoneField extends StatelessWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(c.flagEmoji, style: const TextStyle(fontSize: 20)),
+                      Text(c.flagEmoji, style: flagTextStyle(20)),
                       const SizedBox(width: 6),
                       Text(
                         '+${c.phoneCode}',
@@ -340,7 +341,7 @@ class _CountrySheetState extends State<_CountrySheet> {
                   return ListTile(
                     key: Key('country_${c.countryCode}'),
                     dense: true,
-                    leading: Text(c.flagEmoji, style: const TextStyle(fontSize: 22)),
+                    leading: Text(c.flagEmoji, style: flagTextStyle(22)),
                     title: Text(
                       countryDisplayName(c, lang),
                       style: TextStyle(

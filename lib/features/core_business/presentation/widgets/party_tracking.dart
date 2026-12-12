@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_flags.dart';
 import '../../../../shared/widgets/link_lookup_result.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -331,7 +332,7 @@ class _TrackingDialogState extends ConsumerState<_TrackingDialog> {
                           return ListTile(
                             leading: Text(
                               c.flagEmoji,
-                              style: const TextStyle(fontSize: 25),
+                              style: flagTextStyle(25),
                             ),
                             title: Text(
                               name(c),
@@ -480,7 +481,7 @@ class _TrackingDialogState extends ConsumerState<_TrackingDialog> {
                                 children: [
                                   Text(
                                     _country.flagEmoji,
-                                    style: const TextStyle(fontSize: 22),
+                                    style: flagTextStyle(22),
                                   ),
                                   const SizedBox(width: 4),
                                   Text('+${_country.phoneCode}'),

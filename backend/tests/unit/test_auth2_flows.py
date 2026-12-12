@@ -260,6 +260,70 @@ class TestRegisterAndLogin:
         r = await _login(env, DeviceKey(), signed=False)
         assert r.status_code == 409 and r.json()["detail"]["code"] == "device_limit"
 
+    async def test_device_places_are_counted_exactly(self, env, monkeypatch):
+        """Owner 12-12: the number of places an account uses is exact on
+        every device, at every moment. What the sessions screen lists is
+        what the server counts; the refusal names the devices that hold the
+        places; a place freed by signing a device out is free at once; the
+        same device coming back never takes a second place."""
+        monkeypatch.setattr(env.settings, "MAX_ACTIVE_SESSIONS", 2)
+        first, second, third = DeviceKey(), DeviceKey(), DeviceKey()
+        first.name, second.name, third.name = "Shop phone", "Office computer", "Tablet"
+        a_auth = await register(env, first)
+
+        async def from_wa(start):
+            return env.wa.last_code
+
+        async def sessions():
+            r = await env.client.get("/auth/sessions", headers=auth_headers(a_auth, first))
+            assert r.status_code == 200, r.text
+            return r.json()
+
+        # The first device signing in again uses its own place.
+        assert (await _login(env, first)).status_code == 200
+        assert len(await sessions()) == 1
+
+        # A second device takes the second place.
+        vid = (await _login(env, second, signed=False)).json()["verification_id"]
+        _start, r = await _verify_new_device(env, second, vid, "whatsapp", from_wa)
+        assert r.status_code == 200, r.text
+        listed = await sessions()
+        assert len(listed) == 2 and listed[0]["session_limit"] == 2
+
+        # A third device: refused, and told which devices hold the places.
+        r = await _login(env, third, signed=False)
+        assert r.status_code == 409, r.text
+        d = r.json()["detail"]
+        assert d["code"] == "device_limit" and d["limit"] == 2
+        assert sorted(d["devices"]) == ["Office computer", "Shop phone"]
+        assert "Shop phone" in d["message_ar"] and "Office computer" in d["message_ar"]
+        assert "2 من 2" in d["message_ar"] and "2 of 2" in d["message_en"]
+        # The refusal changed nothing: still exactly two.
+        assert len(await sessions()) == 2
+
+        # A wrong password learns nothing about the account's devices.
+        r = await _login(env, third, password="wrong-password-1", signed=False)
+        assert r.status_code == 401 and "devices" not in r.json()["detail"]
+
+        # The owner signs the second device out: its place is free at once.
+        other = next(x for x in listed if not x["is_primary"])
+        r = await env.client.post("/auth/sessions/logout", json={"session_id": other["id"]},
+                                  headers=auth_headers(a_auth, first))
+        assert r.status_code == 200, r.text
+        assert len(await sessions()) == 1
+        r = await _login(env, third, signed=False)
+        assert r.status_code == 202, r.text
+        _start, r = await _verify_new_device(env, third, r.json()["verification_id"],
+                                             "whatsapp", from_wa)
+        assert r.status_code == 200, r.text
+        names = sorted(x["device_info"] for x in await sessions())
+        assert len(names) == 2
+
+        # The device that was signed out is a new device again: refused now.
+        r = await _login(env, second, signed=False)
+        assert r.status_code == 409
+        assert sorted(r.json()["detail"]["devices"]) == ["Shop phone", "Tablet"]
+
     async def test_legacy_bcrypt_hash_is_rehashed(self, env):
         dev = DeviceKey()
         await register(env, dev)

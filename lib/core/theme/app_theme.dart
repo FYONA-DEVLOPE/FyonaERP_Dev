@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../desktop/desk_flags.dart';
 import 'app_colors.dart';
 import 'app_radius.dart';
 import 'opaque_page_transitions.dart';
@@ -12,6 +13,7 @@ class AppTheme {
       useMaterial3: true,
       brightness: Brightness.dark,
       fontFamily: 'Cairo',
+      fontFamilyFallback: deskFlagFallback,
       scaffoldBackgroundColor: AppColors.background,
 
       colorScheme:  ColorScheme.dark(
@@ -272,6 +274,7 @@ class AppTheme {
       useMaterial3: true,
       brightness: Brightness.light,
       fontFamily: 'Cairo',
+      fontFamilyFallback: deskFlagFallback,
       scaffoldBackgroundColor: AppColors.backgroundLight,
 
       colorScheme: const ColorScheme.light(

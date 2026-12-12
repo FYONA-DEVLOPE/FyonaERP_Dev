@@ -191,6 +191,9 @@ flutter:
           weight: 800
         - asset: assets/fonts/Cairo-900.ttf
           weight: 900
+    - family: FyonaFlags
+      fonts:
+        - asset: assets/fonts/TwemojiCountryFlags.ttf
     - family: Phosphor
       fonts:
         - asset: assets/fonts/phosphor/Phosphor-Regular.ttf

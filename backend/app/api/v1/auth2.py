@@ -335,6 +335,33 @@ async def _new_device_hint(db: AsyncSession, ch: OtpChallenge) -> Optional[str]:
     return phone_hint(user.phone_e164) if user is not None else None
 
 
+async def _device_limit(db: AsyncSession, user: User, limit: int) -> AuthError:
+    """The refusal names the devices that hold the account's places (owner
+    12-12): the person has just proved who they are (password / Google /
+    Apple), and «you reached the limit» alone does not say which device to
+    sign out — least of all when the device in their hand is not one of
+    them. Names only; nothing that identifies a device to a stranger."""
+    extra: dict = {"limit": limit}
+    try:
+        rows = await _svc(db).live_sessions(user.id)
+        names = []
+        for s in rows:
+            name = " ".join(str(s.custom_name or s.device_name or s.device_model
+                                or "").split())[:40]
+            names.append(name or "—")
+        if names:
+            extra["devices"] = names
+            ar, en = a2.MESSAGES["device_limit"]
+            listed_ar = "، ".join(f"«{n}»" for n in names)
+            listed_en = ", ".join(f"“{n}”" for n in names)
+            extra["message_ar"] = f"{ar}. الأجهزة المسجّلة الآن ({len(names)} من {limit}): {listed_ar}"
+            extra["message_en"] = (f"{en} Signed in now ({len(names)} of {limit}): "
+                                   f"{listed_en}")
+    except Exception:  # noqa: BLE001 — the refusal itself must never fail
+        logger.exception("device_limit_names_failed")
+    return AuthError("device_limit", 409, extra=extra)
+
+
 async def _issue(db: AsyncSession, request: Request, user: User, dev) -> dict:
     """Tokens + session for a trusted device (3-device cap enforced)."""
     from app.api.v1.auth import _client_info
@@ -350,7 +377,7 @@ async def _issue(db: AsyncSession, request: Request, user: User, dev) -> dict:
             fingerprint=dev.device_id,
         )
     except SessionLimitReached as exc:
-        raise AuthError("device_limit", 409, extra={"limit": exc.limit})
+        raise await _device_limit(db, user, exc.limit)
     now = a2.utcnow()
     user.last_login_at = now
     dev.last_seen = now
@@ -414,7 +441,7 @@ async def _ensure_slot(db: AsyncSession, user: User, device_id: str) -> None:
     try:
         await _svc(db).ensure_session_slot(user.id, device_id, owner_device=owner)
     except SessionLimitReached as exc:
-        raise AuthError("device_limit", 409, extra={"limit": exc.limit})
+        raise await _device_limit(db, user, exc.limit)
 
 
 # ── Device nonce ──

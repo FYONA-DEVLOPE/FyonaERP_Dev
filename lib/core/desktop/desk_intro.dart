@@ -13,12 +13,21 @@ import 'desktop_frame.dart' show DeskColors;
 /// The computer edition's opening (owner 11-12): liver red, the FYONA mark
 /// and a soft sound — once every 3 days, never on phones. A click or any
 /// key skips it.
+///
+/// The way out is calm (owner 12-12): the scene does not cut to the app. The
+/// curtain thins out over [leave] while the app underneath settles into
+/// place, and a skip leaves the same way, only a little quicker.
 class DeskIntroGate extends StatefulWidget {
   const DeskIntroGate({super.key, required this.child});
   final Widget child;
 
   static const _key = 'desk_intro_shown_at';
   static const every = Duration(days: 3);
+
+  /// How long the curtain takes to lift when the scene ends by itself, and
+  /// when the person skips it.
+  static const leave = Duration(milliseconds: 1100);
+  static const leaveOnSkip = Duration(milliseconds: 620);
 
   /// Whether the intro is due (pure, for tests).
   static bool due(DateTime? last, DateTime now) =>
@@ -29,11 +38,17 @@ class DeskIntroGate extends StatefulWidget {
 }
 
 class _DeskIntroGateState extends State<DeskIntroGate>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 4400),
   );
+  // The lift: 0 = the scene covers the app, 1 = the app alone.
+  late final AnimationController _out = AnimationController(
+    vsync: this,
+    duration: DeskIntroGate.leave,
+  );
+  bool _leaving = false;
   bool _show = false;
   bool _done = false;
 
@@ -62,7 +77,18 @@ class _DeskIntroGateState extends State<DeskIntroGate>
     } catch (_) {}
     if (!mounted) return;
     unawaited(playMotionSound('audio/desk_intro.wav', volume: .55));
-    _c.forward().whenComplete(() {
+    // The scene is told by .88 of its clock; the rest runs under the lift.
+    _c.animateTo(.88).whenComplete(() {
+      if (mounted) _leave(DeskIntroGate.leave);
+    });
+  }
+
+  void _leave(Duration d) {
+    if (_done || _leaving) return;
+    _leaving = true;
+    if (_c.value < 1) unawaited(_c.forward().orCancel.catchError((_) {}));
+    _out.duration = d;
+    _out.forward().whenComplete(() {
       if (mounted) setState(_finish);
     });
   }
@@ -73,13 +99,14 @@ class _DeskIntroGateState extends State<DeskIntroGate>
   }
 
   void _skip() {
-    if (_done) return;
-    _c.stop();
-    setState(_finish);
+    if (_done || _leaving) return;
+    // The scene keeps moving while it thins out: no frozen picture, no cut.
+    _leave(DeskIntroGate.leaveOnSkip);
   }
 
   @override
   void dispose() {
+    _out.dispose();
     _c.dispose();
     super.dispose();
   }
@@ -90,8 +117,18 @@ class _DeskIntroGateState extends State<DeskIntroGate>
     return Stack(
       textDirection: TextDirection.ltr,
       children: [
-        // The app builds underneath so it is ready when the curtain lifts.
-        Positioned.fill(child: widget.child),
+        // The app builds underneath so it is ready when the curtain lifts,
+        // and settles into place as it appears.
+        Positioned.fill(
+          child: AnimatedBuilder(
+            animation: _out,
+            child: widget.child,
+            builder: (context, child) {
+              final v = Curves.easeOutCubic.transform(_out.value);
+              return Transform.scale(scale: 1.025 - .025 * v, child: child);
+            },
+          ),
+        ),
         Positioned.fill(
           child: Focus(
             autofocus: true,
@@ -106,8 +143,9 @@ class _DeskIntroGateState extends State<DeskIntroGate>
               child: Material(
                 type: MaterialType.transparency,
                 child: AnimatedBuilder(
-                  animation: _c,
-                  builder: (context, _) => _IntroScene(t: _c.value),
+                  animation: Listenable.merge([_c, _out]),
+                  builder: (context, _) =>
+                      _IntroScene(t: _c.value, lift: _out.value),
                 ),
               ),
             ),
@@ -119,8 +157,11 @@ class _DeskIntroGateState extends State<DeskIntroGate>
 }
 
 class _IntroScene extends StatelessWidget {
-  const _IntroScene({required this.t});
+  const _IntroScene({required this.t, required this.lift});
   final double t;
+
+  /// 0 = the scene is whole, 1 = gone.
+  final double lift;
 
   static double _seg(
     double t,
@@ -133,16 +174,17 @@ class _IntroScene extends StatelessWidget {
   Widget build(BuildContext context) {
     // 0–.18 light rises · .04–.36 particles gather, rings draw · .30 flash ·
     // .30–.56 logo focuses in · .50–.70 sweep + orbit · .52–.74 FYONA ERP ·
-    // .88–1 curtain lifts.
-    final lift = _seg(t, .88, 1, Curves.easeInCubic);
+    // then the curtain lifts on its own clock ([lift]).
+    final fade = Curves.easeInOutSine.transform(lift.clamp(0.0, 1.0));
+    final grow = Curves.easeOutCubic.transform(lift.clamp(0.0, 1.0));
     final glow = _seg(t, 0, .18);
     final words = _seg(t, .52, .74, Curves.easeOutQuart);
     final erp = _seg(t, .62, .78, Curves.easeOutBack);
     final line = _seg(t, .68, .84, Curves.easeInOutCubic);
     return Opacity(
-      opacity: 1 - lift,
+      opacity: 1 - fade,
       child: Transform.scale(
-        scale: 1 + lift * .08,
+        scale: 1 + grow * .05,
         child: DecoratedBox(
           decoration: const BoxDecoration(
             gradient: RadialGradient(

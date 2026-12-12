@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_flags.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -388,7 +389,7 @@ class _PhoneEntryPageState extends ConsumerState<PhoneEntryPage> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(_flagOf(_selected.iso), style: const TextStyle(fontSize: 20)),
+            Text(_flagOf(_selected.iso), style: flagTextStyle(20)),
             const SizedBox(width: 8),
             Text(
               _selected.cc,
