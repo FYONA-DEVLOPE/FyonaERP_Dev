@@ -140,3 +140,27 @@ async def test_upload_publishes_a_required_update(env, monkeypatch, tmp_path):
         u = (await c.get("/app/update", params={"platform": platform, "build": 21})).json()["data"]["update"]
         assert u["kind"] == "forced" and u["file_ext"] == ext and u["build"] == 22
     assert (await c.get("/app/update", params={"platform": "windows", "build": 6232})).json()["data"]["update"] is None
+
+
+@pytest.mark.asyncio
+async def test_one_sync_rule_once_required(env, monkeypatch):
+    """A copy on the older rule exchanges nothing once the newer rule is
+    required; nothing changes before that, and nothing for updated copies."""
+    await register(env, DeviceKey())
+    h = await _as_admin(env, monkeypatch)
+    c = env.client
+
+    async def relay(rule=None):
+        headers = dict(h) | ({"X-Sync-Rule": str(rule)} if rule else {})
+        return (await c.post("/business-relay/pull", headers=headers, json={"replica_id": "x"})).status_code
+
+    assert (await c.get("/admin/sync-rule", headers=h)).json()["data"]["required"] == 0
+    assert await relay() != 426 and await relay(2) != 426
+    assert (await c.put("/admin/sync-rule", json={"required": 2})).status_code in (401, 403)
+    assert (await c.put("/admin/sync-rule", headers=h, json={"required": 2})).json()["data"]["required"] == 2
+    r = await c.post("/business-relay/push", headers=h, json={"replica_id": "x", "items": []})
+    assert r.status_code == 426 and r.json()["detail"]["code"] == "update_required"
+    assert await relay(1) == 426 and await relay("x") == 426
+    assert await relay(2) != 426 and await relay(3) != 426
+    await c.put("/admin/sync-rule", headers=h, json={"required": 0})
+    assert await relay() != 426

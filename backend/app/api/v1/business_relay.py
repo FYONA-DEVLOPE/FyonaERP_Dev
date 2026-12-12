@@ -6,7 +6,9 @@ See app.domain.services.business_relay for the contract.
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+import time
+
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,7 +22,44 @@ from app.core.database import get_db
 from app.core import relay_wake, schema_once, sync_wake
 from app.domain.services import business_relay as relay
 
-router = APIRouter()
+# The rule every device decides conflicts by (docs/BUSINESS_SYNC_ENGINE.md).
+# 1 = the builds before 12-12; 2 = server order + batch move, the same on
+# Android, iPhone and the computer. Two devices on different rules can keep
+# different books after offline sales collide, so once the admin requires a
+# rule, a copy still on an older one exchanges nothing until it is updated
+# (its work stays on the device and is sent after the update).
+SYNC_RULE_KEY = "sync_rule_required"
+_rule = {"at": 0.0, "value": 0}
+
+
+async def required_sync_rule(db: AsyncSession, *, fresh: bool = False) -> int:
+    if fresh or time.monotonic() - _rule["at"] > 20:
+        from app.domain.services.admin_settings_service import AdminSettingsService
+        try:
+            _rule["value"] = int(await AdminSettingsService(db)._get_json(SYNC_RULE_KEY, 0) or 0)
+        except (TypeError, ValueError):
+            _rule["value"] = 0
+        _rule["at"] = time.monotonic()
+    return _rule["value"]
+
+
+async def _same_rule(request: Request, db: AsyncSession = Depends(get_db)) -> None:
+    need = await required_sync_rule(db)
+    if need <= 1:
+        return
+    try:
+        has = int(request.headers.get("x-sync-rule") or 1)
+    except ValueError:
+        has = 1
+    if has < need:
+        raise HTTPException(status_code=426, detail={
+            "code": "update_required",
+            "message_ar": "حدّث فيونا لمتابعة المزامنة. عملك محفوظ على هذا الجهاز ويُرسل بعد التحديث.",
+            "message_en": "Update FYONA to continue syncing. Your work is kept on this device and is sent after the update.",
+        })
+
+
+router = APIRouter(dependencies=[Depends(_same_rule)])
 
 
 def ok(data):

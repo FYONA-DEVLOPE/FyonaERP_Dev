@@ -379,3 +379,26 @@ async def upload_release(
     rows.append(rel)
     await _save(db, rows)
     return ok({"release": rel, "app": found["app"]})
+
+
+# ── one sync rule on every device ───────────────────────────────────────────
+
+class SyncRuleIn(BaseModel):
+    required: int = Field(..., ge=0, le=99)
+
+
+@router.get("/admin/sync-rule")
+async def get_sync_rule(db: AsyncSession = Depends(get_db), _=Depends(require_admin_perm("admin_controls", "read"))):
+    from .business_relay import required_sync_rule
+    return ok({"required": await required_sync_rule(db, fresh=True)})
+
+
+@router.put("/admin/sync-rule")
+async def set_sync_rule(body: SyncRuleIn, db: AsyncSession = Depends(get_db),
+                        _=Depends(require_admin_perm("admin_controls", "update"))):
+    """Set after the update that carries the rule is published for Android,
+    iPhone and the computer: copies still on an older rule stop exchanging
+    work until they update (nothing of theirs is lost)."""
+    from .business_relay import SYNC_RULE_KEY, required_sync_rule
+    await AdminSettingsService(db)._set_json(SYNC_RULE_KEY, body.required)
+    return ok({"required": await required_sync_rule(db, fresh=True)})

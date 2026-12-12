@@ -80,6 +80,32 @@ schema, client_us, changes:[{table, pk, op:'upsert'|'delete', row}]}`
 - Destinations: every active session of the organization's users and active
   branch members, except the author session.
 
+## Rule 2 (owner 12-12): one decision on Android, iPhone and the computer
+
+Found by the two-device relay lab (`tools/sync_lab`): devices that received
+the same operations in different groupings could cancel different sales.
+
+- **Server order decides.** When operations cross a limit, the first one in
+  server order that cannot hold is cancelled, and everything is looked at
+  again. A device that received the work at once decides as one that received
+  it piece by piece.
+- **Own work is placed first.** Before a delivery is stored, the device asks
+  the relay for the place of its unsent work (a lost push answer no longer
+  makes it judge its own work as «the last»).
+- **Batches.** Two devices that sold from the same batch offline: when the
+  product's other batches cover it, the later sale stands and the part the
+  batch could not give is taken from the next batch (oldest receipt first).
+  The sale's batch lines and cost are rewritten the same on every device
+  (ids named by the sale line and the batch), so expiry tracking and returns
+  follow the batch that really left. The product itself going below zero
+  still cancels the later sale and tells its device.
+- **No mixing of rules.** Builds send `X-Sync-Rule`; once the admin sets the
+  required rule (`PUT /admin/sync-rule`), the relay answers 426 to a copy on
+  an older rule until it updates. Its work stays on the device and is sent
+  after the update. Set it when the update is out for all three platforms:
+  a released phone beside an updated device kept different books in 4 of 4
+  lab runs with colliding offline sales.
+
 ## Phases
 1. Engine + relay + parties, debt groups, debts, payments, bank accounts and
    legs (payments post to accounts) + debt over-payment rule + snapshot.

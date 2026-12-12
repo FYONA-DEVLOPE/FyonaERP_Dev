@@ -109,6 +109,9 @@ final _businessSyncRuntimeProvider = Provider.autoDispose<void>((ref) {
         receiveTimeout: receive,
         headers: {
           'Authorization': 'Bearer ${auth.accessToken}',
+          // The rule this build decides conflicts by: the relay does not
+          // mix it with copies on an older one once the admin requires it.
+          'X-Sync-Rule': '$kBusinessSyncRule',
           // Names the organization this device works in (an employee works
           // in the employer's).
           if (BranchScope.token != null) 'X-Branch-Token': BranchScope.token!,

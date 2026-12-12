@@ -24,6 +24,11 @@ part of 'directory_database.dart';
 // See docs/BUSINESS_SYNC_ENGINE.md.
 // ─────────────────────────────────────────────────────────────────────────────
 
+/// The rule this build decides conflicts by (docs/BUSINESS_SYNC_ENGINE.md):
+/// 2 = server order decides, own work is placed first, a sale that drew on
+/// the wrong batch stands. Sent to the relay with every exchange.
+const kBusinessSyncRule = 2;
+
 const _syncOutbox = 'business_sync_outbox';
 const _syncLog = 'business_sync_log';
 const _syncHeld = 'business_sync_held';
