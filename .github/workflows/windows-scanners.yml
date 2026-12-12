@@ -331,19 +331,23 @@ jobs:
             backend/requirements-dev.txt
       - run: pip install -q -r backend/requirements.txt -r backend/requirements-dev.txt
       - run: flutter pub get
-      # The same rules on both (the phones' behaviour is not changed).
+      # One list of work, no conflict: the released phone and this source
+      # keep the same books (the everyday rules are the same).
       - name: One list of work gives the same books on both
         run: tools/sync_lab/run.sh
         env: { SKIP_RELAY: '1' }
-      # Known fault of the released rules (tools/sync_lab/README.md): counted,
-      # not hidden, and not required until all editions carry the fix.
-      - name: Released phone and this computer, five days of work each (report)
+      # Owner 12-12: one rule on Android, iPhone and the computer. This
+      # source on both sides, five days of conflicting work, five times.
+      - name: This source on the phone and on the computer, five days of work each
+        run: |
+          for i in 1 2 3 4 5; do SKIP_MIRROR=1 PHONE_REF=${{ github.sha }} tools/sync_lab/run.sh > new-$i.log 2>&1 || { tail -40 new-$i.log; exit 1; }; grep -E "SAME  (4|one)" new-$i.log; done
+      # While the update spreads: a phone still on the released build beside
+      # this source. They can differ when offline sales collide (the released
+      # rule), so this is counted and shown, not required.
+      - name: Released phone beside this source, five days of work each (report)
         continue-on-error: true
         run: |
           same=0
           for i in 1 2 3 4 5; do SKIP_MIRROR=1 tools/sync_lab/run.sh > run-$i.log 2>&1 && same=$((same + 1)); grep -h -m1 "books differ" run-$i.log || true; done
-          echo "the books ended the same in $same of 5 runs" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "released phone beside the new source: the books ended the same in $same of 5 runs" | tee -a "$GITHUB_STEP_SUMMARY"
           [ $same = 5 ]
-      - name: With the proposed rule on both
-        run: |
-          for i in 1 2 3 4 5; do SKIP_MIRROR=1 PROPOSAL=tools/sync_lab/proposal/first_in_order.patch tools/sync_lab/run.sh | grep -E "SAME  (4|one)|differ"; done

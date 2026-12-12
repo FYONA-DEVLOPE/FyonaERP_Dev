@@ -2,6 +2,7 @@
 // device and between devices that worked offline. The rule checked after
 // every step: the batches of a product add up to its stock exactly, and each
 // batch holds what came in less what really left it.
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -362,24 +363,139 @@ void main() {
     expect(await b.db.syncNotices(), hasLength(1), reason: 'the later one is told');
   });
 
-  // The rule all devices share today (phones too): a batch is a limit of its
-  // own. The later sale is cancelled and its author told, although another
-  // batch had enough. Changing it on the computer alone would leave the
-  // computer and the phones with different books.
-  test('two devices empty the same batch while another has enough: later one is cancelled and told', () async {
-    final p = await newProduct(); // AB × 10
-    await buy(d, p, 10, 'CD');
-    final b = await device('الجهاز الثاني');
+  // Owner 12-12, one rule on Android, iPhone and the computer: only the
+  // PRODUCT may not go below zero. Two devices that drew on the same batch
+  // while away from each other both keep their sale when the product's other
+  // batches cover it; the part the batch could not give comes from the next
+  // batch, the same on every device.
+  Future<_Device> second([String name = 'الجهاز الثاني']) async {
+    final b = await device(name);
     await sync();
     box[b.replica]!.addAll(sent.keys);
     await sync();
+    return b;
+  }
+
+  Future<String> books(_Device x) async => jsonEncode({
+        for (final t in const [
+          'business_commerce_lots',
+          'business_commerce_lot_consumptions',
+          'business_commerce_stock',
+          'business_commerce_invoice_lines',
+          'business_commerce_invoices',
+        ])
+          t: [
+            for (final r in await rows(x, t))
+              {for (final k in r.keys.toList()..sort()) k: r[k]}
+          ]..sort((m, n) => '${m['id']}'.compareTo('${n['id']}')),
+      });
+
+  test('two devices empty the same batch while another has enough: both sales stand, the rest comes from the next batch', () async {
+    final p = await newProduct(); // AB × 10 at 100
+    await buy(d, p, 10, 'CD'); // CD × 10 at 200
+    final b = await second();
+    final first = await sell(d, p, 7);
+    final later = await sell(b, p, 7);
+    expect(await cost(b, later), 7 * 100, reason: 'alone, it all came from AB');
+    await sync();
+    await sync();
+    for (final x in [d, b]) {
+      expect(await left(x, p), {'AB': 0, 'CD': 6}, reason: 'on ${x.replica}');
+      expect(await x.db.syncNotices(), isEmpty, reason: 'nothing was cancelled');
+      expect(await x.ledger.commerceInvoice(x.access, _sale, first), isNotNull);
+      expect(await x.ledger.commerceInvoice(x.access, _sale, later), isNotNull);
+      expect(await cost(x, first), 7 * 100);
+      expect(await cost(x, later), 3 * 100 + 4 * 200, reason: 'the cost of the batches it really left from');
+    }
+    expect(await books(b), await books(d));
+    // A return goes back to the batches the goods came from, on any device.
+    await giveBack(d, _sale, later, 7);
+    await sync();
+    await sync();
+    for (final x in [d, b]) {
+      expect(await left(x, p), {'AB': 3, 'CD': 10});
+    }
+    expect(await books(b), await books(d));
+  });
+
+  test('the product itself short: the later sale is cancelled and told, as before', () async {
+    final p = await newProduct(); // AB × 10
+    await buy(d, p, 2, 'CD');
+    final b = await second();
     await sell(d, p, 7);
-    await sell(b, p, 7);
+    final later = await sell(b, p, 7); // 14 of 12
     await sync();
     await sync();
-    expect(await left(d, p), {'AB': 3, 'CD': 10});
-    expect(await left(b, p), {'AB': 3, 'CD': 10});
+    for (final x in [d, b]) {
+      expect(await left(x, p), {'AB': 3, 'CD': 2});
+      expect(await x.ledger.commerceInvoice(x.access, _sale, later), isNull);
+    }
     expect(await b.db.syncNotices(), hasLength(1));
+    expect(await d.db.syncNotices(), isEmpty);
+    expect(await books(b), await books(d));
+  });
+
+  test('three devices on one batch; a device that joins afterwards has the same books', () async {
+    final p = await newProduct(); // AB × 10
+    await buy(d, p, 10, 'CD', '2027-06-30');
+    await buy(d, p, 10, 'EF', '2028-01-31');
+    final b = await second();
+    final c = await second('الجهاز الثالث');
+    await sell(d, p, 6);
+    await sell(b, p, 6);
+    await sell(c, p, 9);
+    await sync();
+    await sync();
+    await sync();
+    for (final x in [d, b, c]) {
+      expect(await left(x, p), {'AB': 0, 'CD': 0, 'EF': 9}, reason: 'on ${x.replica}');
+      expect(await x.db.syncNotices(), isEmpty);
+    }
+    expect(await books(b), await books(d));
+    expect(await books(c), await books(d));
+    // Expiry follows the batch: what is left is all of the last expiry.
+    final lots = [for (final l in await rows(c, 'business_commerce_lots')) if (l['remaining_micro'] != 0) l['expiry_date']];
+    expect(lots, ['2028-01-31']);
+  });
+
+  test('received one by one or all at once, a device decides the same', () async {
+    final p = await newProduct(); // AB × 10
+    await buy(d, p, 10, 'CD');
+    final b = await second();
+    final c = await second('الجهاز الثالث');
+    // c is away for the whole day.
+    final away = box.remove(c.replica)!;
+    devices.remove(c);
+    await sell(d, p, 4);
+    await sell(b, p, 8);
+    await sync();
+    await sell(d, p, 5);
+    await sell(b, p, 2);
+    await sync();
+    await sync();
+    devices.add(c);
+    box[c.replica] = {...away, ...sent.keys};
+    await sync();
+    await sync();
+    for (final x in [d, b, c]) {
+      expect(await left(x, p), {'AB': 0, 'CD': 1}, reason: 'on ${x.replica}');
+    }
+    expect(await books(b), await books(d));
+    expect(await books(c), await books(d));
+  });
+
+  test('a return made before the other device\'s sale was known: both devices still end with the same books', () async {
+    final p = await newProduct(); // AB × 10
+    await buy(d, p, 10, 'CD');
+    final b = await second();
+    await sell(d, p, 7);
+    final later = await sell(b, p, 7);
+    await giveBack(b, _sale, later, 2); // still thinks all seven were AB
+    await sync();
+    await sync();
+    await sync();
+    expect(await left(b, p), await left(d, p));
+    expect(await books(b), await books(d));
   });
 
   for (var seed = 1; seed <= 6; seed++) {

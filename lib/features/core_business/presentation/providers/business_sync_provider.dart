@@ -1,4 +1,3 @@
-import '../../../../core/desktop/desktop_edition.dart';
 import '../../../../core/diagnostics/client_diagnostics.dart';
 import '../../../../core/background/background_sync.dart';
 import 'dart:async';
@@ -323,7 +322,7 @@ final _businessSyncRuntimeProvider = Provider.autoDispose<void>((ref) {
     }());
   }
 
-  /// 12-12 (computer edition): work that left without an answer may already
+  /// 12-12 (every edition): work that left without an answer may already
   /// stand BEFORE what was just received. Asking again gives its place (the
   /// relay never counts it twice); without an answer nothing is stored now
   /// and the round is repeated.
@@ -416,7 +415,10 @@ final _businessSyncRuntimeProvider = Provider.autoDispose<void>((ref) {
     // Even with nothing new, a drained inbox lets this device decide its own
     // pending conflicts for good.
     if (ops.isNotEmpty || drained) {
-      if (DesktopEdition.enabled) await placeOwnWork();
+      // Every edition (owner 12-12, one rule on Android, iPhone and the
+      // computer): this device's unsent work gets its place on the relay
+      // before a delivery is stored.
+      await placeOwnWork();
       ack.addAll(
         await local(
           (db) => db.syncApply(

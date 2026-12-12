@@ -650,10 +650,11 @@ extension BusinessSyncEngine on DirectoryDatabase {
       await _syncPut(txn, 'confirmed_through', '$through');
       await _syncCountersUnchecked(
         txn,
-        // The computer (12-12) asks for the place of its own work before it
-        // stores a delivery (placeOwnWork), so what has no number here comes
-        // after [head]: it is judged at its own place, when it has one.
-        () => _syncResolve(txn, through, complete: drained && !DesktopEdition.enabled),
+        // Every edition (owner 12-12) asks for the place of its own work
+        // before it stores a delivery (placeOwnWork), so what has no number
+        // here comes after [head]: it is judged at its own place, when it
+        // has one — never as «the last one» while its answer is missing.
+        () => _syncResolve(txn, through, complete: false),
       );
     }, exclusive: true);
     return stored;
@@ -1064,7 +1065,7 @@ extension BusinessSyncEngine on DirectoryDatabase {
     int through, {
     required bool complete,
   }) async {
-    for (var round = 0; round < 20; round++) {
+    for (var round = 0; round < 500; round++) {
       final changed =
           await _syncResolvePermissions(txn, through, complete: complete) |
           await _syncResolveDuplicates(txn, through, complete: complete) |
@@ -1303,7 +1304,31 @@ extension BusinessSyncEngine on DirectoryDatabase {
     int through, {
     required bool complete,
   }) async {
-    var changed = false;
+    // The first operation, in server order, that cannot hold — whichever row
+    // shows it. Only that one is cancelled, then everything is looked at
+    // again: an operation that fails only because of one about to go stays,
+    // and a device that received them all at once decides as one that
+    // received them one by one.
+    ({
+      String op,
+      int seq,
+      BusinessSyncConflict reason,
+      String? winner,
+      Map<String, Object?>? batch,
+    })? earliest;
+    void found(
+      String op,
+      int? seq,
+      BusinessSyncConflict reason,
+      String? winner, {
+      Map<String, Object?>? batch,
+    }) {
+      final at = seq ?? _syncNever;
+      if (earliest == null || at < earliest!.seq) {
+        earliest = (op: op, seq: at, reason: reason, winner: winner, batch: batch);
+      }
+    }
+
     // Owner 08-12 (consistency audit): a limit is decided by replaying the
     // row in server order — never by its value today. A later deposit made
     // the till look fine on one device while another had cancelled the
@@ -1407,8 +1432,7 @@ extension BusinessSyncEngine on DirectoryDatabase {
                       closed(state) &&
                       _syncAuthorSaw(e, floor.column) != null &&
                       _syncAuthorSaw(e, floor.column) != before)) {
-            await _syncReject(txn, op, BusinessSyncConflict.dependent, winner: previous);
-            changed = true;
+            found(op, seq, BusinessSyncConflict.dependent, previous);
             break;
           }
           final crossed = await crossedAt(state, seq);
@@ -1422,19 +1446,362 @@ extension BusinessSyncEngine on DirectoryDatabase {
               undecided &&
               !(floor.column == 'balance_minor' && await _syncOverdraftAuthorized(txn, op)) &&
               _syncDecidable(seq == _syncNever ? null : seq, through, complete)) {
-            await _syncReject(txn, op, floor.reason, winner: previous);
-            changed = true;
-            break; // re-read the row: the rejection changed it
+            found(
+              op,
+              seq,
+              floor.reason,
+              previous,
+              // A batch taken below zero: the sale may only have drawn on the
+              // wrong batch (see _syncReallotBatch).
+              batch: floor.table == 'business_commerce_lots' &&
+                      _syncInt(state['remaining_micro']) < 0
+                  ? row
+                  : null,
+            );
+            break; // this row's first; the others may have an earlier one
           }
           if (move != 0) previous = op;
         }
       }
     }
+    if (earliest case final it?) {
+      if (it.batch == null ||
+          it.seq == _syncNever ||
+          !await _syncReallotBatch(txn, it.op, it.seq, it.batch!)) {
+        await _syncReject(txn, it.op, it.reason, winner: it.winner);
+      }
+      return true;
+    }
     // Everything up to [through] is decided now, the same on every device.
-    if (!changed && (saved == null || through > checked)) {
+    if ((saved == null || through > checked)) {
       await _syncPut(txn, 'floors_checked_through', '$through');
     }
-    return changed;
+    return false;
+  }
+
+  /// Owner 12-12 (batches): two devices, away from each other, each sold
+  /// from the oldest batch. Together they took more than that batch held,
+  /// while the product itself still had enough in its other batches. The
+  /// later sale (in server order) used to be cancelled for that — stricter
+  /// than the approved rule, which only forbids the PRODUCT going below
+  /// zero.
+  ///
+  /// Now the later sale keeps standing and only the part the batch could
+  /// not give is moved to the product's next batches, in the same order a
+  /// sale draws on them (oldest receipt first). Every device makes the same
+  /// move from the same facts: what each batch held at this sale's place in
+  /// server order. The sale's own record of what it took (its batch lines
+  /// and its cost) is rewritten to match, so a later return goes back to the
+  /// batches the goods really came from, and expiry follows the batch.
+  ///
+  /// Returns false — and the sale is cancelled as before — when the other
+  /// batches cannot cover it, when the draw was not a sale line (a transfer
+  /// or a supplier return names its batch), or when part of it was already
+  /// returned.
+  Future<bool> _syncReallotBatch(
+    Transaction txn,
+    String opId,
+    int seq,
+    Map<String, Object?> batch,
+  ) async {
+    const lots = 'business_commerce_lots';
+    const uses = 'business_commerce_lot_consumptions';
+    const lines = 'business_commerce_invoice_lines';
+    final branch = batch['branch_id'] as String?;
+    final lotId = batch['id'] as String?;
+    final product = batch['product_id'] as String?;
+    if (branch == null || lotId == null || product == null) return false;
+    final own = await txn.query(
+      _syncChanges,
+      where: 'op_id = ?',
+      whereArgs: [opId],
+      orderBy: 'ord',
+    );
+    Map<String, Object?> image(Map<String, Object?> c, String side) => c[side] == null
+        ? <String, Object?>{}
+        : Map<String, Object?>.from(jsonDecode(c[side] as String) as Map);
+    String pkOf(String id) => jsonEncode([branch, id]);
+    // What a batch held once this sale had been applied, in server order:
+    // today's value less everything placed after it (unsent work is last).
+    Future<int?> heldAfter(String id) async {
+      final row = (await txn.query(
+        lots,
+        columns: ['remaining_micro'],
+        where: 'branch_id = ? AND id = ?',
+        whereArgs: [branch, id],
+      )).singleOrNull;
+      if (row == null) return null;
+      var held = _syncInt(row['remaining_micro']);
+      for (final e in await txn.rawQuery(
+        '''
+        SELECT c.kind, c.old_row, c.new_row, c.delta
+        FROM $_syncChanges c JOIN $_syncLog l ON l.op_id = c.op_id
+        WHERE c.tbl = ? AND c.pk = ? AND l.status = 'applied'
+          AND COALESCE(l.seq, $_syncNever) > ?
+        ''',
+        [lots, pkOf(id), seq],
+      )) {
+        held -= _syncEventDelta(e, 'remaining_micro');
+      }
+      return held;
+    }
+
+    final drew = own
+        .where((c) => c['tbl'] == lots && c['pk'] == pkOf(lotId) && c['kind'] == 'update')
+        .toList();
+    if (drew.isEmpty) return false;
+    final taken = -drew.fold<int>(0, (n, c) => n + _syncEventDelta(c, 'remaining_micro'));
+    final after = await heldAfter(lotId);
+    if (taken <= 0 || after == null || after >= 0) return false;
+    final short = min(-after, taken);
+    // The sale lines that drew on this batch (last drawn first).
+    final drawn = [
+      for (final c in own.reversed)
+        if (c['tbl'] == uses && c['kind'] == 'insert')
+          if (image(c, 'new_row') case final r when r['lot_id'] == lotId) (change: c, row: r),
+    ];
+    if (drawn.isEmpty || drawn.any((d) => d.row['item_id'] is! String)) return false;
+    // The product's other batches, oldest receipt first, with what each
+    // held at this sale's place.
+    final others = <({Map<String, Object?> row, int held})>[];
+    for (final row in await txn.rawQuery(
+      '''
+      SELECT l.* FROM $lots l
+      LEFT JOIN $lots receipt ON receipt.branch_id = l.branch_id
+        AND receipt.id = l.receipt_lot_id
+      WHERE l.branch_id = ? AND l.product_id = ? AND l.id != ?
+      ORDER BY
+        COALESCE(receipt.purchase_date, l.purchase_date, date(l.created_us / 1000000, 'unixepoch')),
+        COALESCE(receipt.created_us, l.created_us), l.id
+      ''',
+      [branch, product, lotId],
+    )) {
+      final held = await heldAfter(row['id'] as String) ?? 0;
+      if (held > 0) others.add((row: row, held: held));
+    }
+    if (others.fold<int>(0, (n, o) => n + o.held) < short) return false;
+    // Plan: (sale line's batch line, batch to draw on instead, how much).
+    final moves = <({({Map<String, Object?> change, Map<String, Object?> row}) from, Map<String, Object?> to, int qty})>[];
+    final left = [for (final o in others) o.held];
+    var need = short;
+    for (final d in drawn) {
+      if (need == 0) break;
+      final current = (await txn.query(
+        uses,
+        where: 'branch_id = ? AND id = ?',
+        whereArgs: [branch, d.row['id']],
+      )).singleOrNull;
+      // Part of it already went back to this batch: leave it to the old rule.
+      if (current == null || _syncInt(current['restored_micro']) != 0) return false;
+      var part = min(_syncInt(current['quantity_micro']), need);
+      need -= part;
+      for (var i = 0; i < others.length && part > 0; i++) {
+        final qty = min(left[i], part);
+        if (qty <= 0) continue;
+        left[i] -= qty;
+        part -= qty;
+        moves.add((from: d, to: others[i].row, qty: qty));
+      }
+    }
+    if (need != 0) return false;
+
+    Future<void> rewrite(Map<String, Object?> change, String column, int by) async {
+      final made = image(change, 'new_row');
+      if (made.containsKey(column)) made[column] = _syncInt(made[column]) + by;
+      Map<String, Object?>? delta;
+      if (change['delta'] != null) {
+        delta = Map<String, Object?>.from(jsonDecode(change['delta'] as String) as Map);
+        delta[column] = _syncInt(delta[column]) + by;
+      }
+      await txn.update(
+        _syncChanges,
+        {
+          'new_row': jsonEncode(made),
+          if (delta != null) 'delta': jsonEncode(delta),
+        },
+        where: 'ord = ?',
+        whereArgs: [change['ord']],
+      );
+    }
+
+    Future<void> record(String table, String id, String kind,
+        Map<String, Object?>? before, Map<String, Object?> made) async {
+      await txn.insert(_syncChanges, {
+        'op_id': opId,
+        'tbl': table,
+        'pk': pkOf(id),
+        'kind': kind,
+        'old_row': before == null ? null : jsonEncode(before),
+        'new_row': jsonEncode(made),
+        'delta': null,
+      });
+      await txn.rawInsert(
+        '''
+        INSERT INTO $_syncRows (tbl, pk, last_seq, pending_op) VALUES (?, ?, ?, NULL)
+        ON CONFLICT (tbl, pk) DO UPDATE SET last_seq = MAX(COALESCE(last_seq, 0), excluded.last_seq)
+        ''',
+        [table, pkOf(id), seq],
+      );
+    }
+
+    // The batch gets back what it could not give.
+    await txn.rawUpdate(
+      'UPDATE $lots SET remaining_micro = remaining_micro + ? WHERE branch_id = ? AND id = ?',
+      [short, branch, lotId],
+    );
+    await rewrite(drew.last, 'remaining_micro', short);
+    final touched = <String>{};
+    for (final m in moves) {
+      final item = m.from.row['item_id'] as String;
+      final fromId = m.from.row['id'] as String;
+      final toLot = m.to['id'] as String;
+      touched.add(item);
+      // Less on the batch line of the short batch…
+      final line = (await txn.query(
+        uses,
+        where: 'branch_id = ? AND id = ?',
+        whereArgs: [branch, fromId],
+      )).single;
+      final rest = _syncInt(line['quantity_micro']) - m.qty;
+      final fromChange = (await txn.query(
+        _syncChanges,
+        where: 'ord = ?',
+        whereArgs: [m.from.change['ord']],
+      )).single;
+      if (rest == 0) {
+        await txn.delete(uses, where: 'branch_id = ? AND id = ?', whereArgs: [branch, fromId]);
+        await txn.delete(_syncChanges, where: 'ord = ?', whereArgs: [fromChange['ord']]);
+        await txn.delete(_syncRows, where: 'tbl = ? AND pk = ?', whereArgs: [uses, pkOf(fromId)]);
+      } else {
+        await txn.update(uses, {'quantity_micro': rest},
+            where: 'branch_id = ? AND id = ?', whereArgs: [branch, fromId]);
+        await rewrite(fromChange, 'quantity_micro', -m.qty);
+      }
+      // …and the same amount on the batch it really comes from.
+      final lotBefore = (await txn.query(
+        lots,
+        where: 'branch_id = ? AND id = ?',
+        whereArgs: [branch, toLot],
+      )).single;
+      await txn.rawUpdate(
+        'UPDATE $lots SET remaining_micro = remaining_micro - ? WHERE branch_id = ? AND id = ?',
+        [m.qty, branch, toLot],
+      );
+      final lotChange = (await txn.query(
+        _syncChanges,
+        where: "op_id = ? AND tbl = ? AND pk = ? AND kind = 'update'",
+        whereArgs: [opId, lots, pkOf(toLot)],
+        orderBy: 'ord DESC',
+        limit: 1,
+      )).singleOrNull;
+      if (lotChange != null) {
+        await rewrite(lotChange, 'remaining_micro', -m.qty);
+      } else {
+        await record(lots, toLot, 'update', lotBefore, {
+          ...lotBefore,
+          'remaining_micro': _syncInt(lotBefore['remaining_micro']) - m.qty,
+        });
+      }
+      final same = (await txn.query(
+        uses,
+        where: 'branch_id = ? AND lot_id = ? AND item_id = ?',
+        whereArgs: [branch, toLot, item],
+        orderBy: 'id',
+        limit: 1,
+      )).singleOrNull;
+      final sameChange = same == null
+          ? null
+          : (await txn.query(
+              _syncChanges,
+              where: "op_id = ? AND tbl = ? AND pk = ? AND kind = 'insert'",
+              whereArgs: [opId, uses, pkOf(same['id'] as String)],
+            )).singleOrNull;
+      if (same != null) {
+        final grown = {...same, 'quantity_micro': _syncInt(same['quantity_micro']) + m.qty};
+        await txn.update(
+          uses,
+          {'quantity_micro': grown['quantity_micro']},
+          where: 'branch_id = ? AND id = ?',
+          whereArgs: [branch, same['id']],
+        );
+        if (sameChange != null) {
+          await rewrite(sameChange, 'quantity_micro', m.qty);
+        } else {
+          await record(uses, same['id'] as String, 'update', same, grown);
+        }
+      } else {
+        final columns = (await _syncColumns(txn, uses)).toSet();
+        final made = <String, Object?>{
+          for (final MapEntry(:key, :value) in line.entries)
+            if (columns.contains(key)) key: value,
+          'id': const Uuid().v5(fromId, 'fyona.sync.reallot.v1:$toLot'),
+          'lot_id': toLot,
+          'quantity_micro': m.qty,
+          'unit_cost_4': m.to['unit_cost_4'],
+          'currency': m.to['currency'],
+          if (columns.contains('restored_micro')) 'restored_micro': 0,
+        };
+        await txn.insert(uses, made);
+        await record(uses, made['id'] as String, 'insert', null, made);
+      }
+    }
+    // The sale line's cost follows the batches it now comes from.
+    for (final item in touched) {
+      final line = (await txn.query(
+        lines,
+        where: 'branch_id = ? AND id = ?',
+        whereArgs: [branch, item],
+      )).singleOrNull;
+      if (line == null) continue;
+      final invoice = (await txn.query(
+        'business_commerce_invoices',
+        columns: ['currency'],
+        where: 'branch_id = ? AND id = ?',
+        whereArgs: [branch, line['invoice_id']],
+      )).singleOrNull;
+      if (invoice == null) continue;
+      final expected = _syncInt((await txn.rawQuery(
+        'SELECT SUM(quantity_micro) AS q FROM $uses WHERE branch_id = ? AND item_id = ?',
+        [branch, item],
+      )).single['q']);
+      final cost = await _commerceCapturedCost(
+        txn,
+        branch,
+        item,
+        invoice['currency'] as String,
+        line['price_currency'] as String?,
+        line['exchange_rate'] as String?,
+        expected,
+        outstandingOnly: true,
+      );
+      final profit = cost == null ? null : _syncInt(line['total_minor']) - cost;
+      if (line['cost_total_minor'] == cost && line['profit_minor'] == profit) continue;
+      await txn.update(
+        lines,
+        {'cost_total_minor': cost, 'profit_minor': profit},
+        where: 'branch_id = ? AND id = ?',
+        whereArgs: [branch, item],
+      );
+      for (final c in await txn.query(
+        _syncChanges,
+        where: 'op_id = ? AND tbl = ? AND pk = ?',
+        whereArgs: [opId, lines, pkOf(item)],
+        orderBy: 'ord DESC',
+        limit: 1,
+      )) {
+        final made = image(c, 'new_row');
+        if (!made.containsKey('cost_total_minor')) continue;
+        made['cost_total_minor'] = cost;
+        made['profit_minor'] = profit;
+        await txn.update(
+          _syncChanges,
+          {'new_row': jsonEncode(made)},
+          where: 'ord = ?',
+          whereArgs: [c['ord']],
+        );
+      }
+    }
+    return true;
   }
 
   /// The branch's negative-balance setting as of server position [seq]: the
