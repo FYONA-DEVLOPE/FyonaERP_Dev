@@ -86,6 +86,31 @@ function Accounts($text) { [int](($text | Select-String 'accounts (\d+),').Match
 function Expect($got, $want, $what) { if ("$got" -ne "$want") { throw "${what}: got $got, wanted $want" } }
 function Clean { Remove-Item $data -Recurse -Force -ErrorAction SilentlyContinue }
 
+function ScanLab($form) {
+  Check "scanner lab, $form" {
+    $log = "$lab\scanners-$form.log"
+    $set = @{ FYONA_LAB_LOG = $log; FYONA_LAB_PLAYER = "$lab\lab\labscan.exe"; FYONA_LAB_PLUG = $(if ($form -eq 'MSIX') { 'none' } else { 'yes' }) }
+    foreach ($k in $set.Keys) { [Environment]::SetEnvironmentVariable($k, $set[$k], 'User'); Set-Item "env:$k" $set[$k] }
+    if ($form -eq 'EXE') { Start-Process "$lab\lab\app\fyona_flutter.exe" }
+    else {
+      Add-AppxPackage "$programs\lab.msix"
+      AsUser explorer.exe "shell:AppsFolder\$((Get-AppxPackage FYONA.Lab).PackageFamilyName)!App" 60 | Out-Null
+    }
+    $end = (Get-Date).AddMinutes(15)
+    while (-not ((Test-Path $log) -and (Select-String $log -Pattern '^DONE' -Quiet))) {
+      if ((Get-Date) -gt $end) { Shot "scanners-$form-stuck"; break }
+      Start-Sleep 2
+    }
+    Start-Sleep 5; Stop-Fyona
+    if (-not (Test-Path $log)) { throw 'it never started' }
+    Copy-Item $log $result -Force
+    $t = Get-Content $log -Encoding UTF8
+    $n = { param($w) @($t | Where-Object { $_ -like "$w *" }).Count }
+    if ($t[-1] -ne 'DONE  failed=0') { throw "$(& $n PASS) passed; $(($t | Where-Object { $_ -like 'FAIL *' }) -join ' / ')" }
+    "$(& $n PASS) passed, $(& $n SKIP) skipped"
+  }
+}
+
 try {
   $os = Get-CimInstance Win32_OperatingSystem
   $v = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
@@ -142,6 +167,16 @@ try {
     Check "the app's own tests: $s" { (Run "suite $s" $null 2400)[-2] -replace '^\S+ ', '' }
   }
 
+  Part scanners
+  if ($vm) {
+    Copy-Item "$Shared\lab" "$lab\lab" -Recurse -Force
+    Check 'virtual scanners plugged in' {
+      & "$lab\lab\plug.ps1" "$lab\lab" "$lab\devices.txt" 2>&1 | Out-File "$result\devices.txt" -Encoding UTF8
+      foreach ($l in Get-Content "$lab\devices.txt") { $k, $x = $l -split '=', 2; [Environment]::SetEnvironmentVariable($k, $x, 'User'); Set-Item "env:$k" $x }
+    }
+    ScanLab EXE
+  }
+
   Part msix
   Check 'MSIX: installs once its certificate is trusted' {
     foreach ($store in 'Root', 'TrustedPeople') { Import-Certificate "$programs\package.cer" -CertStoreLocation "Cert:\LocalMachine\$store" | Out-Null }
@@ -184,38 +219,7 @@ try {
   Stop-Fyona
 
   Part scanners
-  if ($vm) {
-    Copy-Item "$Shared\lab" "$lab\lab" -Recurse -Force
-    Check 'virtual scanners plugged in' {
-      & "$lab\lab\plug.ps1" "$lab\lab" "$lab\devices.txt" 2>&1 | Out-File "$result\devices.txt" -Encoding UTF8
-      foreach ($l in Get-Content "$lab\devices.txt") { $k, $x = $l -split '=', 2; [Environment]::SetEnvironmentVariable($k, $x, 'User'); Set-Item "env:$k" $x }
-    }
-    foreach ($form in 'EXE', 'MSIX') {
-      Check "scanner lab, $form" {
-        $log = "$lab\scanners-$form.log"
-        $set = @{ FYONA_LAB_LOG = $log; FYONA_LAB_PLAYER = "$lab\lab\labscan.exe"; FYONA_LAB_PLUG = $(if ($form -eq 'MSIX') { 'none' } else { 'yes' }) }
-        foreach ($k in $set.Keys) { [Environment]::SetEnvironmentVariable($k, $set[$k], 'User'); Set-Item "env:$k" $set[$k] }
-        (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 2
-        if ($form -eq 'EXE') { Start-Process "$lab\lab\app\fyona_flutter.exe" }
-        else {
-          Add-AppxPackage "$programs\lab.msix"
-          AsUser explorer.exe "shell:AppsFolder\$((Get-AppxPackage FYONA.Lab).PackageFamilyName)!App" 60 | Out-Null
-        }
-        $end = (Get-Date).AddMinutes(15)
-        while (-not ((Test-Path $log) -and (Select-String $log -Pattern '^DONE' -Quiet))) {
-          if ((Get-Date) -gt $end) { Shot "scanners-$form-stuck"; break }
-          Start-Sleep 2
-        }
-        Start-Sleep 5; Stop-Fyona
-        if (-not (Test-Path $log)) { throw 'it never started' }
-        Copy-Item $log $result -Force
-        $t = Get-Content $log -Encoding UTF8
-        $n = { param($w) @($t | Where-Object { $_ -like "$w *" }).Count }
-        if ($t[-1] -ne 'DONE  failed=0') { throw "$(& $n PASS) passed; $(($t | Where-Object { $_ -like 'FAIL *' }) -join ' / ')" }
-        "$(& $n PASS) passed, $(& $n SKIP) skipped"
-      }
-    }
-  }
+  if ($vm) { ScanLab MSIX }
 
   Part warning
   if ($vm) {
