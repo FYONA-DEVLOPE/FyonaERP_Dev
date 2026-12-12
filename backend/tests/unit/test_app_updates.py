@@ -86,3 +86,57 @@ async def test_admin_flow_and_package(env, monkeypatch, tmp_path):
     assert r.status_code == 200, r.text
     iid = r.json()["data"]["release"]["id"]
     assert (await c.put(f"/admin/app-releases/{iid}", headers=h, json={"store_url": ""})).status_code == 400
+
+
+def test_the_file_names_its_app():
+    from fastapi import HTTPException
+    from app.api.v1.app_updates import detect_package as d
+    assert d("FYONA-ERP-Setup-1.4.140-6232.exe") | {"app": 0, "name": 0} == {
+        "platform": "windows", "version": "1.4.140", "build": 6232, "ext": ".exe", "app": 0, "name": 0}
+    assert d("FYONA_Control_Setup-1.7.8-22.exe")["platform"] == "admin_windows"
+    assert d("FYONA_Control_Setup-1.7.8+22.exe")["build"] == 22
+    assert d("C:\\Users\\me\\Downloads\\FYONA_Control-1.7.8-22.apk")["platform"] == "admin_android"
+    assert d("FYONA-ERP-Setup-1.4.140-6232 (1).exe")["build"] == 6232  # a browser's second download
+    for bad in ("setup.exe", "FYONA-ERP-Setup.exe", "FYONA-ERP-1.4.140-6232.apk", "FYONA-ERP-Control-1.0.0-5.exe",
+                "FYONA-ERP-Setup-1.4.140-6232.zip", ""):
+        with pytest.raises(HTTPException):
+            d(bad)
+
+
+@pytest.mark.asyncio
+async def test_upload_publishes_a_required_update(env, monkeypatch, tmp_path):
+    import app.api.v1.app_updates as m
+    monkeypatch.setattr(m, "UPLOAD_ROOT", str(tmp_path))
+    await register(env, DeviceKey())
+    h = await _as_admin(env, monkeypatch)
+    c = env.client
+    blob = b"MZ" + b"\1" * 3000
+    file = {"package": ("FYONA-ERP-Setup-1.4.140-6232.exe", blob, "application/octet-stream")}
+    assert (await c.post("/admin/app-releases/upload", files=file, data={"notes_ar": "x"})).status_code in (401, 403)
+    assert (await c.post("/admin/app-releases/upload", headers=h, files=file, data={"notes_ar": "  "})).status_code == 400
+    assert (await c.get("/admin/app-releases/detect", headers=h, params={"name": "FYONA_Control_Setup-1.7.8-22.exe"})
+            ).json()["data"]["app"] == "تطبيق الأدمن — ويندوز"
+    r = await c.post("/admin/app-releases/upload", headers=h, files=file,
+                     data={"notes_ar": "مزامنة موحدة\n- قارئات الباركود\n\nتسجيل الدخول بجوجل"})
+    assert r.status_code == 200, r.text
+    rel_ = r.json()["data"]["release"]
+    assert (rel_["platform"], rel_["build"], rel_["kind"]) == ("windows", 6232, "forced")
+    assert rel_["notes_ar"] == ["مزامنة موحدة", "قارئات الباركود", "تسجيل الدخول بجوجل"]
+    # every older users' computer copy is stopped until it updates; phones and the admin app are not touched
+    u = (await c.get("/app/update", params={"platform": "windows", "build": 6100})).json()["data"]["update"]
+    assert u["kind"] == "forced" and u["sha256"] == hashlib.sha256(blob).hexdigest() and u["file_ext"] == ".exe"
+    assert (await c.get(u["download_path"])).content == blob
+    assert (await c.get("/app/update", params={"platform": "windows", "build": 6232})).json()["data"]["update"] is None
+    for other in ("android", "ios", "admin_windows", "admin_android"):
+        assert (await c.get("/app/update", params={"platform": other, "build": 1})).json()["data"]["update"] is None
+    # the same or an older build is refused (nobody would see it)
+    assert (await c.post("/admin/app-releases/upload", headers=h, files=file, data={"notes_ar": "x"})).status_code == 409
+    # the admin app, Windows and Android, the same way
+    for name, platform, ext in (("FYONA_Control_Setup-1.7.8-22.exe", "admin_windows", ".exe"),
+                                ("FYONA_Control-1.7.8-22.apk", "admin_android", ".apk")):
+        r = await c.post("/admin/app-releases/upload", headers=h, data={"notes_ar": "تحديث الأدمن"},
+                         files={"package": (name, b"PK" + name.encode(), "application/octet-stream")})
+        assert r.status_code == 200, r.text
+        u = (await c.get("/app/update", params={"platform": platform, "build": 21})).json()["data"]["update"]
+        assert u["kind"] == "forced" and u["file_ext"] == ext and u["build"] == 22
+    assert (await c.get("/app/update", params={"platform": "windows", "build": 6232})).json()["data"]["update"] is None

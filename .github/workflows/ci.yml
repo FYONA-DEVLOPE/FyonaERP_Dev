@@ -462,10 +462,20 @@ jobs:
           if ($app.HasExited) { throw "app exited with $($app.ExitCode)" }
           "running, memory {0:N0} MB" -f ($app.WorkingSet64 / 1MB)
           Stop-Process -Id $app.Id -Force
+      # The admin's update page knows the app and its version from this
+      # name (owner 12-12): FYONA-ERP-Setup-<version>-<build>.exe
+      - name: Name the setup by its version and build
+        shell: pwsh
+        run: |
+          $m = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9.]+)\+([0-9]+)').Matches[0]
+          $name = "FYONA-ERP-Setup-$($m.Groups[1].Value)-$($m.Groups[2].Value).exe"
+          New-Item -ItemType Directory -Force build/windows/release-file | Out-Null
+          Copy-Item build/windows/installer/FYONA-ERP-Setup.exe "build/windows/release-file/$name"
+          $name
       - uses: actions/upload-artifact@v4
         with:
           name: fyona-windows-setup
-          path: build/windows/installer/FYONA-ERP-Setup.exe
+          path: build/windows/release-file/*.exe
           retention-days: 14
       - uses: actions/upload-artifact@v4
         with:

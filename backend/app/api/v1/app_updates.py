@@ -20,7 +20,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,7 +34,11 @@ from ...domain.services.admin_settings_service import AdminSettingsService
 router = APIRouter()
 
 KEY = "app_releases"
-PLATFORMS = ("android", "ios", "windows")
+PLATFORMS = ("android", "ios", "windows", "admin_windows", "admin_android")
+# Served from this server as a file the app installs itself (owner 12-12):
+# the users' computer edition and the admin app on Windows and Android.
+# Users' phones update from their stores only.
+PACKAGED = {"windows": (".exe", ".msix"), "admin_windows": (".exe",), "admin_android": (".apk",)}
 KINDS = ("optional", "forced")
 STATUSES = ("active", "halted")
 PACKAGE_DIR = "app_releases"
@@ -89,8 +93,8 @@ def decide(rows: list[dict], platform: str, build: int, install_id: str) -> dict
             "notes_ar": best.get("notes_ar") or [], "notes_en": best.get("notes_en") or [],
             "store_url": best.get("store_url") or None,
         }
-        pkg = best.get("package") if platform == "windows" else None
-        if platform == "windows":
+        pkg = best.get("package") if platform in PACKAGED else None
+        if platform in PACKAGED:
             if not pkg:
                 update = None  # nothing to install yet
             else:
@@ -128,7 +132,7 @@ async def download_package(release_id: str, db: AsyncSession = Depends(get_db)):
     if not os.path.isfile(path):
         raise HTTPException(404, detail="الحزمة غير متاحة")
     return FileResponse(path, media_type="application/octet-stream",
-                        filename=f"FYONA-{rel['version']}-setup{os.path.splitext(pkg['file'])[1]}",
+                        filename=pkg.get("name") or f"FYONA-{rel['version']}-setup{os.path.splitext(pkg['file'])[1]}",
                         headers={"X-Content-SHA256": pkg["sha256"], "Cache-Control": "no-store"})
 
 
@@ -140,8 +144,8 @@ def _bullets(v) -> list[str]:
     items = v if isinstance(v, list) else str(v).splitlines()
     out = [str(x).strip().lstrip("-•·* ").strip() for x in items]
     out = [x for x in out if x]
-    if len(out) > 20 or any(len(x) > 300 for x in out):
-        raise HTTPException(400, detail="الملاحظات: 20 نقطة كحد أقصى و300 حرف لكل نقطة")
+    if len(out) > 60 or any(len(x) > 300 for x in out):
+        raise HTTPException(400, detail="الملاحظات: 60 نقطة كحد أقصى و300 حرف لكل نقطة")
     return out
 
 
@@ -254,11 +258,26 @@ async def upload_package(release_id: str, package: UploadFile = File(...), db: A
                          _=Depends(require_admin_perm("admin_controls", "update"))):
     rows = await _load(db)
     rel = next((r for r in rows if r.get("id") == release_id), None)
-    if rel is None or rel.get("platform") != "windows":
-        raise HTTPException(404, detail="حزمة الويندوز لإصدار ويندوز فقط")
+    if rel is None or rel.get("platform") not in PACKAGED:
+        raise HTTPException(404, detail="الحزمة لإصدار يُثبَّت من هذا الخادم فقط (ويندوز أو تطبيق الأدمن)")
     ext = os.path.splitext(package.filename or "")[1].lower()
-    if ext not in (".exe", ".msix"):
-        raise HTTPException(400, detail="الحزمة: exe أو msix")
+    if ext not in PACKAGED[rel["platform"]]:
+        raise HTTPException(400, detail="نوع الملف لا يطابق المنصة: " + " أو ".join(PACKAGED[rel["platform"]]))
+    folder = os.path.join(UPLOAD_ROOT, PACKAGE_DIR)
+    old = rel.get("package")
+    rel["package"] = await _store(package, release_id, ext)
+    await _save(db, rows)
+    if old:
+        try:
+            os.remove(os.path.join(folder, os.path.basename(old["file"])))
+        except OSError:
+            pass
+    return ok({"release": rel})
+
+
+async def _store(package: UploadFile, release_id: str, ext: str) -> dict:
+    """Writes the uploaded file under a name of ours; its size and SHA-256
+    are what the app checks before it runs anything."""
     folder = os.path.join(UPLOAD_ROOT, PACKAGE_DIR)
     os.makedirs(folder, exist_ok=True)
     name = f"{release_id}_{uuid.uuid4().hex}{ext}"
@@ -278,12 +297,85 @@ async def upload_package(release_id: str, package: UploadFile = File(...), db: A
         except OSError:
             pass
         raise
-    old = rel.get("package")
-    rel["package"] = {"file": name, "sha256": digest.hexdigest(), "size": size, "uploaded_at": _now()}
+    if size == 0:
+        os.remove(path)
+        raise HTTPException(400, detail="الملف فارغ")
+    return {"file": name, "sha256": digest.hexdigest(), "size": size, "uploaded_at": _now(),
+            "name": os.path.basename(package.filename or "")[:120] or None}
+
+
+# ── one step: the file names its app (owner 12-12) ──────────────────────────
+
+_NAMED = re.compile(r"(\d{1,4}\.\d{1,4}\.\d{1,4})[+_\-. ](\d{1,9})(?=\D*$)")
+APP_NAMES = {"windows": "فيونا للمستخدمين — ويندوز", "admin_windows": "تطبيق الأدمن — ويندوز",
+             "admin_android": "تطبيق الأدمن — أندرويد"}
+
+
+def detect_package(filename: str) -> dict:
+    """Which app a build file is, from its name as the build produces it:
+
+    * ``FYONA-ERP-Setup-1.4.140-6232.exe``      → the users' computer edition
+    * ``FYONA_Control_Setup-1.7.8-22.exe``      → the admin app, Windows
+    * ``FYONA_Control-1.7.8-22.apk``            → the admin app, Android
+
+    Never guessed: a name that does not say which app and which version is
+    refused, so a wrong file cannot stop the users' copies.
+    """
+    name = os.path.basename(filename or "").strip()
+    low, ext = name.lower(), os.path.splitext(name)[1].lower()
+    admin = "control" in low or "admin" in low
+    users = "erp" in low
+    if ext == ".apk":
+        if not admin:
+            raise HTTPException(400, detail="ملف APK يُقبل لتطبيق الأدمن فقط — تحديث جوال المستخدمين يكون برابط المتجر")
+        platform = "admin_android"
+    elif ext in (".exe", ".msix"):
+        if admin == users:
+            raise HTTPException(400, detail="اسم الملف لا يحدد التطبيق. ارفع الملف باسمه الأصلي: FYONA-ERP-Setup-… للمستخدمين أو FYONA_Control_Setup-… للأدمن")
+        platform = "admin_windows" if admin else "windows"
+        if ext not in PACKAGED[platform]:
+            raise HTTPException(400, detail="نوع الملف لا يطابق التطبيق")
+    else:
+        raise HTTPException(400, detail="الملف يجب أن يكون exe (ويندوز) أو apk (أدمن أندرويد)")
+    # «… (1).exe»: a browser's second download of the same file.
+    m = _NAMED.search(re.sub(r"\s*\(\d+\)$", "", os.path.splitext(name)[0]))
+    if not m:
+        raise HTTPException(400, detail="اسم الملف لا يحمل رقم الإصدار والبناء (مثال: FYONA-ERP-Setup-1.4.140-6232.exe). ارفعه باسمه الأصلي دون تغيير")
+    return {"platform": platform, "app": APP_NAMES[platform], "version": m.group(1),
+            "build": int(m.group(2)), "ext": ext, "name": name}
+
+
+@router.get("/admin/app-releases/detect")
+async def detect(name: str = Query(..., max_length=200),
+                 _=Depends(require_admin_perm("admin_controls", "read"))):
+    return ok(detect_package(name))
+
+
+@router.post("/admin/app-releases/upload")
+async def upload_release(
+    package: UploadFile = File(...),
+    notes_ar: str = Form("", max_length=8000),
+    notes_en: str = Form("", max_length=8000),
+    db: AsyncSession = Depends(get_db),
+    _=Depends(require_admin_perm("admin_controls", "update")),
+):
+    """Upload the build file, write what changed (one change per line),
+    publish. Always a required update: every older copy stops at the update
+    window until it has installed this one."""
+    found = detect_package(package.filename or "")
+    notes = _bullets(notes_ar)
+    if not notes:
+        raise HTTPException(400, detail="اكتب وصف التعديلات — كل تعديل في سطر")
+    rows = await _load(db)
+    newest = max((int(r.get("build", 0)) for r in rows if r.get("platform") == found["platform"]), default=0)
+    if found["build"] <= newest:
+        raise HTTPException(409, detail=f"رقم البناء في الملف ({found['build']}) ليس أحدث من المنشور ({newest}) — لن يراه أحد")
+    rid = uuid.uuid4().hex[:12]
+    pkg = await _store(package, rid, found["ext"])
+    rel = {"id": rid, "platform": found["platform"], "version": found["version"], "build": found["build"],
+           "kind": "forced", "notes_ar": notes, "notes_en": _bullets(notes_en), "rollout": 100,
+           "status": "active", "store_url": None, "created_at": _now(), "package": pkg}
+    rows = await _load(db)
+    rows.append(rel)
     await _save(db, rows)
-    if old:
-        try:
-            os.remove(os.path.join(folder, os.path.basename(old["file"])))
-        except OSError:
-            pass
-    return ok({"release": rel})
+    return ok({"release": rel, "app": found["app"]})

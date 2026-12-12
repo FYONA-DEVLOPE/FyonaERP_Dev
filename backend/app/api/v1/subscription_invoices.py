@@ -110,6 +110,14 @@ async def _resolve_org_name(db: AsyncSession, org_id) -> Optional[str]:
     return getattr(org, 'name', None) or getattr(org, 'company_name', None)
 
 
+def _contact(user) -> Optional[str]:
+    """The e-mail the customer gave; a phone sign-up has none, so the
+    invoice carries the 6-digit FYONA number instead (never the internal
+    address)."""
+    from ...domain.services.merchant_link_service import shown_email
+    return shown_email(user) or (f"FYONA {user.public_code}" if getattr(user, 'public_code', None) else None)
+
+
 async def _resolve_user_email(db: AsyncSession, user_id) -> Optional[str]:
     """Fetch user email for invoice contact."""
     if user_id is None:
@@ -122,7 +130,7 @@ async def _resolve_user_email(db: AsyncSession, user_id) -> Optional[str]:
     user = result.scalar_one_or_none()
     if not user:
         return None
-    return getattr(user, 'email', None)
+    return _contact(user)
 
 
 async def _batch_resolve_org_names(db: AsyncSession, org_ids: list) -> dict:
@@ -154,7 +162,7 @@ async def _batch_resolve_user_emails(db: AsyncSession, user_ids: list) -> dict:
     if not unique_ids:
         return {}
     result = await db.execute(select(User).where(User.id.in_(unique_ids)))
-    return {str(user.id): getattr(user, 'email', None) for user in result.scalars().all()}
+    return {str(user.id): _contact(user) for user in result.scalars().all()}
 
 
 # ── user-facing: get own invoice ─────────────────────────────────────────

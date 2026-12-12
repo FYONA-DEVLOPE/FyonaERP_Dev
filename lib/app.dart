@@ -229,6 +229,15 @@ class _AppLockOverlayState extends ConsumerState<_AppLockOverlay>
     WidgetsBinding.instance.addObserver(this);
     setCurrentLocale(ref.read(localeProvider).languageCode);
     MoneyFormatService.loadAll();
+    // The computer stays open all day and never «comes back» like a phone:
+    // it asks on a clock, so a required update published by the admin stops
+    // an open copy within minutes (owner 12-12).
+    if (DesktopEdition.enabled) {
+      _updateWatch = Timer.periodic(kUpdateGateDesktopEvery, (_) {
+        final nav = rootNavigatorKey.currentContext;
+        if (nav != null) unawaited(runUpdateGate(nav, ref, resume: true));
+      });
+    }
     // A Personal reminder (debt, recurring, Sara) tapped while the app was
     // left in Business opens in Personal — never the Business home.
     NotificationRouter.prepareSection = (route) async {
@@ -318,8 +327,11 @@ class _AppLockOverlayState extends ConsumerState<_AppLockOverlay>
     });
   }
 
+  Timer? _updateWatch;
+
   @override
   void dispose() {
+    _updateWatch?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

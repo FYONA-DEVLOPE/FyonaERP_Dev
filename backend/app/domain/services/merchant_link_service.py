@@ -85,6 +85,31 @@ async def allocate_public_code(db: AsyncSession) -> str:
     return code
 
 
+def shown_email(user: Optional[User]) -> Optional[str]:
+    """The customer's own e-mail. A phone sign-up carries an internal
+    address (``u-…@phone.fyona.invalid``) that is never shown to anyone."""
+    email = (getattr(user, "email", None) or "") if user is not None else ""
+    return None if (not email or email.endswith(".invalid")) else email
+
+
+def customer_label(user: Optional[User]) -> Optional[str]:
+    """How the admin names a customer: the name, else the e-mail they gave,
+    else their 6-digit number — never the internal address."""
+    if user is None:
+        return None
+    return (user.full_name or shown_email(user)
+            or (f"عميل {user.public_code}" if user.public_code else None))
+
+
+async def ensure_user_codes(db: AsyncSession, users) -> None:
+    """Owner 12-12: the admin knows a customer by the 6-digit number. An
+    account that has not opened its number page yet gets its number here
+    (the same never-repeated sequence), so every customer has one."""
+    for user in users:
+        if user is not None and not user.public_code:
+            await ensure_user_code(db, user)
+
+
 async def ensure_user_code(db: AsyncSession, user: User) -> str:
     if user.public_code:
         return user.public_code

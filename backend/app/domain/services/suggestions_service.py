@@ -210,7 +210,7 @@ class SuggestionService:
             org = orgs.get(s.organization_id) if s.organization_id else None
             r = SuggestionAdminResponse.from_entity(s)
             r.user_name = u.full_name if u else ""
-            r.user_email = u.email if u else ""
+            r.user_email = _contact(u)
             r.organization_name = org.name if org else None
             items.append(r.model_dump())
 
@@ -430,7 +430,7 @@ class SuggestionService:
                 SuggestionConversationItem(
                     user_id=str(uid),
                     user_name=u.full_name if u else "",
-                    user_email=u.email if u else "",
+                    user_email=_contact(u),
                     organization_name=org_name,
                     last_message=last_message,
                     last_is_from_admin=last_is_admin,
@@ -693,3 +693,12 @@ class SuggestionService:
                 )
         await self._db.delete(reply)
         await self._db.commit()
+
+
+def _contact(u) -> str:
+    """What the admin sees under a customer's name: the e-mail they gave, or
+    their 6-digit FYONA number — never the internal phone sign-up address."""
+    from .merchant_link_service import shown_email
+    if u is None:
+        return ""
+    return shown_email(u) or (f"رقم فيونا {u.public_code}" if u.public_code else "")

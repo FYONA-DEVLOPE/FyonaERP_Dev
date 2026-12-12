@@ -45,10 +45,19 @@ async def test_search_profile_and_reveal_code(env, monkeypatch):
     everyone = (await c.get("/admin/customers/search", headers=h)).json()["data"]["customers"]
     assert "staff-admin@fyona.test" not in [x["email"] for x in everyone]  # staff are not customers
     uid = rows[0]["id"]
-    code = rows[0].get("fyona_id") or rows[0].get("public_code")
-    if code:
-        r = await c.get("/admin/customers/search", params={"q": code, "by": "code"}, headers=h)
-        assert [x["id"] for x in r.json()["data"]["customers"]] == [uid]
+    # Owner 12-12: every customer is known by the 6-digit number — also one
+    # who never opened the number page — and a phone sign-up's internal
+    # address (u-…@phone.fyona.invalid) is never shown.
+    code = rows[0]["fyona_id"]
+    assert code and len(code) == 6 and code.isdigit()
+    assert not (rows[0]["email"] or "").startswith("u-")
+    again = (await c.get("/admin/customers/search", params={"q": PHONE[-9:]}, headers=h)).json()["data"]["customers"]
+    assert again[0]["fyona_id"] == code  # kept, not made anew each time
+    codes = [x["fyona_id"] for x in everyone if x["fyona_id"]]
+    assert len(codes) == len(set(codes))
+    r = await c.get("/admin/customers/search", params={"q": code, "by": "code"}, headers=h)
+    assert [x["id"] for x in r.json()["data"]["customers"]] == [uid]
+    assert (await c.get(f"/admin/customers/{uid}", headers=h)).json()["data"]["fyona_id"] == code
 
     r = await c.get(f"/admin/customers/{uid}", headers=h)
     assert r.status_code == 200 and r.json()["data"]["live_otp"] == 0

@@ -8,6 +8,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../desktop/desktop_edition.dart';
 import '../network/api_client.dart';
 import '../theme/app_colors.dart';
 import 'app_update_service.dart';
@@ -49,6 +50,9 @@ bool _promptOpen = false;
 /// How often a return to the app checks for a new release again.
 const kUpdateGateResumeEvery = Duration(minutes: 30);
 
+/// The computer edition asks on a clock (it is never «resumed»).
+const kUpdateGateDesktopEvery = Duration(minutes: 5);
+
 /// Runs once per app start, after the first screen is up: queues/shows the
 /// «what's new» window once per version, then offers the update. Every step
 /// fails soft — an offline device or a server error changes nothing.
@@ -63,7 +67,8 @@ Future<void> runUpdateGate(BuildContext context, WidgetRef ref,
   if (resume) {
     final last = _lastGateRun;
     if (!_gateRan || _promptOpen) return;
-    if (last != null && at.difference(last) < kUpdateGateResumeEvery) return;
+    final every = DesktopEdition.enabled ? kUpdateGateDesktopEvery - const Duration(seconds: 20) : kUpdateGateResumeEvery;
+    if (last != null && at.difference(last) < every) return;
   } else if (_gateRan && buildOverride == null) {
     return;
   }
@@ -158,7 +163,7 @@ class _WhatsNewState extends State<_WhatsNew> with TickerProviderStateMixin {
         key: const Key('whats-new'),
         color: Colors.transparent,
         child: Container(
-          width: math.min(MediaQuery.sizeOf(context).width - 40, widget.route == UpdateRoute.windows ? 520 : 420),
+          width: math.min(MediaQuery.sizeOf(context).width - 40, 420),
           constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .8),
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(

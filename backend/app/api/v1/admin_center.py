@@ -27,6 +27,7 @@ from ...domain.entities.auth_entities import Organization, User
 from ...domain.entities.banner_stat_entities import BannerDailyStat
 from ...domain.entities.sale_entities import Branch
 from ...domain.services import maintenance_catalog, section_audience
+from ...domain.services import merchant_link_service as _mls
 from ...domain.services.admin_settings_service import AdminSettingsService
 from ...domain.services.otp.engine import ADMIN_APPROVED, TERMINAL
 from ...domain.services.otp.secrets_box import decrypt, mask_e164, phone_hash
@@ -208,7 +209,7 @@ def _customer_row(u: User, now: datetime) -> dict:
         "fyona_id": u.public_code,
         "full_name": u.full_name,
         # Phone sign-ups get an internal placeholder address; don't show it.
-        "email": None if (u.email or "").endswith(".invalid") else u.email,
+        "email": _mls.shown_email(u),
         "phone": u.phone_e164 or u.phone,
         "auth_provider": u.auth_provider or "email",
         "usage_mode": u.preferred_usage_mode,
@@ -255,6 +256,12 @@ async def search_customers(
     rows = (await db.execute(
         query.order_by(User.created_at.desc()).offset((page - 1) * per_page).limit(per_page)
     )).scalars().all()
+    if any(not u.public_code for u in rows):
+        await _mls.ensure_user_codes(db, rows)
+        await db.commit()
+        rows = (await db.execute(
+            query.order_by(User.created_at.desc()).offset((page - 1) * per_page).limit(per_page)
+        )).scalars().all()
     now = _now()
     return ok({
         "kind": kind,
@@ -286,6 +293,10 @@ async def customer_profile(
     _=Depends(require_admin_perm("admin_users", "read")),
 ):
     user = await _user_or_404(db, user_id)
+    if not user.public_code:
+        await _mls.ensure_user_code(db, user)
+        await db.commit()
+        user = await _user_or_404(db, user_id)
     now = _now()
     org = user.organization
     subs = {}

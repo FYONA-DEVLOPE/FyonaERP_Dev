@@ -53,6 +53,7 @@ from ...infrastructure.repositories.sql_alchemy_auth_repository import (
     SQLAlchemyRoleRepository,
 )
 from ...domain.services.admin_settings_service import AdminSettingsService
+from ...domain.services import merchant_link_service as _mls
 from ...domain.services.banner_images import (
     banner_image_extension,
     banner_image_path,
@@ -418,7 +419,8 @@ def _sub_request_dict(r: SubscriptionRequest, amount: float = 0.0, currency: str
         "discount_percent": getattr(r, "discount_percent", None),
         "currency": r.currency or currency,
         "user_name": _user_display_name(user),
-        "user_email": user.email if user is not None else None,
+        "user_email": _mls.shown_email(user),
+        "user_code": user.public_code if user is not None else None,
         "user_phone": user.phone if user is not None else None,
         "org_name": org_name,
         "rejection_reason": r.rejection_reason,
@@ -437,6 +439,11 @@ async def _users_and_orgs_maps(db: AsyncSession, requests: list[SubscriptionRequ
     if user_ids:
         rows = await db.execute(select(User).where(User.id.in_(user_ids)))
         users_map = {u.id: u for u in rows.scalars().all()}
+        # The admin knows a customer by the 6-digit number (owner 12-12):
+        # an account that never opened its number page gets it now, kept.
+        if any(not u.public_code for u in users_map.values()):
+            await _mls.ensure_user_codes(db, users_map.values())
+            await db.commit()
     if org_ids:
         rows = await db.execute(select(Organization).where(Organization.id.in_(org_ids)))
         orgs_map = {o.id: o for o in rows.scalars().all()}
@@ -450,7 +457,7 @@ def _user_display_name(u: Optional[User]) -> Optional[str]:
         v = getattr(u, attr, None)
         if v:
             return str(v)
-    return u.email
+    return _mls.customer_label(u)
 
 
 async def _get_subscription_request(db: AsyncSession, req_id: str):
@@ -587,7 +594,7 @@ async def subscription_payment_report(
     org_names: dict = {}
     if user_ids:
         for u in (await db.execute(select(User).where(User.id.in_(user_ids)))).scalars().all():
-            user_names[u.id] = u.full_name or u.email
+            user_names[u.id] = _mls.customer_label(u)
     if org_ids:
         for o in (await db.execute(select(Organization).where(Organization.id.in_(org_ids)))).scalars().all():
             org_names[o.id] = o.name
@@ -1894,7 +1901,7 @@ async def list_accounting_entries(
             org_names[o.id] = o.name
     if user_ids:
         for u in (await db.execute(select(User).where(User.id.in_(user_ids)))).scalars().all():
-            user_names[u.id] = u.full_name or u.email
+            user_names[u.id] = _mls.customer_label(u)
     return ok({
         "entries": [
             {**_revenue_dict(e, bank_names.get(e.bank_account_id)),
@@ -2035,7 +2042,7 @@ async def list_admin_operations(
     creator_names: dict = {}
     if creator_ids:
         for u in (await db.execute(select(User).where(User.id.in_(creator_ids)))).scalars().all():
-            creator_names[u.id] = u.full_name or u.email
+            creator_names[u.id] = _mls.customer_label(u)
     return ok({
         "operations": [
             {
@@ -4197,7 +4204,8 @@ def _user_dict(u: User, admin_permissions: Optional[list] = None) -> dict:
         "id": str(u.id),
         "organization_id": str(u.organization_id),
         "full_name": u.full_name,
-        "email": u.email,
+        "email": _mls.shown_email(u),
+        "fyona_id": u.public_code,
         "phone": u.phone,
         "role": u.role,
         "status": u.status,
