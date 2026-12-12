@@ -103,6 +103,27 @@ void main() {
     expect(find.byKey(const Key('update-forced')), findsOneWidget);
   });
 
+  testWidgets('many changes (40 lines) stay tidy: the list scrolls, the buttons stay in place', (t) async {
+    final notes = [for (var i = 1; i <= 40; i++) 'تعديل رقم $i: وصف أطول قليلاً يمتد على السطر'];
+    for (final size in const [Size(360, 640), Size(1366, 768)]) {
+      resetUpdateGateForTest();
+      await t.binding.setSurfaceSize(size);
+      await pump(t, (_, _, _) async => reply(update: {..._rel, 'kind': 'forced', 'notes_ar': notes}), 6193);
+      expect(t.takeException(), isNull, reason: 'no overflow at $size');
+      expect(find.byKey(const Key('update-forced')), findsOneWidget);
+      expect(find.byKey(const Key('update-now')).hitTestable(), findsOneWidget);
+      final window = t.getRect(find.byKey(const Key('update-forced')));
+      expect(window.height <= size.height, isTrue);
+      expect(find.textContaining('تعديل رقم 1:'), findsOneWidget);
+      await t.drag(find.textContaining('تعديل رقم 1:'), const Offset(0, -6000));
+      await t.pump();
+      expect(find.textContaining('تعديل رقم 40:'), findsOneWidget);
+      expect(find.byKey(const Key('update-now')).hitTestable(), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+    }
+    await t.binding.setSurfaceSize(null);
+  });
+
   testWidgets('forced but this install has no way to update: never blocked', (t) async {
     await pump(t, (_, _, _) async => reply(update: {..._rel, 'kind': 'forced'}), 6193, probe: (_, _) async => null);
     expect(find.byKey(const Key('update-forced')), findsNothing);
