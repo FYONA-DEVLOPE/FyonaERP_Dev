@@ -252,6 +252,49 @@ class TestOwnerDevice:
         # primary while the owner was out, so fp-3 went).
         assert {s["fingerprint"] for s in rows} == {"fp-owner", "fp-2", "fp-4"}
 
+    async def test_a_phone_reinstalled_three_times_holds_one_place(self, client):
+        """Owner 12-12: the same phone (S22 Ultra) held every place after
+        test builds were reinstalled, and the computer was refused."""
+        now = datetime.now(timezone.utc)
+        for i, days in enumerate((10, 6, 2), start=1):
+            await _ok(client, "S22 Ultra", fp=f"install-{i}")
+            gen, db = await self._db()
+            at = now - timedelta(days=days)
+            # each copy was used for an hour, then replaced by the next one
+            await db.execute(update(UserSession).where(UserSession.fingerprint == f"install-{i}")
+                             .values(created_at=at, last_activity=at + timedelta(hours=1)))
+            await db.commit()
+            await gen.aclose()
+        r = await _login(client, "DESKTOP-PC", fp="pc-1", extra={"X-Device-OS": "Windows 11"})
+        assert r.status_code == 200, r.text
+        data = _rows(r)
+        rows = await _list(client, data["access_token"], data["refresh_token"])
+        # the last copy on the phone and the computer: two places, not four
+        assert {s["fingerprint"] for s in rows} == {"install-3", "pc-1"}
+
+    async def test_three_phones_of_one_model_in_use_keep_their_places(self, client):
+        """The same name and model is not enough: phones that are in use
+        are different phones."""
+        now = datetime.now(timezone.utc)
+        for i in (1, 2, 3):
+            await _ok(client, "S22 Ultra", fp=f"phone-{i}")
+        gen, db = await self._db()
+        # signed in days ago, each used after the next one appeared
+        for i, days in ((1, 9), (2, 6), (3, 3)):
+            await db.execute(update(UserSession).where(UserSession.fingerprint == f"phone-{i}")
+                             .values(created_at=now - timedelta(days=days), last_activity=now - timedelta(days=2)))
+        await db.commit()
+        await gen.aclose()
+        assert (await _login(client, "DESKTOP-PC", fp="pc-1")).status_code == 409
+        # and a copy replaced only minutes ago is not judged yet (a day of silence is required)
+        gen, db = await self._db()
+        await db.execute(update(UserSession).where(UserSession.fingerprint == "phone-1")
+                         .values(last_activity=now - timedelta(days=8)))
+        await db.commit()
+        await gen.aclose()
+        r = await _login(client, "DESKTOP-PC", fp="pc-1")
+        assert r.status_code == 200, r.text  # phone-1: silent since before phone-2 appeared, for a day
+
     async def test_sign_ins_that_never_became_a_device_hold_no_slot(self, client):
         await _ok(client, "Galaxy S22", fp="fp-1")
         for _ in range(2):

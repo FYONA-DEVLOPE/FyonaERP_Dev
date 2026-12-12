@@ -74,6 +74,45 @@ def _ghost(s, now: datetime) -> bool:
     return now - seen > timedelta(days=1) and seen - created < timedelta(minutes=5)
 
 
+def _replaced_installs(live, now: datetime) -> list:
+    """Sign-ins of an app copy that was later installed again on the SAME
+    device (owner 12-12: one phone held three places after test builds were
+    reinstalled — a reinstall makes a new device key, and the old sign-in can
+    never be used again but stayed counted).
+
+    Evidence, all required: the same device name, model and system family; a
+    newer sign-in from that device exists; the older one was never used after
+    the newer one appeared; and it has been silent for a day. Two real phones
+    of the same model that are both in use never match."""
+    def key(s):
+        name = (getattr(s, "custom_name", None) or getattr(s, "device_name", None) or "").strip().lower()
+        if not name:
+            return None
+        model = (getattr(s, "device_model", None) or "").strip().lower()
+        family = (getattr(s, "os_version", None) or "").strip().lower().split(" ")[0]
+        return name, model, family
+
+    far = datetime.min.replace(tzinfo=timezone.utc)
+    groups: dict = {}
+    for s in live:
+        k = key(s)
+        if k is not None:
+            groups.setdefault(k, []).append(s)
+    out = []
+    for group in groups.values():
+        if len(group) < 2:
+            continue
+        group.sort(key=lambda s: _aware(s.created_at) or far)
+        for older, newer in zip(group, group[1:]):
+            seen = _aware(getattr(older, "last_activity", None)) or _aware(older.created_at)
+            since = _aware(newer.created_at)
+            if seen is None or since is None:
+                continue
+            if seen <= since and now - seen > timedelta(days=1):
+                out.append(older)
+    return out
+
+
 def session_limit() -> int:
     return max(int(getattr(settings, "MAX_ACTIVE_SESSIONS", 3) or 3), 1)
 
@@ -474,6 +513,15 @@ class AuthService:
             await self._session_repo.deactivate(g.id)
             logger.info("session_ghost_closed", user_id=str(user_id), session_id=str(g.id))
         live = [s for s in live if s not in ghosts]
+        if len(live) < limit:
+            return
+        # Full: copies replaced by a reinstall on the same device give their
+        # places back before anyone is refused.
+        replaced = _replaced_installs(live, now)
+        for r in replaced:
+            await self._session_repo.deactivate(r.id)
+            logger.info("session_replaced_install_closed", user_id=str(user_id), session_id=str(r.id))
+        live = [s for s in live if s not in replaced]
         if len(live) < limit:
             return
         if not owner_device and fingerprint:
@@ -1151,6 +1199,12 @@ class AuthService:
                 return updated, raw_token
         # Hard device cap (all users): a NEW device beyond the limit is refused.
         existing = await self.live_sessions(user.id)
+        if enforce_limit and len(existing) >= session_limit():
+            replaced = _replaced_installs(existing, now)
+            for r in replaced:
+                await self._session_repo.deactivate(r.id)
+                logger.info("session_replaced_install_closed", user_id=str(user.id), session_id=str(r.id))
+            existing = [s for s in existing if s not in replaced]
         if enforce_limit and len(existing) >= session_limit():
             raise SessionLimitReached(session_limit())
         # Check if a primary session already exists to avoid race condition
