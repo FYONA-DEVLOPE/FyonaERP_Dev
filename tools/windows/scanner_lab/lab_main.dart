@@ -620,18 +620,29 @@ Future<void> _lab(
     _same([sold()[a], sold()[b]], [343.0 + off[a]!, 214.0 + off[b]!], 'nothing added');
     // A port that has not shown itself a scanner is free for it; FYONA
     // waits while it is in use.
-    await play('hold COM2');
+    // (Only on a machine that has such a second port.)
+    var second = true;
+    try {
+      await play('hold COM2');
+    } on StateError catch (e) {
+      if (!'$e'.contains('bad hold 2')) rethrow;
+      second = false;
+    }
     await play('front');
     await _until(() => posReady() && DeskScannerChannel.active.value, states);
-    await _pause(3000);
-    _same(DeskBarcode.ports.contains('COM2'), false, 'a port in use is left alone');
-    await play('drop');
-    await _until(() => comReady() && DeskBarcode.ports.contains('COM2'), states, seconds: 70);
+    if (second) {
+      await _pause(3000);
+      _same(DeskBarcode.ports.contains('COM2'), false, 'a port in use is left alone');
+      await play('drop');
+      await _until(() => comReady() && DeskBarcode.ports.contains('COM2'), states, seconds: 70);
+    } else {
+      await _until(comReady, states, seconds: 70);
+    }
     await play('pos ]E0 100 2 $codeA');
     await play('keys 2 4 $codeB\\r');
     await play('com CNCB0 0 1 $codeC\\r');
     await expectSold(345, 215, 164);
-    return null;
+    return second ? null : 'this machine has no second serial port: that part not checked';
   }, devices: true);
 
   final wants = _dry ? (340, 210, 160) : (345, 215, 164);

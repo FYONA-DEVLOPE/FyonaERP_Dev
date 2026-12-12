@@ -87,7 +87,7 @@ Future<void> _store(String mode) async {
     final accounts = await db.ledger.accounts(access);
     final sum = accounts.fold<int>(0, (n, a) => n + (a['balance_minor'] as int));
     await db.close();
-    final raw = root.listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.db')).toList();
+    final raw = root.listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.sqlite')).toList();
     final plain = raw.any((f) => String.fromCharCodes(f.openSync().readSync(15)) == 'SQLite format 3');
     _say('accounts ${accounts.length}, money $sum, encrypted files ${raw.length}, readable without the key: $plain');
     _say('DONE  ok');
