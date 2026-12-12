@@ -164,3 +164,25 @@ async def test_one_sync_rule_once_required(env, monkeypatch):
     assert await relay(2) != 426 and await relay(3) != 426
     await c.put("/admin/sync-rule", headers=h, json={"required": 0})
     assert await relay() != 426
+
+
+@pytest.mark.asyncio
+async def test_a_setting_that_cannot_be_read_never_stops_the_relay(env, monkeypatch):
+    """Found on GitHub 12-12: without the settings table the relay answered
+    with an error. Now nothing is required, and the request goes on."""
+    import app.api.v1.business_relay as m
+    from sqlalchemy import text
+    from app.domain.services.admin_settings_service import AdminSettingsService
+
+    await register(env, DeviceKey())
+    h = await _as_admin(env, monkeypatch)
+
+    async def broken(self, key, default):
+        await self.db.execute(text("SELECT * FROM a_table_that_is_not_there"))
+
+    monkeypatch.setattr(AdminSettingsService, "_get_json", broken)
+    m._rule["at"] = 0.0
+    r = await env.client.post("/business-relay/pull", headers=h, json={"replica_id": "x"})
+    assert r.status_code not in (426, 500), r.text
+    assert m._rule["value"] == 0
+    m._rule["at"] = 0.0

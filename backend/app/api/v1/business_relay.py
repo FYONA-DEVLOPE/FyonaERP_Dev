@@ -33,12 +33,19 @@ _rule = {"at": 0.0, "value": 0}
 
 
 async def required_sync_rule(db: AsyncSession, *, fresh: bool = False) -> int:
+    """Never an error: the relay must carry work whatever happens to this
+    setting (a missing table in a lab, a database hiccup) — then nothing is
+    required. Read inside a savepoint, so a failed read leaves the request's
+    own transaction usable."""
     if fresh or time.monotonic() - _rule["at"] > 20:
         from app.domain.services.admin_settings_service import AdminSettingsService
+        value = 0
         try:
-            _rule["value"] = int(await AdminSettingsService(db)._get_json(SYNC_RULE_KEY, 0) or 0)
-        except (TypeError, ValueError):
-            _rule["value"] = 0
+            async with db.begin_nested():
+                value = int(await AdminSettingsService(db)._get_json(SYNC_RULE_KEY, 0) or 0)
+        except Exception:  # noqa: BLE001
+            value = 0
+        _rule["value"] = value
         _rule["at"] = time.monotonic()
     return _rule["value"]
 

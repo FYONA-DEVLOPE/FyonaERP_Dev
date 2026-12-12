@@ -317,6 +317,9 @@ class PosScanners {
     pos::ClaimedBarcodeScanner claimed{nullptr};
     winrt::event_token data{};
     winrt::event_token wanted{};
+    // The last thing said about it: a scanner that stays busy is tried again
+    // quietly, not announced every time.
+    std::string said;
   };
 
   void Post(std::function<void()> task) {
@@ -334,10 +337,17 @@ class PosScanners {
       std::function<void()> task;
       {
         std::unique_lock<std::mutex> lock(mutex_);
-        wake_.wait(lock, [this] { return stop_ || !tasks_.empty(); });
-        if (tasks_.empty()) break;
-        task = std::move(tasks_.front());
-        tasks_.pop_front();
+        const bool woke = wake_.wait_for(lock, std::chrono::seconds(2), [this] {
+          return stop_ || !tasks_.empty();
+        });
+        if (!woke) {
+          // Nothing asked for two seconds: look after the scanners.
+          task = [this] { Tend(); };
+        } else {
+          if (tasks_.empty()) break;
+          task = std::move(tasks_.front());
+          tasks_.pop_front();
+        }
       }
       try {
         task();
@@ -352,6 +362,30 @@ class PosScanners {
       finished_ = true;
     }
     wake_.notify_all();
+  }
+
+  // No scan may be lost because of one bad moment (owner 12-12):
+  // * a scanner that was busy when FYONA came to the front (another program
+  //   still giving it back, Windows still starting it) is asked for again
+  //   until it listens;
+  // * FYONA in front without Windows having said so (seen on Windows 11
+  //   when the window is opened by another program) is noticed here.
+  void Tend() {
+    if (!active_) {
+      if (::GetForegroundWindow() == window_) {
+        ::PostMessageW(window_, WM_ACTIVATEAPP, TRUE, 0);
+      }
+      return;
+    }
+    for (auto& item : scanners_) {
+      if (!item.second.claimed) Claim(item.first, item.second);
+    }
+  }
+
+  void Say(const std::string& key, Scanner& s, const std::string& state) {
+    if (s.said == state) return;
+    s.said = state;
+    Report(key, s.name, state);
   }
 
   void Watch() {
@@ -408,11 +442,14 @@ class PosScanners {
     try {
       claimed = s.device.ClaimScannerAsync().get();
     } catch (winrt::hresult_error const& e) {
-      Report(key, s.name, "busy " + winrt::to_string(e.message()));
+      Say(key, s, "busy " + winrt::to_string(e.message()));
+      return;
+    } catch (...) {
+      Say(key, s, "busy");
       return;
     }
     if (!claimed) {
-      Report(key, s.name, "busy");
+      Say(key, s, "busy");
       return;
     }
     s.claimed = claimed;
@@ -429,8 +466,20 @@ class PosScanners {
         [this](auto&&, pos::ClaimedBarcodeScanner const& asked) {
           if (active_) asked.RetainDevice();
         });
-    claimed.EnableAsync().get();
-    Report(key, s.name, "listening");
+    // Claimed but not started is not listening: given back and asked for
+    // again, instead of a scanner that looks taken and delivers nothing.
+    try {
+      claimed.EnableAsync().get();
+    } catch (winrt::hresult_error const& e) {
+      Release(s);
+      Say(key, s, "busy start " + winrt::to_string(e.message()));
+      return;
+    } catch (...) {
+      Release(s);
+      Say(key, s, "busy start");
+      return;
+    }
+    Say(key, s, "listening");
   }
 
   void Release(Scanner& s) {
@@ -442,6 +491,7 @@ class PosScanners {
     } catch (...) {
     }
     s.claimed = nullptr;
+    s.said.clear();
   }
 
   static std::vector<uint8_t> Bytes(streams::IBuffer const& buffer) {

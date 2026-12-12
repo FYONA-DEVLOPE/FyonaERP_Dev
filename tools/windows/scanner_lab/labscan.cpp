@@ -187,6 +187,23 @@ static void ToFront(HWND w) {
   BringWindowToTop(w);
   SetForegroundWindow(w);
   if (other && other != me) AttachThreadInput(me, other, FALSE);
+  if (GetForegroundWindow() == w) return;
+  // Windows 11 can refuse all of the above to a program started by a task.
+  // What a person does always works: a click on the window's title bar.
+  ShowWindow(w, SW_RESTORE);
+  SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+  SetWindowPos(w, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+  RECT r;
+  if (GetWindowRect(w, &r)) {
+    POINT was; GetCursorPos(&was);
+    SetCursorPos((r.left + r.right) / 2, r.top + 12);
+    INPUT click[2] = {};
+    click[0].type = INPUT_MOUSE; click[0].mi.dwFlags = MOUSEEVENTF_LEFTDOWN;
+    click[1].type = INPUT_MOUSE; click[1].mi.dwFlags = MOUSEEVENTF_LEFTUP;
+    SendInput(2, click, sizeof(INPUT));
+    Sleep(150);
+    SetCursorPos(was.x, was.y);
+  }
 }
 
 static LRESULT CALLBACK OtherProc(HWND w, UINT m, WPARAM a, LPARAM b) {
@@ -274,7 +291,14 @@ static std::string Do(const std::string& line) {
     if (!w) return "bad no window";
     SendMessageW(g_other, WM_APP, reinterpret_cast<WPARAM>(w), 0);
     for (int i = 0; i < 50 && GetForegroundWindow() != w; i++) Sleep(20);
-    return GetForegroundWindow() == w ? "ok" : "bad not in front";
+    for (int again = 0; again < 3 && GetForegroundWindow() != w; again++) {
+      SendMessageW(g_other, WM_APP, reinterpret_cast<WPARAM>(w), 0);
+      for (int i = 0; i < 50 && GetForegroundWindow() != w; i++) Sleep(20);
+    }
+    if (GetForegroundWindow() == w) return "ok";
+    wchar_t title[120] = L""; GetWindowTextW(GetForegroundWindow(), title, 120);
+    char narrow[240] = ""; WideCharToMultiByte(CP_UTF8, 0, title, -1, narrow, 240, nullptr, nullptr);
+    return std::string("bad not in front (in front: ") + narrow + ")";
   }
   return "bad command";
 }
