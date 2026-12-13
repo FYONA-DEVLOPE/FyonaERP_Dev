@@ -186,6 +186,19 @@ try {
     Shot 'exe-after-update'
     "closed $was, opened $($now.Id), window «$($now.MainWindowTitle)»"
   }
+  # Owner 13-12: a setup opened by hand over an open FYONA showed Windows'
+  # page «the following applications are using files … fyona_flutter». The
+  # setup now closes FYONA itself; here without any of the closing switches.
+  Check 'EXE: a setup opened by hand closes the open FYONA itself' {
+    $open = Get-Process fyona_flutter -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $open) { AsUser explorer.exe "`"$app`"" 60 | Out-Null; Start-Sleep 20; $open = Get-Process fyona_flutter | Select-Object -First 1 }
+    $was = $open.Id
+    $r = AsUser "$programs\product-1.0.0.exe" "/SILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /TASKS= /LOG=`"$lab\hand-setup.log`"" 300
+    Copy-Item "$lab\hand-setup.log" $result -Force -ErrorAction SilentlyContinue
+    if ($r -ne 0) { Shot 'hand-setup-stopped'; throw "setup answered $r" }
+    if (Get-Process -Id $was -ErrorAction SilentlyContinue) { throw 'the open FYONA was left running' }
+    "closed $was, installed"
+  }
   Stop-Fyona
   Check 'EXE: uninstalls' { Uninstall }
 
