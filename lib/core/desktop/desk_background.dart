@@ -19,6 +19,13 @@ import 'desktop_edition.dart';
 abstract final class DeskBackground {
   static bool _ready = false;
 
+  /// Sign-in screens on show (owner 13-12): nobody is signed in there, so no
+  /// notification is waited for, and ✕ closes FYONA for real — opened again
+  /// it starts from a clean sign-in screen instead of the one left behind
+  /// with the password still typed.
+  static int signInScreens = 0;
+  static bool get closesForReal => signInScreens > 0;
+
   /// How often the computer asks the server for new notifications.
   static const pollInterval = Duration(seconds: 5);
 
@@ -95,6 +102,10 @@ abstract final class DeskBackground {
 class _WindowEvents with WindowListener {
   @override
   void onWindowClose() {
+    if (DeskBackground.closesForReal) {
+      unawaited(DeskBackground.quit());
+      return;
+    }
     // Closing keeps FYONA in the tray so notifications still arrive.
     unawaited(windowManager.hide());
   }

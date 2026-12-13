@@ -21,6 +21,8 @@ import '../providers/auth_provider.dart';
 import '../../../../core/responsive/r_api.dart';
 import '../widgets/google_logo.dart';
 import 'package:fyona_flutter/shared/widgets/fyona_text_field.dart';
+import '../../../../core/desktop/desk_background.dart';
+import '../../../../core/desktop/desktop_edition.dart';
 import '../../auth2/auth2_navigation.dart';
 import '../../auth2/auth2_strings.dart';
 import '../../auth2/social_sign_in.dart';
@@ -46,6 +48,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
   @override
   void initState() {
     super.initState();
+    DeskBackground.signInScreens++;
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadSavedPhone());
     WidgetsBinding.instance
         .addPostFrameCallback((_) => _maybeAutoDiscoverServer());
@@ -98,6 +101,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
 
   @override
   void dispose() {
+    DeskBackground.signInScreens--;
     _phone.dispose();
     _passwordController.dispose();
     super.dispose();
@@ -143,7 +147,12 @@ class _LoginPageState extends ConsumerState<LoginPage> {
       if (!mounted || result == null) return;
       continueAfterLogin(context, ref, result, socialProvider: cred.provider);
     } on SocialSignInCancelled {
-      // The user closed the sheet: nothing to report.
+      // The user closed the sheet: nothing to report. On the computer the
+      // person came back from the browser without finishing (owner 13-12):
+      // the screen says so instead of only going quiet.
+      if (mounted && DesktopEdition.enabled) {
+        notifier.setError(a2(context, 'socialCancelled'));
+      }
     } catch (_) {
       if (mounted) notifier.setError(a2(context, 'socialFailed'));
     } finally {

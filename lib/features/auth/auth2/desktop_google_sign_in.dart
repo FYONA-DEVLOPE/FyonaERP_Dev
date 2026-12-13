@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/widgets.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'social_sign_in.dart';
@@ -30,8 +31,11 @@ class DesktopGoogleSignIn {
     File? returned,
     this.wait = const Duration(minutes: 4),
     this.every = const Duration(milliseconds: 300),
+    this.grace = const Duration(seconds: 3),
+    bool Function()? inFront,
     this.arabic = true,
   })  : _open = open ?? _launch,
+        _inFront = inFront ?? _fyonaInFront,
         _register = register ?? registerReturnAddress,
         _exchange = exchange ?? _token,
         _returned = returned ?? returnFile();
@@ -54,7 +58,17 @@ class DesktopGoogleSignIn {
   final File _returned;
   final Duration wait;
   final Duration every;
+
+  /// Owner 13-12: the person closed Google's window and came back, and the
+  /// sign-in screen stayed busy for minutes. Google's answer reaches FYONA
+  /// before Windows brings FYONA to the front, so a FYONA that is in front
+  /// again for this long with no answer means the person gave up.
+  final Duration grace;
+  final bool Function() _inFront;
   final bool arabic;
+
+  static bool _fyonaInFront() =>
+      WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
 
   static Future<bool> _launch(Uri uri) =>
       launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -144,9 +158,22 @@ class DesktopGoogleSignIn {
 
     final until = DateTime.now().add(wait);
     Uri? back;
+    var left = false; // the browser took the front
+    DateTime? returnedAt; // FYONA in front again since
     while (back == null) {
       if (DateTime.now().isAfter(until)) throw const SocialSignInCancelled();
       await Future<void>.delayed(every);
+      if (!_inFront()) {
+        left = true;
+        returnedAt = null;
+      } else if (left) {
+        returnedAt ??= DateTime.now();
+      }
+      if (returnedAt != null &&
+          DateTime.now().difference(returnedAt) >= grace &&
+          !_returned.existsSync()) {
+        throw const SocialSignInCancelled();
+      }
       try {
         if (!await _returned.exists()) continue;
         final uri = returnedUri(await _returned.readAsString());

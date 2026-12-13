@@ -24,8 +24,11 @@ void main() {
     required Future<bool> Function(Uri) open,
     Future<Map<String, dynamic>> Function(Map<String, String>)? exchange,
     Duration wait = const Duration(seconds: 5),
+    bool Function()? inFront,
   }) =>
       DesktopGoogleSignIn(
+        inFront: inFront ?? () => false,
+        grace: const Duration(milliseconds: 200),
         open: open,
         register: () async {},
         exchange: exchange ?? (_) async => {'id_token': jwt({'name': 'Sara Ali'})},
@@ -130,5 +133,52 @@ void main() {
     final u = DesktopGoogleSignIn.returnedUri('"C:\\a b\\fyona_flutter.exe" "${DesktopGoogleSignIn.redirect}?code=1&state=2" --x');
     expect(u!.queryParameters, {'code': '1', 'state': '2'});
     expect(DesktopGoogleSignIn.returnedUri('fyona_flutter.exe --background'), isNull);
+  });
+
+  // Owner 13-12: Google's window closed without choosing an account, back in
+  // FYONA: the sign-in screen stayed busy.
+  test('back in FYONA with no answer from Google: the wait ends as cancelled', () async {
+    var front = true;
+    final g = make(
+      open: (_) async {
+        front = false; // the browser comes to the front
+        Future<void>.delayed(const Duration(milliseconds: 150), () => front = true);
+        return true;
+      },
+      wait: const Duration(seconds: 30),
+      inFront: () => front,
+    );
+    final sw = Stopwatch()..start();
+    await expectLater(g.signIn(), throwsA(isA<SocialSignInCancelled>()));
+    expect(sw.elapsed, lessThan(const Duration(seconds: 3)));
+  });
+
+  test('FYONA comes to the front with Google\'s answer: signed in, not cancelled', () async {
+    var front = true;
+    final g = make(
+      open: (u) async {
+        front = false;
+        Future<void>.delayed(const Duration(milliseconds: 150), () {
+          back.writeAsStringSync(
+              '"fyona_flutter.exe" "${DesktopGoogleSignIn.redirect}?state=${u.queryParameters['state']}&code=c"');
+          front = true;
+        });
+        return true;
+      },
+      wait: const Duration(seconds: 30),
+      inFront: () => front,
+    );
+    expect((await g.signIn()).provider, 'google');
+  });
+
+  test('FYONA never left the front (the browser still loading): it keeps waiting', () async {
+    final g = make(
+      open: (_) async => true,
+      wait: const Duration(milliseconds: 900),
+      inFront: () => true,
+    );
+    final sw = Stopwatch()..start();
+    await expectLater(g.signIn(), throwsA(isA<SocialSignInCancelled>()));
+    expect(sw.elapsed, greaterThan(const Duration(milliseconds: 800)));
   });
 }
