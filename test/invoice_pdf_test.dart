@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fyona_flutter/core/utils/currency_formatter.dart' as cf;
 import 'package:fyona_flutter/features/invoices/data/invoice_design_models.dart';
 import 'package:fyona_flutter/features/invoices/presentation/pdf/invoice_pdf.dart';
 
@@ -57,4 +58,23 @@ void main() {
       }
     }
   }, timeout: const Timeout(Duration(minutes: 3)));
+
+  // The printed invoice follows the app language like the preview does
+  // (Arabic right-to-left, English left-to-right) and Arabic names stay
+  // readable on an English invoice.
+  test('builds in Arabic and in English', () async {
+    addTearDown(() => cf.setCurrentLocale('ar'));
+    for (final lang in ['ar', 'en']) {
+      cf.setCurrentLocale(lang);
+      for (final t in ['thermal58', 'thermal', 'paper']) {
+        final bytes = await buildInvoicePdf(
+          invoiceWith(3),
+          InvoiceDesignPreset.defaults(t),
+          templateId: t,
+          isPurchase: false,
+        );
+        expect(bytes.length, greaterThan(2000), reason: '$lang $t');
+      }
+    }
+  });
 }

@@ -41,7 +41,7 @@ Future<Uint8List> buildInvoicePdf(
     final width = widthMm * PdfPageFormat.mm - 20;
     file.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
-      textDirection: pw.TextDirection.rtl,
+      textDirection: _dir,
       theme: theme,
       margin: const pw.EdgeInsets.fromLTRB(24, 28, 24, 24),
       build: (ctx) => [
@@ -55,7 +55,7 @@ Future<Uint8List> buildInvoicePdf(
     final height = _thermalHeight(doc, d, width, widthMm < 70);
     file.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat(width, height),
-      textDirection: pw.TextDirection.rtl,
+      textDirection: _dir,
       theme: theme,
       margin: const pw.EdgeInsets.all(10),
       build: (ctx) => [_thermal(doc, d, narrow: widthMm < 70)],
@@ -63,7 +63,7 @@ Future<Uint8List> buildInvoicePdf(
   } else {
     file.addPage(pw.MultiPage(
       pageFormat: PdfPageFormat.a4,
-      textDirection: pw.TextDirection.rtl,
+      textDirection: _dir,
       theme: theme,
       margin: const pw.EdgeInsets.fromLTRB(24, 16, 24, 14),
       build: (ctx) => [
@@ -80,6 +80,39 @@ Future<Uint8List> buildInvoicePdf(
 // ── Shared helpers ───────────────────────────────────────────────────
 
 String _money(double v) => cf.fmtNum(v);
+
+/// The printed document follows the app language exactly like the on-screen
+/// preview: Arabic lays out right-to-left, any other language left-to-right.
+bool get _rtl => InvoiceLabels.current().ar;
+pw.TextDirection get _dir =>
+    _rtl ? pw.TextDirection.rtl : pw.TextDirection.ltr;
+pw.TextAlign get _endAlign => _rtl ? pw.TextAlign.left : pw.TextAlign.right;
+
+/// `pw.Table` always places its first column on the left, whatever the page
+/// direction is. Reversing the cells in Arabic puts «#» on the right, the same
+/// order the preview shows.
+List<T> _cols<T>(List<T> cells) => _rtl ? cells.reversed.toList() : cells;
+
+/// Arabic letters are joined and ordered only when the text itself runs
+/// right-to-left, so an Arabic name on an English (left-to-right) invoice
+/// keeps its own direction while the layout around it stays left-to-right.
+final _arabic = RegExp(r'[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]');
+pw.TextDirection _dirOf(String t) =>
+    _arabic.hasMatch(t) ? pw.TextDirection.rtl : _dir;
+
+pw.Widget _tx(String t,
+    {pw.TextStyle? style,
+    pw.TextAlign? textAlign,
+    pw.TextDirection? textDirection}) {
+  final dir = textDirection ?? _dirOf(t);
+  var align = textAlign;
+  if (textDirection == null && dir != _dir) {
+    // Keep the place the layout gives it (start = left on an English page).
+    if (align == null || align == pw.TextAlign.start) align = pw.TextAlign.left;
+    if (align == pw.TextAlign.end) align = pw.TextAlign.right;
+  }
+  return pw.Text(t, style: style, textAlign: align, textDirection: dir);
+}
 
 PdfColor _c(int argb) => PdfColor.fromInt(argb);
 
@@ -105,7 +138,7 @@ pw.Widget _logoOrBrand(InvoiceDesignPreset d, double size) {
         color: _c(d.primaryColor),
         borderRadius: pw.BorderRadius.circular(size / 2)),
     alignment: pw.Alignment.center,
-    child: pw.Text(
+    child: _tx(
       d.brandName.isNotEmpty ? d.brandName.substring(0, 1) : 'F',
       style:
           pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: size * 0.5),
@@ -143,7 +176,7 @@ List<pw.Widget> _paperHeader(InvoiceDoc doc, InvoiceDesignPreset d) {
           child: pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: [
-              pw.Text(label,
+              _tx(label,
                   style: pw.TextStyle(
                       color: primary, fontWeight: pw.FontWeight.bold, fontSize: 10.5)),
               pw.SizedBox(height: 5),
@@ -155,7 +188,7 @@ List<pw.Widget> _paperHeader(InvoiceDoc doc, InvoiceDesignPreset d) {
 
   pw.Widget kv(String k, String v) => pw.Padding(
         padding: const pw.EdgeInsets.only(bottom: 3),
-        child: pw.Text('$k: $v',
+        child: _tx('$k: $v',
             style: pw.TextStyle(color: text, fontSize: 9)),
       );
 
@@ -173,11 +206,11 @@ List<pw.Widget> _paperHeader(InvoiceDoc doc, InvoiceDesignPreset d) {
               child: pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
-                  pw.Text(d.brandName,
+                  _tx(d.brandName,
                       style: pw.TextStyle(
                           color: text, fontWeight: pw.FontWeight.bold, fontSize: 22)),
                   if (d.showCompanyInfo)
-                    pw.Text('${d.companyName} - ${d.companyAddress}',
+                    _tx('${d.companyName} - ${d.companyAddress}',
                         style:
                             pw.TextStyle(color: secondary, fontSize: 8.5)),
                 ],
@@ -188,7 +221,7 @@ List<pw.Widget> _paperHeader(InvoiceDoc doc, InvoiceDesignPreset d) {
         pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.end,
           children: [
-            pw.Text(title,
+            _tx(title,
                 style: pw.TextStyle(
                     color: text, fontWeight: pw.FontWeight.bold, fontSize: 22)),
             pw.SizedBox(height: 4),
@@ -198,7 +231,7 @@ List<pw.Widget> _paperHeader(InvoiceDoc doc, InvoiceDesignPreset d) {
               decoration: pw.BoxDecoration(
                   color: primary.withAlpha(0.10),
                   borderRadius: pw.BorderRadius.circular(5)),
-              child: pw.Text(doc.number,
+              child: _tx(doc.number,
                   style: pw.TextStyle(
                       color: primary, fontWeight: pw.FontWeight.bold, fontSize: 10)),
             ),
@@ -214,11 +247,11 @@ List<pw.Widget> _paperHeader(InvoiceDoc doc, InvoiceDesignPreset d) {
       children: [
         if (d.showCustomer)
           box(doc.isPurchase ? L.supplierInfo : L.customerInfo, [
-            pw.Text(doc.partyName.isEmpty ? '-' : doc.partyName,
+            _tx(doc.partyName.isEmpty ? '-' : doc.partyName,
                 style: pw.TextStyle(
                     color: text, fontWeight: pw.FontWeight.bold, fontSize: 10)),
             if (doc.partyPhone.isNotEmpty)
-              pw.Text(doc.partyPhone,
+              _tx(doc.partyPhone,
                   style: pw.TextStyle(color: secondary, fontSize: 9)),
           ]),
         if (d.showCustomer) pw.SizedBox(width: 10),
@@ -233,13 +266,13 @@ List<pw.Widget> _paperHeader(InvoiceDoc doc, InvoiceDesignPreset d) {
         if (d.showCompanyInfo) ...[
           pw.SizedBox(width: 10),
           box(L.storeInfo, [
-            pw.Text(d.companyName,
+            _tx(d.companyName,
                 style: pw.TextStyle(
                     color: text, fontWeight: pw.FontWeight.bold, fontSize: 10)),
-            pw.Text(d.companyAddress,
+            _tx(d.companyAddress,
                 style: pw.TextStyle(color: secondary, fontSize: 9)),
             if (d.companyPhone.isNotEmpty)
-              pw.Text(d.companyPhone,
+              _tx(d.companyPhone,
                   style: pw.TextStyle(color: secondary, fontSize: 9)),
           ]),
         ],
@@ -255,29 +288,25 @@ pw.Widget _paperTable(
   final primary = _c(d.primaryColor);
   return pw.Table(
     border: pw.TableBorder.all(color: _c(0xFFE3DADD), width: 0.6),
-    columnWidths: const {
-      0: pw.FlexColumnWidth(0.5),
-      1: pw.FlexColumnWidth(3.4),
-      2: pw.FlexColumnWidth(1.0),
-      3: pw.FlexColumnWidth(1.4),
-      4: pw.FlexColumnWidth(1.0),
-      5: pw.FlexColumnWidth(1.5),
+    columnWidths: {
+      for (final e in _cols(const [0.5, 3.4, 1.0, 1.4, 1.0, 1.5]).asMap().entries)
+        e.key: pw.FlexColumnWidth(e.value),
     },
     children: [
       pw.TableRow(
         repeat: true,
         decoration: pw.BoxDecoration(color: primary),
-        children: [
+        children: _cols([
           _cell('#', head: true),
           _cell(L.colProduct, head: true),
           _cell(L.colQty, head: true),
           _cell(L.colUnitPrice, head: true),
           _cell(L.colDiscount, head: true),
           _cell(L.colTotal, head: true),
-        ],
+        ]),
       ),
       for (var i = 0; i < doc.items.length; i++)
-        pw.TableRow(children: [
+        pw.TableRow(children: _cols([
           _cell('${i + 1}'),
           pw.Padding(
             padding: const pw.EdgeInsets.symmetric(vertical: 6, horizontal: 4),
@@ -290,7 +319,7 @@ pw.Widget _paperTable(
                 pw.SizedBox(width: 5),
               ],
               pw.Expanded(
-                child: pw.Text(doc.items[i].description,
+                child: _tx(doc.items[i].description,
                     style: const pw.TextStyle(fontSize: 9.5)),
               ),
             ]),
@@ -299,7 +328,7 @@ pw.Widget _paperTable(
           _cell(_money(doc.items[i].unitPrice)),
           _cell(doc.items[i].discount > 0 ? _money(doc.items[i].discount) : '-'),
           _cell(_money(doc.items[i].total)),
-        ]),
+        ])),
     ],
   );
 }
@@ -307,7 +336,7 @@ pw.Widget _paperTable(
 pw.Widget _cell(String t, {bool head = false, bool left = false}) =>
     pw.Padding(
       padding: const pw.EdgeInsets.symmetric(vertical: 6, horizontal: 3),
-      child: pw.Text(t,
+      child: _tx(t,
           textAlign: left ? pw.TextAlign.left : pw.TextAlign.center,
           style: pw.TextStyle(
             color: head ? PdfColors.white : PdfColors.black,
@@ -335,12 +364,13 @@ pw.Widget _paperTotalsAndSignature(InvoiceDoc doc, InvoiceDesignPreset d) {
       child: pw.Row(
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
-          pw.Text(label,
+          _tx(label,
               style: pw.TextStyle(
                   color: color, fontWeight: weight, fontSize: size)),
           pw.Flexible(
             child: pw.RichText(
-              textAlign: pw.TextAlign.left,
+              textAlign: _endAlign,
+              textDirection: _dirOf('$value$currency'),
               text: pw.TextSpan(
                 text: value,
                 style: pw.TextStyle(
@@ -403,7 +433,7 @@ pw.Widget _paperTotalsAndSignature(InvoiceDoc doc, InvoiceDesignPreset d) {
                 color: panel,
                 padding:
                     const pw.EdgeInsets.symmetric(vertical: 6, horizontal: 10),
-                child: pw.Text(doc.isReturn ? L.returnDetails : L.paymentMethod,
+                child: _tx(doc.isReturn ? L.returnDetails : L.paymentMethod,
                     style: pw.TextStyle(
                         color: primary, fontWeight: pw.FontWeight.bold, fontSize: 10)),
               ),
@@ -430,7 +460,7 @@ pw.Widget _paperTotalsAndSignature(InvoiceDoc doc, InvoiceDesignPreset d) {
             pw.Container(height: 1.2, color: primary),
             pw.SizedBox(height: 5),
             pw.Center(
-                child: pw.Text(d.footerText,
+                child: _tx(d.footerText,
                     style: pw.TextStyle(color: secondary, fontSize: 8.5))),
           ],
         ]),
@@ -451,11 +481,11 @@ pw.Widget _paperTotalsAndSignature(InvoiceDoc doc, InvoiceDesignPreset d) {
                   pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
-                      pw.Text(L.viewInvoice,
+                      _tx(L.viewInvoice,
                           style: pw.TextStyle(
                               color: primary, fontWeight: pw.FontWeight.bold, fontSize: 10)),
                       pw.SizedBox(height: 4),
-                      pw.Text(L.scanHint,
+                      _tx(L.scanHint,
                           style:
                               pw.TextStyle(color: secondary, fontSize: 8.5)),
                     ],
@@ -476,10 +506,10 @@ pw.Widget _paperTotalsAndSignature(InvoiceDoc doc, InvoiceDesignPreset d) {
                   pw.Row(
                     mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                     children: [
-                      pw.Text(L.signature,
+                      _tx(L.signature,
                           style: pw.TextStyle(
                               color: text, fontWeight: pw.FontWeight.bold, fontSize: 9)),
-                      pw.Text(L.stamp,
+                      _tx(L.stamp,
                           style: pw.TextStyle(color: secondary, fontSize: 8)),
                     ],
                   ),
@@ -516,11 +546,11 @@ pw.Widget _paperTotalsAndSignature(InvoiceDoc doc, InvoiceDesignPreset d) {
                 child: pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
-                      pw.Text(L.notes,
+                      _tx(L.notes,
                           style: pw.TextStyle(
                               color: primary, fontWeight: pw.FontWeight.bold, fontSize: 10)),
                       pw.SizedBox(height: 4),
-                      pw.Text(doc.notes.isNotEmpty ? doc.notes : d.notesText,
+                      _tx(doc.notes.isNotEmpty ? doc.notes : d.notesText,
                           style:
                               pw.TextStyle(color: secondary, fontSize: 8.5)),
                     ]),
@@ -595,11 +625,12 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
       child: pw.Row(
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
-          pw.Text(label,
+          _tx(label,
               style: pw.TextStyle(color: secondary, fontSize: baseFont)),
           pw.Flexible(
             child: pw.RichText(
-              textAlign: pw.TextAlign.left,
+              textAlign: _endAlign,
+              textDirection: _dirOf('$value$currency'),
               text: pw.TextSpan(
                 text: value,
                 style: pw.TextStyle(
@@ -636,11 +667,11 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
           child: pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.end,
             children: [
-              pw.Text(d.brandName,
+              _tx(d.brandName,
                   style: pw.TextStyle(
                       color: text, fontWeight: pw.FontWeight.bold, fontSize: 15)),
               if (d.showCompanyInfo)
-                pw.Text(d.companyName,
+                _tx(d.companyName,
                     style: pw.TextStyle(color: secondary, fontSize: 7.5)),
             ],
           ),
@@ -651,9 +682,9 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
           pw.Flexible(
-              child: pw.Text(doc.number,
+              child: _tx(doc.number,
                   style: pw.TextStyle(color: secondary, fontSize: 8))),
-          pw.Text(title,
+          _tx(title,
               style: pw.TextStyle(
                   color: primary, fontWeight: pw.FontWeight.bold, fontSize: 13)),
         ],
@@ -678,12 +709,12 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
         child: pw.Row(
           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           children: [
-            pw.Text('المنتج',
+            _tx('المنتج',
                 style: pw.TextStyle(
                     color: PdfColors.white,
                     fontWeight: pw.FontWeight.bold,
                     fontSize: baseFont)),
-            pw.Text('الإجمالي',
+            _tx('الإجمالي',
                 style: pw.TextStyle(
                     color: PdfColors.white,
                     fontWeight: pw.FontWeight.bold,
@@ -701,7 +732,7 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
           child: pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.stretch,
             children: [
-              pw.Text(it.description,
+              _tx(it.description,
                   style: pw.TextStyle(
                       color: text,
                       fontWeight: pw.FontWeight.bold,
@@ -710,10 +741,10 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
               pw.Row(
                 mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                 children: [
-                  pw.Text('${it.quantityText} × ${_money(it.unitPrice)}',
+                  _tx('${it.quantityText} × ${_money(it.unitPrice)}',
                       textDirection: pw.TextDirection.ltr,
                       style: pw.TextStyle(color: secondary, fontSize: baseFont - .5)),
-                  pw.Text(_money(it.total),
+                  _tx(_money(it.total),
                       textDirection: pw.TextDirection.ltr,
                       style: pw.TextStyle(
                           color: text,
@@ -743,14 +774,15 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
             child: pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
-                pw.Text(doc.isReturn ? 'قيمة المرتجع' : 'الإجمالي',
+                _tx(doc.isReturn ? 'قيمة المرتجع' : 'الإجمالي',
                     style: pw.TextStyle(
                         color: PdfColors.white,
                         fontWeight: pw.FontWeight.bold,
                         fontSize: baseFont + 2)),
                 pw.Flexible(
                   child: pw.RichText(
-                    textAlign: pw.TextAlign.left,
+                    textAlign: _endAlign,
+                    textDirection: _dirOf(doc.currencyName),
                     text: pw.TextSpan(
                       text: _money(doc.total),
                       style: pw.TextStyle(
@@ -797,11 +829,11 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
               child: pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
-                  pw.Text('تفاصيل الفاتورة',
+                  _tx('تفاصيل الفاتورة',
                       style: pw.TextStyle(
                           color: primary, fontWeight: pw.FontWeight.bold, fontSize: 9)),
                   pw.SizedBox(height: 3),
-                  pw.Text('امسح الرمز لفتح الفاتورة.',
+                  _tx('امسح الرمز لفتح الفاتورة.',
                       style: pw.TextStyle(color: secondary, fontSize: 7.5)),
                 ],
               ),
