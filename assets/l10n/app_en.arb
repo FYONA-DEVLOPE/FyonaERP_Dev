@@ -7353,5 +7353,12 @@
   "deskCardFieldsLoading": "Preparing the secure card fields…",
   "deskCardNoWebview": "The card fields need Microsoft Edge WebView2 on this PC. You can finish on Stripe's secure page.",
   "deskCardRenewSaved": "The card is kept safely by Stripe for the yearly automatic renewal; you can stop it any time.",
-  "returnScanNotInInvoice": "This product isn't on the invoice, or all of it was already returned"
+  "returnScanNotInInvoice": "This product isn't on the invoice, or all of it was already returned",
+  "deskMenuAccount": "Store & subscription",
+  "deskBranchSwitch": "Switch branch",
+  "deskPlanDaysLeft": "{days} days left in your subscription",
+  "deskPlanEndsToday": "Your subscription ends today",
+  "deskPlanRenew": "Renew subscription",
+  "deskSyncWaitingTitle": "The store's earlier data has not reached this computer yet",
+  "deskSyncWaitingBody": "Your data lives on your devices, not on the server. Open FYONA with the store owner's account on a device that holds the data (your phone) while it is online, and the full copy moves here by itself."
 }

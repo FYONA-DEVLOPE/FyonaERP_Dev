@@ -76,7 +76,7 @@ String desktopSessionHome(DesktopSessionKind kind) => switch (kind) {
   DesktopSessionKind.saleReturn ||
   DesktopSessionKind.purchaseReturn =>
     '${RouteNames.returnsAdd}?kind=${kind.returnKind}',
-  DesktopSessionKind.workspace => RouteNames.banks,
+  DesktopSessionKind.workspace => RouteNames.dashboard,
 };
 
 class DesktopSessionsNotifier extends StateNotifier<DesktopSessionsState> {
@@ -87,7 +87,7 @@ class DesktopSessionsNotifier extends StateNotifier<DesktopSessionsState> {
             id: 'workspace',
             kind: DesktopSessionKind.workspace,
             number: 0,
-            location: RouteNames.banks,
+            location: RouteNames.dashboard,
           ),
         ], 'workspace'),
       );

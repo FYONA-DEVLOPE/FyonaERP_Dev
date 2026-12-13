@@ -10,6 +10,7 @@ import '../../../../core/network/dio_provider.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../shared/providers/platform_controls_provider.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
+import '../../../employees/presentation/pages/job_requests_page.dart';
 import '../../../employees/presentation/providers/employee_providers.dart';
 import '../providers/subscription_providers.dart';
 import 'desktop_subscribe_page.dart';
@@ -112,6 +113,10 @@ class _DesktopPlanPageState extends ConsumerState<DesktopPlanPage> {
             children: [
               DeskGlassTopBar(
                 name: user?.fullName ?? '',
+                // Opened from the side menu (owner 13-12): back to the work.
+                leading: Navigator.of(context).canPop()
+                    ? DeskGlassBack(onTap: () => Navigator.of(context).maybePop())
+                    : null,
                 trailing: GlassButton(
                   label: l10n.translate('logout'),
                   icon: Icons.logout_rounded,
@@ -141,24 +146,30 @@ class _DesktopPlanPageState extends ConsumerState<DesktopPlanPage> {
                             children: [
                               _EmploymentCard(
                                 pending: pendingInvites,
-                                onTap: () => context.push('/job-requests'),
+                                // Owner 13-12: hiring has its own screen,
+                                // outside the workspace and its buttons.
+                                onTap: () => Navigator.of(context).push<void>(
+                                  MaterialPageRoute(builder: (_) => const DeskHiringPage()),
+                                ),
                               ),
                               const SizedBox(height: 18),
                               _InfoPanel(desk: desk),
                             ],
                           );
                           return SingleChildScrollView(
-                            padding: const EdgeInsets.fromLTRB(36, 10, 36, 36),
+                            padding: const EdgeInsets.fromLTRB(36, 4, 36, 28),
                             child: Center(
                               child: ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 1140),
+                                // Owner 13-12: the plan card was too large for
+                                // a laptop screen.
+                                constraints: const BoxConstraints(maxWidth: 980),
                                 child: wide
                                     ? Row(
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
-                                          Expanded(flex: 11, child: card),
-                                          const SizedBox(width: 26),
-                                          Expanded(flex: 8, child: side),
+                                          Expanded(flex: 10, child: card),
+                                          const SizedBox(width: 20),
+                                          Expanded(flex: 9, child: side),
                                         ],
                                       )
                                     : Column(children: [card, const SizedBox(height: 22), side]),
@@ -187,7 +198,7 @@ class DeskGlassTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(36, 20, 36, 14),
+      padding: const EdgeInsets.fromLTRB(36, 14, 36, 10),
       child: Row(
         children: [
           if (leading != null) ...[leading!, const SizedBox(width: 14)],
@@ -201,6 +212,99 @@ class DeskGlassTopBar extends StatelessWidget {
           ],
           if (trailing != null) trailing!,
         ],
+      ),
+    );
+  }
+}
+
+/// Whole days left until [end] (a period that ends later today: 0).
+int deskDaysLeft(DateTime end, DateTime now) {
+  final d = end.difference(now);
+  return d.isNegative ? 0 : d.inDays;
+}
+
+/// Back button of the glass pages.
+class DeskGlassBack extends StatelessWidget {
+  const DeskGlassBack({super.key, required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+        message: AppLocalizations.of(context).translate('back'),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: GestureDetector(
+            key: const ValueKey('desk-glass-back'),
+            onTap: onTap,
+            child: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withAlpha(26),
+                border: Border.all(color: Colors.white.withAlpha(70)),
+              ),
+              child: Icon(
+                Directionality.of(context) == TextDirection.rtl
+                    ? Icons.arrow_forward_rounded
+                    : Icons.arrow_back_rounded,
+                size: 20,
+                color: Colors.white,
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
+/// «التوظيف» on the computer (owner 13-12): its own screen — the merchants'
+/// requests only, without the workspace, its menu or its buttons.
+class DeskHiringPage extends StatelessWidget {
+  const DeskHiringPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Scaffold(
+      backgroundColor: DeskGlass.background.colors.last,
+      body: DeskGlassBackground(
+        child: SafeArea(
+          child: Column(
+            children: [
+              DeskGlassTopBar(
+                name: '',
+                leading: DeskGlassBack(onTap: () => Navigator.of(context).maybePop()),
+              ),
+              Expanded(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 720),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(24, 0, 24, 28),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(l10n.translate('deskEmploymentTitle'),
+                              style: DeskGlass.text(22, weight: FontWeight.w900)),
+                          const SizedBox(height: 2),
+                          Text(l10n.translate('deskEmploymentBody'),
+                              style: DeskGlass.text(12.5, alpha: 0.78, height: 1.5)),
+                          const SizedBox(height: 14),
+                          Expanded(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(22),
+                              child: const JobRequestsPage(embedded: true),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -248,11 +352,12 @@ class _PlanCard extends StatelessWidget {
     final end = DateTime.tryParse('${desk['end_date'] ?? ''}');
     final days = '${plan['duration_days'] ?? 365}';
     final trialDays = '${(plan['trial'] is Map ? (plan['trial'] as Map)['days'] : null) ?? 7}';
+    final left = end == null ? null : deskDaysLeft(end, DateTime.now());
 
     return GlassPanel(
       strong: true,
-      radius: 30,
-      padding: const EdgeInsets.fromLTRB(36, 30, 36, 32),
+      radius: 24,
+      padding: const EdgeInsets.fromLTRB(26, 20, 26, 22),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -261,64 +366,74 @@ class _PlanCard extends StatelessWidget {
               GlassChip(icon: Icons.workspace_premium_rounded, text: l10n.translate('deskPlanBadge')),
               const Spacer(),
               Container(
-                width: 52,
-                height: 52,
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(13),
                   color: Colors.white.withAlpha(24),
                   border: Border.all(color: Colors.white.withAlpha(60)),
                 ),
-                child: const Icon(Icons.desktop_windows_rounded, color: Colors.white, size: 26),
+                child: const Icon(Icons.desktop_windows_rounded, color: Colors.white, size: 21),
               ),
             ],
           ),
-          const SizedBox(height: 22),
-          Text(name, style: DeskGlass.text(36, weight: FontWeight.w900, height: 1.15)),
-          const SizedBox(height: 4),
-          Text(l10n.translate('deskPlanTagline'), style: DeskGlass.text(14, alpha: 0.78)),
-          const SizedBox(height: 24),
+          const SizedBox(height: 12),
+          Text(name, style: DeskGlass.text(25, weight: FontWeight.w900, height: 1.15)),
+          const SizedBox(height: 2),
+          Text(l10n.translate('deskPlanTagline'), style: DeskGlass.text(12.5, alpha: 0.78)),
+          const SizedBox(height: 12),
           Directionality(
             textDirection: TextDirection.ltr,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               mainAxisAlignment: ar ? MainAxisAlignment.end : MainAxisAlignment.start,
               children: [
-                Text(deskAmount(plan['price']), style: DeskGlass.text(56, weight: FontWeight.w900, height: 1)),
+                Text(deskAmount(plan['price']), style: DeskGlass.text(38, weight: FontWeight.w900, height: 1)),
                 const SizedBox(width: 8),
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 9),
+                  padding: const EdgeInsets.only(bottom: 5),
                   child: Text('${plan['currency'] ?? 'USD'}',
-                      style: DeskGlass.text(18, weight: FontWeight.w800).copyWith(color: DeskGlass.rose)),
+                      style: DeskGlass.text(14, weight: FontWeight.w800).copyWith(color: DeskGlass.rose)),
                 ),
               ],
             ),
           ),
-          Text(l10n.translate('deskPlanPeriod', params: {'days': days}), style: DeskGlass.text(13, alpha: 0.7)),
-          const SizedBox(height: 22),
+          Text(l10n.translate('deskPlanPeriod', params: {'days': days}), style: DeskGlass.text(12, alpha: 0.7)),
+          const SizedBox(height: 12),
           Container(height: 1, color: Colors.white.withAlpha(40)),
-          const SizedBox(height: 18),
+          const SizedBox(height: 10),
           for (final f in features)
             Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
+              padding: const EdgeInsets.symmetric(vertical: 3.5),
               child: Row(
                 children: [
                   Container(
-                    width: 26,
-                    height: 26,
+                    width: 21,
+                    height: 21,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: Colors.white.withAlpha(30),
                       border: Border.all(color: Colors.white.withAlpha(80)),
                     ),
-                    child: const Icon(Icons.check_rounded, size: 16, color: Colors.white),
+                    child: const Icon(Icons.check_rounded, size: 13, color: Colors.white),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(child: Text(f, style: DeskGlass.text(14.5))),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(f, style: DeskGlass.text(13))),
                 ],
               ),
             ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 14),
           if (active) ...[
+            // Owner 13-12: how much of the subscription is left, here.
+            if (left != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  l10n.translate(left == 0 ? 'deskPlanEndsToday' : 'deskPlanDaysLeft', params: {'days': '$left'}),
+                  key: const ValueKey('desk-plan-days-left'),
+                  style: DeskGlass.text(15, weight: FontWeight.w900),
+                ),
+              ),
             GlassChip(
               icon: isTrial ? Icons.hourglass_top_rounded : Icons.verified_rounded,
               color: isTrial ? null : DeskGlass.ok,
@@ -326,23 +441,38 @@ class _PlanCard extends StatelessWidget {
                 'date': end == null ? '' : '${end.year}/${end.month}/${end.day}',
               }),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 12),
             Wrap(
-              spacing: 12,
-              runSpacing: 12,
+              spacing: 10,
+              runSpacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 GlassButton(
                   filled: true,
+                  height: 44,
                   label: l10n.translate('deskPlanEnter'),
                   icon: Icons.login_rounded,
                   onTap: onEnter,
                 ),
                 if (isTrial && selling)
                   GlassButton(
+                    height: 44,
                     label: l10n.translate('deskPlanActivate'),
                     icon: Icons.workspace_premium_rounded,
                     onTap: onSubscribe,
                   ),
+                // Owner 13-12: renewing from the same place (the paid period
+                // is extended from its own end).
+                if (!isTrial && selling && !pending)
+                  GlassButton(
+                    key: const ValueKey('desk-plan-renew'),
+                    height: 44,
+                    label: l10n.translate('deskPlanRenew'),
+                    icon: Icons.autorenew_rounded,
+                    onTap: busy ? null : onSubscribe,
+                  ),
+                if (!isTrial && pending)
+                  GlassChip(icon: Icons.hourglass_top_rounded, text: l10n.translate('deskPlanPending')),
               ],
             ),
           ] else if (pending) ...[
@@ -356,15 +486,15 @@ class _PlanCard extends StatelessWidget {
               children: [
                 GlassButton(
                   filled: true,
-                  height: 52,
-                  minWidth: 220,
+                  height: 46,
+                  minWidth: 190,
                   label: l10n.translate('deskPlanActivate'),
                   icon: Icons.workspace_premium_rounded,
                   onTap: busy ? null : onSubscribe,
                 ),
                 if (trialOpen)
                   GlassButton(
-                    height: 52,
+                    height: 46,
                     label: l10n.translate('deskPlanTrial', params: {'days': trialDays}),
                     icon: Icons.timer_outlined,
                     busy: busy,

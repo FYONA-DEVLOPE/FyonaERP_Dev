@@ -10,8 +10,12 @@ import 'employment_invitation_page.dart';
 import 'package:fyona_flutter/shared/widgets/fyona_refresh.dart';
 
 class JobRequestsPage extends ConsumerStatefulWidget {
-  const JobRequestsPage({super.key, this.inviteId});
+  const JobRequestsPage({super.key, this.inviteId, this.embedded = false});
   final String? inviteId;
+
+  /// Inside the computer's hiring screen: the list only (that screen has its
+  /// own title and back button).
+  final bool embedded;
 
   @override
   ConsumerState<JobRequestsPage> createState() => _JobRequestsPageState();
@@ -47,7 +51,9 @@ class _JobRequestsPageState extends ConsumerState<JobRequestsPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: AppColors.background,
-    appBar: AppBar(
+    appBar: widget.embedded
+        ? null
+        : AppBar(
       title: const Text(
         'التوظيف',
         style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w800),

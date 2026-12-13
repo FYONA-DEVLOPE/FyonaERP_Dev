@@ -404,14 +404,8 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       if (isAccountVerify) return mustVerify ? null : '/account-entry';
 
       final path = state.matchedLocation;
-      // Computer edition (owner 11-12): no Home page — the bank cards live
-      // at the top of the Banks section. Without the banks permission the
-      // home stays as it was (no redirect loop).
-      if (DesktopEdition.enabled &&
-          path == RouteNames.dashboard &&
-          ref.read(employeeCanProvider('banks'))) {
-        return RouteNames.banks;
-      }
+      // Computer edition (owner 13-12): the Home page is back — the bank
+      // cards, the notice spaces and the latest operations live there.
       final debtOperation = path == '/debts/operation';
       final localDebtInvoice = (path == RouteNames.invoicesView || debtOperation) &&
           state.extra is DirectoryDebtInvoiceReference;

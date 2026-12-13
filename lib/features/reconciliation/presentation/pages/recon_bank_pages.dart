@@ -8,6 +8,7 @@ import '../../../core_business/data/local_directory/directory_scope.dart';
 import '../../../core_business/presentation/providers/business_ledger_session.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../core/desktop/desk_flags.dart';
 import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/responsive/r_api.dart';
 import '../../../../core/router/route_names.dart';
@@ -533,7 +534,7 @@ class _CurrencyTickRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      cur,
+                      deskCurrencyText(cur),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -864,7 +865,7 @@ class _ActualAmountCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      cur,
+                      deskCurrencyText(cur),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(

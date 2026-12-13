@@ -184,6 +184,24 @@ class TestRegisterAndLogin:
         # Now trusted: signs in without verification.
         assert (await _login(env, new)).status_code == 200
 
+    async def test_no_signed_in_device_no_approval_offered(self, env):
+        """Owner 13-12: «إرسال إشعار للجوال» was offered although no phone was
+        signed in to the account; the approval never arrived anywhere."""
+        primary = DeviceKey(name="Primary phone")
+        await register(env, primary)
+        async with env.factory() as db:
+            for row in (await db.execute(select(UserSession))).scalars().all():
+                row.is_active = False  # the phone signed out
+            await db.commit()
+        new = DeviceKey(name="Computer")
+        r = await _login(env, new, signed=False)
+        assert r.status_code == 202, r.text
+        body = r.json()
+        assert body["options"] == ["whatsapp"] and body["primary_device"] is None
+        r = await env.client.post("/auth2/login/verify/start", json={
+            "verification_id": body["verification_id"], "channel": "device"})
+        assert r.status_code >= 400 and r.json()["detail"]["code"] == "channel_not_allowed"
+
     async def test_trusted_device_still_approves_after_phone_cycle_started(self, env):
         """Owner 05-12 (flow C): 60 s without approval starts WhatsApp → SMS;
         the trusted device can still approve, and that stops the cycle."""

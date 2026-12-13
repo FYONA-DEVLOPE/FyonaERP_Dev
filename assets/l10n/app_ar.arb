@@ -7456,5 +7456,12 @@
   "deskCardFieldsLoading": "جاري تجهيز حقول البطاقة الآمنة…",
   "deskCardNoWebview": "حقول البطاقة تحتاج مكوّن Microsoft Edge WebView2 على هذا الكمبيوتر. تقدر تكمل الدفع من صفحة Stripe الآمنة.",
   "deskCardRenewSaved": "تُحفظ البطاقة بأمان لدى Stripe للتجديد السنوي التلقائي، وتقدر توقفه متى شئت.",
-  "returnScanNotInInvoice": "هذا المنتج غير موجود في الفاتورة أو تم إرجاع كامل كميته"
+  "returnScanNotInInvoice": "هذا المنتج غير موجود في الفاتورة أو تم إرجاع كامل كميته",
+  "deskMenuAccount": "المتجر والاشتراك",
+  "deskBranchSwitch": "تبديل الفرع",
+  "deskPlanDaysLeft": "باقي {days} يوماً في اشتراكك",
+  "deskPlanEndsToday": "اشتراكك ينتهي اليوم",
+  "deskPlanRenew": "تجديد الاشتراك",
+  "deskSyncWaitingTitle": "بيانات المتجر السابقة لم تصل إلى هذا الكمبيوتر بعد",
+  "deskSyncWaitingBody": "بياناتك محفوظة على أجهزتك وليست على الخادم. افتح FYONA بحساب صاحب المتجر على جهاز فيه البيانات (جوالك) وهو متصل بالإنترنت، وستنتقل النسخة الكاملة إلى هنا تلقائياً."
 }

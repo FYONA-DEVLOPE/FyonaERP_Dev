@@ -19,6 +19,8 @@ class DesktopShortcutsPage extends ConsumerWidget {
   static const _icons = <DesktopAction, IconData>{
     DesktopAction.newSale: Icons.point_of_sale_rounded,
     DesktopAction.newPurchase: Icons.shopping_cart_outlined,
+    DesktopAction.newSaleReturn: Icons.assignment_return_outlined,
+    DesktopAction.newPurchaseReturn: Icons.assignment_returned_outlined,
     DesktopAction.closeSession: Icons.close_rounded,
     DesktopAction.nextSession: Icons.swap_horiz_rounded,
     DesktopAction.home: Icons.home_rounded,
@@ -33,6 +35,10 @@ class DesktopShortcutsPage extends ConsumerWidget {
     DesktopAction.toggleMenu: Icons.view_sidebar_outlined,
     DesktopAction.shortcuts: Icons.keyboard_alt_outlined,
   };
+
+  /// The picture of an action (every action has one; a test keeps it so).
+  @visibleForTesting
+  static IconData? iconOf(DesktopAction action) => _icons[action];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -123,7 +129,7 @@ class DesktopShortcutsPage extends ConsumerWidget {
                         if (i > 0) Divider(height: 1, color: AppColors.divider, indent: 64),
                         _ShortcutRow(
                           action: group.value[i],
-                          icon: _icons[group.value[i]]!,
+                          icon: _icons[group.value[i]] ?? Icons.keyboard_alt_outlined,
                           keys: state.keys[group.value[i]]!,
                           on: state.isOn(group.value[i]),
                           allEnabled: state.enabled,

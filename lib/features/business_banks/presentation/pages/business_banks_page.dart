@@ -1,4 +1,3 @@
-import 'package:fyona_flutter/features/dashboard/presentation/pages/business_dashboard_page.dart' show BusinessBankCards;
 import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import 'package:flutter/material.dart';
 
@@ -679,9 +678,8 @@ class _BusinessBanksPageState extends ConsumerState<BusinessBanksPage> {
                       label: Text(l10n.translate('txOperationFailed')),
                     ),
 
-                  // Computer edition (owner 11-12): no Home page — its bank
-                  // cards open the Banks section across the full width, the
-                  // net worth under them, then the buttons and the banks.
+                  // Computer edition: the totals panel, then the buttons and
+                  // the banks (the bank cards are on the Home page).
                   if (ref.watch(businessBankBalanceReadProvider)) _HeroCard(
                      displayAmount: _heroTotal(source, state),
                     bankCount: grouped.length,
@@ -812,11 +810,8 @@ class _BusinessBanksPageState extends ConsumerState<BusinessBanksPage> {
           constraints: const BoxConstraints(maxWidth: deskBanksWidth),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const BusinessBankCards(desktopScale: 1.6),
-              const SizedBox(height: 26),
-              column,
-            ],
+            // Owner 13-12: the bank cards are on the Home page only.
+            children: [column],
           ),
         ),
       ),
@@ -1889,7 +1884,7 @@ class _HeroCard extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     return Container(
       width: double.infinity,
-      padding: EdgeInsets.all(24),
+      padding: EdgeInsets.all(actions != null ? 14 : 24),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
           begin: Alignment(-1.0, -1.0),
@@ -2027,7 +2022,7 @@ class _HeroCard extends StatelessWidget {
                 ),
                 style: TextStyle(
                   fontFamily: 'Cairo',
-                  fontSize: R.fontSize(context, actions != null ? 34 : 26),
+                  fontSize: R.fontSize(context, actions != null ? 28 : 26),
                   fontWeight: FontWeight.w700,
                   color: Colors.white,
                 ),
@@ -2049,7 +2044,7 @@ class _HeroCard extends StatelessWidget {
         Expanded(child: totals),
         Container(
           width: 1,
-          height: 112,
+          height: 76,
           margin: const EdgeInsets.symmetric(horizontal: 24),
           color: Colors.white.withAlpha(45),
         ),

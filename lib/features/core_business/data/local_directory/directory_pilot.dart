@@ -31,7 +31,7 @@ final directoryPilotAccessProvider = Provider<DirectoryAccess?>((ref) {
     // Owners and employees alike: the server's signed branch claims decide.
     return null;
   }
-  return resolveDirectoryPilot(
+  final next = resolveDirectoryPilot(
     server: ref.watch(serverBaseUrlProvider),
     accountId: user.id,
     organizationId: user.organizationId,
@@ -43,7 +43,26 @@ final directoryPilotAccessProvider = Provider<DirectoryAccess?>((ref) {
     selectedToken: BranchScope.token ?? BranchScope.heldToken,
     readOnly: BranchScope.readOnly,
   );
+  // Owner 13-12 (reconciliation answered «خارج الفرع أو الصلاحية» to the
+  // store's owner on the computer): every refresh of the signed-in profile
+  // (each return to the window) made a NEW context object although nothing
+  // in it had changed. Screens that hold the context they opened with then
+  // saw «another place», and the sync runtime started over each time. The
+  // same place, rights and signed token keep the same object; a branch
+  // switch or a newly signed token still gives a new one.
+  final stamp = '${ref.read(branchEpochProvider)}|${BranchScope.token}|'
+      '${BranchScope.heldToken}|${BranchScope.readOnly}';
+  final last = _lastPilotAccess;
+  if (next != null && last != null && stamp == _lastPilotStamp && next.sameAs(last)) {
+    return last;
+  }
+  _lastPilotAccess = next;
+  _lastPilotStamp = stamp;
+  return next;
 });
+
+DirectoryAccess? _lastPilotAccess;
+String? _lastPilotStamp;
 
 /// Why this device has no Business ledger context right now: short codes
 /// for the diagnostics report (owner 05-12, iPhone offline). No ids.

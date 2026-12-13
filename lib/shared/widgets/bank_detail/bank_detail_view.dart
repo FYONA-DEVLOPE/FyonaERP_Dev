@@ -1,7 +1,9 @@
+import 'package:fyona_flutter/core/desktop/desk_flags.dart';
 import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 
 import '../../../core/localization/app_localizations.dart';
 import '../../../core/responsive/r_api.dart';
@@ -198,7 +200,9 @@ class _BankDetailViewState extends State<BankDetailView> {
             child: Padding(
               padding: EdgeInsets.fromLTRB(
                   16, MediaQuery.of(context).padding.top + 8, 16, 0),
-              child: _HeroCard(
+              // Computer (owner 13-12): a card of a card's size, not a
+              // banner across the whole screen.
+              child: _deskCard(_HeroCard(
                 bankName: widget.bankName,
                 accountCount: widget.accounts.length,
                 currencyCount: currencies.length,
@@ -221,7 +225,7 @@ class _BankDetailViewState extends State<BankDetailView> {
                       onPressed: () => _export(currencies, selected),
                     ),
                 ],
-              ),
+              )),
             ),
           ),
           if (currencies.length > 1)
@@ -835,6 +839,8 @@ class _CurrencySelector extends StatelessWidget {
                   duration: const Duration(milliseconds: 280),
                   style: TextStyle(
                       fontFamily: 'Cairo',
+                      // Computer: the flag, not its two letters (13-12).
+                      fontFamilyFallback: deskFlagFallback,
                       fontSize: R.fontSize(context, 12.5),
                       fontWeight: on ? FontWeight.w800 : FontWeight.w600,
                       color: on ? Colors.white : AppColors.textPrimary),
@@ -907,6 +913,16 @@ class _PeriodBar extends StatelessWidget {
 // ════════════════════════════════════════════════════════════
 //  Key figures
 // ════════════════════════════════════════════════════════════
+Widget _deskCard(Widget card) => DesktopEdition.enabled
+    ? Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: card,
+        ),
+      )
+    : card;
+
 class _KpiGrid extends StatelessWidget {
   final BankCurrencyFigures figures;
   const _KpiGrid({required this.figures});
@@ -916,6 +932,43 @@ class _KpiGrid extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final code = currencyShort(figures.displayCurrency);
     final net = figures.net;
+    if (DesktopEdition.enabled) {
+      // Computer (owner 13-12): the four figures in one compact row.
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: Row(children: [
+          _KpiTile(
+              label: l10n.translate('bdvTotalIn'),
+              value: figures.totalIn,
+              currency: code,
+              color: _kIn,
+              icon: TwoToneIcons.arrowDown),
+          const SizedBox(width: 10),
+          _KpiTile(
+              label: l10n.translate('bdvTotalOut'),
+              value: figures.totalOut,
+              currency: code,
+              color: _kOut,
+              icon: TwoToneIcons.arrowUp),
+          const SizedBox(width: 10),
+          _KpiTile(
+              label: l10n.translate('net'),
+              value: net,
+              currency: code,
+              color: net >= 0 ? AppColors.primary : _kOut,
+              icon: TwoToneIcons.money,
+              signed: true),
+          const SizedBox(width: 10),
+          _KpiTile(
+              label: l10n.translate('bdvMovementsCount'),
+              value: figures.count.toDouble(),
+              currency: '',
+              color: _kCount,
+              icon: TwoToneIcons.activity,
+              integer: true),
+        ]),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: Column(children: [

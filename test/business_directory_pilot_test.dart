@@ -159,6 +159,37 @@ void main() {
     );
   });
 
+  // Owner 13-12: reconciliation answered «خارج الفرع أو الصلاحية» to the
+  // owner on the computer, because each profile refresh made a context that
+  // screens took for another place.
+  test('the same signed context read twice is the same place and rights', () {
+    final one = _resolve(token: _token())!;
+    final two = _resolve(token: _token())!;
+    expect(identical(one, two), isFalse);
+    expect(one.sameAs(two), isTrue);
+    final cutover = DirectoryAccess(
+      workspace: one.workspace,
+      branchId: one.branchId,
+      readable: DirectoryPartyKind.values.toSet(),
+      writable: DirectoryPartyKind.values.toSet(),
+      financialCutover: true,
+    );
+    expect(one.sameAs(cutover), isFalse);
+    final lessRights = DirectoryAccess(
+      workspace: one.workspace,
+      branchId: one.branchId,
+      readable: {DirectoryPartyKind.customer},
+      writable: const {},
+      financialCutover: one.financialCutover,
+      writerSession: one.writerSession,
+      transferExpiry: one.transferExpiry,
+      cashLinkId: one.cashLinkId,
+      member: one.member,
+      transferBranches: one.transferBranches,
+    );
+    expect(one.sameAs(lessRights), isFalse);
+  });
+
   late Directory root;
   late FixtureDirectoryKeys keys;
   late DirectoryPilotStore store;

@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../features/core_business/presentation/widgets/business_online_gate.dart';
@@ -820,12 +821,13 @@ class _SmartImportPageState extends ConsumerState<SmartImportPage> {
       Text(_t('si3HeroSub'), style: TextStyle(fontFamily: _font, fontSize: 13, color: AppColors.textSecondary, height: 1.5)),
       const SizedBox(height: 14),
       GridView.count(
-        crossAxisCount: 2,
+        // Computer (owner 13-12): one row of four small tiles.
+        crossAxisCount: DesktopEdition.enabled ? 4 : 2,
         shrinkWrap: true,
         physics: const NeverScrollableScrollPhysics(),
         mainAxisSpacing: 8,
         crossAxisSpacing: 8,
-        childAspectRatio: 2.6,
+        childAspectRatio: DesktopEdition.enabled ? 3.4 : 2.6,
         children: [
           for (final r in [TableRole.accounts, TableRole.products, TableRole.customers, TableRole.suppliers])
             Container(

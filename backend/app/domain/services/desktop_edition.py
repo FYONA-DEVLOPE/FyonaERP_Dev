@@ -516,11 +516,18 @@ async def device_verified(db, user_id, device_id: Optional[str]) -> bool:
         return False
     if getattr(dev, "desktop_verified_at", None) is not None:
         return True
+    from ..entities.auth_entities import User
+    from .auth2_service import device_is_trusted, store_review_account, verification_pending
+    user = await db.get(User, user_id)
+    # Owner 13-12: a verified number is never asked for again. A computer the
+    # account already trusts got in with a code (or an approval from a signed
+    # in device) at sign-in: that was its verification. Only an account whose
+    # number is still unproven is asked — once.
+    if device_is_trusted(dev) and user is not None and not verification_pending(user):
+        return True
     # The store review account signs in without codes (owner 11-12); its
     # computers follow the same rule.
-    from ..entities.auth_entities import User
-    from .auth2_service import store_review_account
-    return store_review_account(await db.get(User, user_id))
+    return store_review_account(user)
 
 
 async def mark_device_verified(db, user_id, device_id: Optional[str]) -> None:

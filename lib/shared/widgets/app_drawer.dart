@@ -48,7 +48,22 @@ class AppDrawer extends ConsumerStatefulWidget {
   final UserModel? user;
   final String currentRoute;
 
-  const AppDrawer({super.key, this.user, required this.currentRoute});
+  const AppDrawer({super.key, this.user, required this.currentRoute})
+      : deskCircle = false,
+        deskCompact = false;
+
+  /// Computer edition (owner 13-12): only the drawer's branch circle, for the
+  /// side menu's head — the same pictures, the same list and the same switch
+  /// as the phone's drawer (its own code, nothing copied).
+  const AppDrawer.deskBranchCircle({
+    super.key,
+    this.user,
+    required this.currentRoute,
+    this.deskCompact = false,
+  }) : deskCircle = true;
+
+  final bool deskCircle;
+  final bool deskCompact;
 
   @override
   ConsumerState<AppDrawer> createState() => _AppDrawerState();
@@ -62,6 +77,7 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
     super.initState();
     // First time the side menu opens in Business: the branches explainer,
     // over a dimmed app (once per device).
+    if (widget.deskCircle) return;
     if (!widget.currentRoute.startsWith('/personal') &&
         ref.read(employeeWorkspaceCompanyProvider) == null) {
       afterFirstFrame(() {
@@ -98,6 +114,7 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
         };
       }
     }
+    if (widget.deskCircle) return _deskBranchCircle();
     return Drawer(
       backgroundColor: AppColors.background,
       width: 300,
@@ -121,7 +138,7 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
                   if (kGoldFeatureEnabled && widget.currentRoute.startsWith('/personal'))
                     TourAnchor(id: 'drawer.gold', child: _buildGoldWalletItem()),
 
-                  if (_shouldShowEmployment()) _buildJobRequestsItem(),
+                  if (!DesktopEdition.enabled && _shouldShowEmployment()) _buildJobRequestsItem(),
                   if (!_isEmployeeWorkspace())
                     TourAnchor(id: 'drawer.branches', child: _buildBranchManagementItem()),
                   if (!_isEmployeeWorkspace()) _buildSubscriptionItem(),
@@ -139,6 +156,90 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
             const FyonaDevCredit(),
             const SizedBox(height: 6),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// The side menu's branch circle on the computer: the branch in use (its
+  /// picture); with more than one branch — or a merchant's branches — a tap
+  /// opens the same list as the phone's drawer and switches the same way.
+  Widget _deskBranchCircle() {
+    ref.watch(branchEpochProvider);
+    final user = ref.watch(currentUserProvider) ?? widget.user;
+    final companies = List<Map<String, dynamic>>.of(
+      ref.watch(branchMenuAccessProvider).asData?.value ?? const [],
+    );
+    final ownOrganizationId = user?.organizationId ?? '__self__';
+    companies.removeWhere(
+      (company) =>
+          '${company['organization_id']}' == ownOrganizationId &&
+          (company['branches'] as List? ?? const []).isEmpty,
+    );
+    final branches = [
+      for (final company in companies)
+        for (final branch
+            in (company['branches'] as List? ?? const []).whereType<Map>())
+          <String, dynamic>{
+            ...Map<String, dynamic>.from(branch),
+            'organization_id': company['organization_id'],
+          },
+    ];
+    _precacheBranchImages(branches);
+    final current = branches
+        .where(
+          (b) =>
+              '${b['id']}' == BranchScope.branchId &&
+              '${b['organization_id']}' == BranchScope.organizationId,
+        )
+        .firstOrNull;
+    final fallback = branches
+        .where((b) => '${b['organization_id']}' == ownOrganizationId)
+        .firstOrNull;
+    final selected = current ?? (BranchScope.branchId == null ? fallback : null);
+    final hasMerchants = companies.any(
+      (c) => '${c['organization_id']}' != ownOrganizationId,
+    );
+    final switchable = hasMerchants || branches.length > 1;
+    final l10n = AppLocalizations.of(context);
+    final name = BranchScope.allMode
+        ? l10n.translate('branchAllShort')
+        : '${selected?['name'] ?? BranchScope.branchName ?? l10n.translate('branchMain')}';
+    final size = widget.deskCompact ? 34.0 : 38.0;
+    final circle = Container(
+      key: const ValueKey('desk-branch-circle'),
+      width: size,
+      height: size,
+      padding: const EdgeInsets.all(1.5),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: Colors.white,
+        border: Border.all(color: Colors.white.withAlpha(210), width: 1.5),
+        boxShadow: [
+          BoxShadow(color: Colors.black.withAlpha(60), blurRadius: 10, offset: const Offset(0, 3)),
+        ],
+      ),
+      child: ClipOval(
+        child: _branchCircleImage(selected, size: size - 6, allMode: BranchScope.allMode),
+      ),
+    );
+    if (!switchable) return Tooltip(message: name, child: circle);
+    return Tooltip(
+      message: '$name — ${l10n.translate('deskBranchSwitch')}',
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          key: _branchSwitchKey,
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _openBranchMenu(companies),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              circle,
+              if (!widget.deskCompact)
+                const Icon(Icons.keyboard_arrow_down_rounded, size: 18, color: Colors.white),
+            ],
+          ),
         ),
       ),
     );

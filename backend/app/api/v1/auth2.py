@@ -410,10 +410,21 @@ async def _caller(db: AsyncSession, request: Request, user_id: UUID,
     return dev
 
 
+async def _approvers(db: AsyncSession, user_id: UUID, exclude: Optional[str]) -> list:
+    """The account's trusted devices that can show an approval: the ones
+    signed in now (they hold a live session). Owner 13-12: «إرسال إشعار
+    للتطبيق في الجوال» was offered while no phone was signed in to the account
+    (only older installs that had been trusted once), so nothing ever arrived."""
+    trusted = [d for d in await a2.trusted_devices(db, user_id) if d.device_id != exclude]
+    if not trusted:
+        return []
+    live = {getattr(s, "fingerprint", None) for s in await _svc(db).live_sessions(user_id)}
+    return [d for d in trusted if d.device_id in live]
+
+
 async def _needs_verification(db: AsyncSession, user: User, dev_payload: dict,
                               method: str, link: Optional[dict] = None) -> JSONResponse:
-    trusted = [d for d in await a2.trusted_devices(db, user.id)
-               if d.device_id != dev_payload["id"]]
+    trusted = await _approvers(db, user.id, dev_payload["id"])
     prim = next((d for d in trusted if d.is_primary), None)
     options = (["device"] if trusted else []) + ["whatsapp"]
     claims = {"sub": str(user.id), "dev": dev_payload, "method": method}
@@ -645,8 +656,7 @@ async def login_verify_start(body: LoginVerifyStartIn, request: Request,
             raise (OtpError("sms_not_allowed", 409) if body.channel == "sms"
                    else OtpError("channel_not_allowed"))
         if body.channel == "device":
-            others = [d for d in await a2.trusted_devices(db, user.id) if d.device_id != dev["id"]]
-            if not others:
+            if not await _approvers(db, user.id, dev["id"]):
                 raise OtpError("channel_not_allowed")
         ip = _ip(request)
         context = {"device": {k: dev.get(k) for k in ("name", "model", "os", "os_version")},

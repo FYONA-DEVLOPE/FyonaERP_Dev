@@ -1676,6 +1676,14 @@ const List<HelpEntry> kHelpSettings = [
     en: 'Opens the Merchant plan activation page: bank transfer or international card.',
   ),
   HelpEntry(
+    id: 's.desk.planRenew',
+    keys: ['deskPlanRenew'],
+    scopes: ['/subscription'],
+    icon: Icons.autorenew_rounded,
+    ar: 'يجدد اشتراك التاجر من هنا: المدة الجديدة تُضاف بعد نهاية اشتراكك الحالي.',
+    en: 'Renews the Merchant plan here: the new period is added after your current one ends.',
+  ),
+  HelpEntry(
     id: 's.desk.cardPay',
     keys: ['deskCardPay'],
     scopes: ['/subscription'],

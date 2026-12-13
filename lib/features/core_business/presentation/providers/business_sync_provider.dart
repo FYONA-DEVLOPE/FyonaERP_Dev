@@ -28,6 +28,11 @@ import 'business_relay_http_provider.dart';
 /// screens re-read the local database (no network wait, no spinner).
 final businessSyncRevisionProvider = StateProvider<int>((ref) => 0);
 
+/// Whether this device is still waiting for the store's full copy from
+/// another device (owner 13-12: a new computer showed only what was done on
+/// it, with nothing saying that the earlier data was still on its way).
+final businessSyncWaitingCopyProvider = StateProvider<bool>((ref) => false);
+
 /// Unread system notices (e.g. an operation cancelled because another device
 /// did the same thing first).
 final businessSyncNoticesProvider =
@@ -290,7 +295,11 @@ final _businessSyncRuntimeProvider = Provider.autoDispose<void>((ref) {
         }),
       );
     }
-    if (await local((db) => db.syncResyncPending())) {
+    final waiting = await local((db) => db.syncResyncPending());
+    if (current() && ref.read(businessSyncWaitingCopyProvider) != waiting) {
+      ref.read(businessSyncWaitingCopyProvider.notifier).state = waiting;
+    }
+    if (waiting) {
       await send('/snapshot/request', {'replica_id': id});
     }
   }
@@ -397,6 +406,7 @@ final _businessSyncRuntimeProvider = Provider.autoDispose<void>((ref) {
           await send('/snapshot/applied', {'replica_id': id});
           ack.add(item['id'] as String);
           stored = true;
+          if (current()) ref.read(businessSyncWaitingCopyProvider.notifier).state = false;
         default:
           // Red team 06-12: WHO wrote an operation is what the server saw
           // (the signed-in account that pushed it), never what the sending

@@ -1,5 +1,6 @@
 import 'package:flutter/painting.dart';
 
+import '../utils/currency_formatter.dart';
 import 'desktop_edition.dart';
 
 /// Country flags on the computer.
@@ -20,3 +21,13 @@ TextStyle flagTextStyle(double size) => DesktopEdition.enabled
 /// nothing but flags, so no other character ever comes from it.
 List<String>? get deskFlagFallback =>
     DesktopEdition.enabled ? const [kDeskFlagsFont] : null;
+
+/// A currency as the computer shows it wherever the phone shows its bare
+/// code (owner 13-12: «أعلام الدول في كل مكان»): the flag and the name.
+/// Phones keep the code exactly as it was.
+String deskCurrencyText(String code) {
+  if (!DesktopEdition.enabled || code.trim().isEmpty) return code;
+  final flag = currencyFlagEmoji(code);
+  final name = currencyLabel(code);
+  return flag.isEmpty ? name : '$flag $name';
+}

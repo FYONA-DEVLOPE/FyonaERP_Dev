@@ -1,4 +1,5 @@
 ﻿import 'package:flutter/material.dart';
+import '../desktop/desktop_edition.dart';
 import 'breakpoints.dart';
 
 class TypographySizes {
@@ -55,7 +56,7 @@ class TypographySizes {
   static double size(String style, double screenWidth) {
     final device = Breakpoints.deviceType(screenWidth);
     final base = _base[style] ?? _base[body]!;
-    final scale = _scale[device] ?? 1.0;
+    final scale = DesktopEdition.enabled ? 1.0 : _scale[device] ?? 1.0;
     return (base * scale).clamp(10.0, 60.0);
   }
 
@@ -180,7 +181,11 @@ double _scaleValue(double value, double screenWidth) {
     DeviceType.tabletLarge: 1.25,
     DeviceType.desktop: 1.35,
   };
-  final factor = scales[device] ?? 1.0;
+  // Computer edition (owner 13-12: «أزرار وقوائم كبيرة جداً»): the wide-screen
+  // steps were made for tablets held in the hand; on a computer they blew
+  // every text, icon and spacing up by a third. The computer keeps the
+  // phone's own sizes.
+  final factor = DesktopEdition.enabled ? 1.0 : scales[device] ?? 1.0;
   return (value * factor).clamp(1, double.infinity);
 }
 

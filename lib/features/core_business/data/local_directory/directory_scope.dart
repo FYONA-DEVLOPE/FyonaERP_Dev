@@ -83,6 +83,30 @@ final class DirectoryAccess {
   bool canRead(DirectoryPartyKind kind) => _readable.contains(kind);
   bool canCreate(DirectoryPartyKind kind) =>
       canRead(kind) && _writable.contains(kind);
+
+  /// Every field equal: the same place, rights and signed claims.
+  bool sameAs(DirectoryAccess other) {
+    bool sameSet(Set<DirectoryPartyKind> a, Set<DirectoryPartyKind> b) =>
+        a.length == b.length && a.containsAll(b);
+    if (workspace.server != other.workspace.server ||
+        workspace.accountId != other.workspace.accountId ||
+        workspace.organizationId != other.workspace.organizationId ||
+        branchId != other.branchId ||
+        financialCutover != other.financialCutover ||
+        writerSession != other.writerSession ||
+        transferExpiry != other.transferExpiry ||
+        cashLinkId != other.cashLinkId ||
+        member != other.member ||
+        !sameSet(_readable, other._readable) ||
+        !sameSet(_writable, other._writable) ||
+        transferBranches.length != other.transferBranches.length) {
+      return false;
+    }
+    for (final e in transferBranches.entries) {
+      if (other.transferBranches[e.key] != e.value) return false;
+    }
+    return true;
+  }
 }
 
 final class DirectoryAccessDenied implements Exception {

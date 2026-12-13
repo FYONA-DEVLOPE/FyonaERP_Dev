@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter/material.dart';
+import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import '../../../employees/presentation/providers/employee_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -299,6 +300,8 @@ class _ReportsHubPageState extends ConsumerState<ReportsHubPage> {
       builder: (ctx) => Dialog(
         backgroundColor: Colors.transparent,
         child: Container(
+          // Computer (owner 13-12): a small window, not screen-wide buttons.
+          constraints: DesktopEdition.enabled ? const BoxConstraints(maxWidth: 400) : null,
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
           decoration: BoxDecoration(
             color: Theme.of(ctx).brightness == Brightness.dark

@@ -7,12 +7,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'desk_flags.dart';
 import 'desk_glass.dart' show FyonaLogoBadge;
 import '../../shared/providers/current_user_provider.dart';
 import '../../features/branches/data/branch_scope.dart';
 import '../../features/dashboard/presentation/pages/widgets/business_services_grid.dart';
+import '../../features/core_business/presentation/providers/business_sync_provider.dart';
 import '../../features/employees/presentation/providers/employee_providers.dart';
 import '../../features/workspace/presentation/workspace_providers.dart';
+import '../../shared/widgets/app_drawer.dart';
 import '../../shared/widgets/maintenance_motion.dart';
 import '../localization/app_localizations.dart';
 import '../router/route_names.dart';
@@ -168,7 +171,7 @@ class _DesktopFrameState extends ConsumerState<DesktopFrame> {
         );
         if (to != null && mounted) context.go(to);
       case DesktopAction.home:
-        _workspace(RouteNames.banks);
+        _workspace(RouteNames.dashboard);
       case DesktopAction.invoices:
         await _service('bizInvoices');
       case DesktopAction.customers:
@@ -333,7 +336,8 @@ class _DesktopFrameState extends ConsumerState<DesktopFrame> {
           width: width,
           location: _liveLocation(),
           activeSession: sessions.active,
-          onHome: () => _workspace(RouteNames.banks),
+          onHome: () => _workspace(RouteNames.dashboard),
+          onPush: (route) => context.push(route),
           onService: _service,
           onTab: _tab,
           onShortcuts: () => _workspace(RouteNames.desktopShortcuts),
@@ -353,12 +357,14 @@ class _DesktopFrameState extends ConsumerState<DesktopFrame> {
                 onNew: _openSession,
               ),
               widget.header,
+              if (ref.watch(businessSyncWaitingCopyProvider)) const _WaitingCopyNotice(),
               Expanded(
                 child: KeyedSubtree(
                   // Each session is its own page (a fresh invoice form).
                   key: ValueKey('desk-session-${sessions.activeId}'),
                   child: DeskContentFrame(
-                    fullWidth: _liveLocation() == RouteNames.banks,
+                    fullWidth: _liveLocation() == RouteNames.banks ||
+                        _liveLocation() == RouteNames.dashboard,
                     child: widget.content,
                   ),
                 ),
@@ -398,9 +404,22 @@ class DeskContentFrame extends StatelessWidget {
         textStyle: WidgetStatePropertyAll(
           (s?.textStyle?.resolve(const {}) ??
                   const TextStyle(fontFamily: 'Cairo'))
-              .copyWith(fontSize: 14.5),
+              .copyWith(fontSize: 14.5, fontFamilyFallback: _flags),
         ),
       );
+
+  /// Owner 13-12 («الدول تظهر حروفاً»): Windows draws a flag as its two
+  /// letters. The flags font is the fallback of the app's text, but buttons,
+  /// dialogs, chips, tabs and menus put their own style in place of it — so
+  /// they are given the same fallback here (computer only).
+  static const _flags = [kDeskFlagsFont];
+  static TextStyle? _f(TextStyle? s) => s?.copyWith(fontFamilyFallback: _flags);
+  static ButtonStyle? _fb(ButtonStyle? s) => s?.copyWith(
+    textStyle: WidgetStatePropertyAll(
+      (s.textStyle?.resolve(const {}) ?? const TextStyle(fontFamily: 'Cairo'))
+          .copyWith(fontFamilyFallback: _flags),
+    ),
+  );
 
   static ThemeData theme(ThemeData t) => t.copyWith(
     elevatedButtonTheme: ElevatedButtonThemeData(
@@ -411,6 +430,30 @@ class DeskContentFrame extends StatelessWidget {
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: _size(t.outlinedButtonTheme.style),
+    ),
+    textButtonTheme: TextButtonThemeData(style: _fb(t.textButtonTheme.style)),
+    appBarTheme: t.appBarTheme.copyWith(
+      titleTextStyle: _f(t.appBarTheme.titleTextStyle),
+    ),
+    dialogTheme: t.dialogTheme.copyWith(
+      titleTextStyle: _f(t.dialogTheme.titleTextStyle),
+      contentTextStyle: _f(t.dialogTheme.contentTextStyle),
+    ),
+    snackBarTheme: t.snackBarTheme.copyWith(
+      contentTextStyle: _f(t.snackBarTheme.contentTextStyle),
+    ),
+    chipTheme: t.chipTheme.copyWith(labelStyle: _f(t.chipTheme.labelStyle)),
+    tabBarTheme: t.tabBarTheme.copyWith(
+      labelStyle: _f(t.tabBarTheme.labelStyle),
+      unselectedLabelStyle: _f(t.tabBarTheme.unselectedLabelStyle),
+    ),
+    tooltipTheme: t.tooltipTheme.copyWith(textStyle: _f(t.tooltipTheme.textStyle)),
+    popupMenuTheme: t.popupMenuTheme.copyWith(
+      textStyle: _f(t.popupMenuTheme.textStyle),
+    ),
+    inputDecorationTheme: t.inputDecorationTheme.copyWith(
+      labelStyle: _f(t.inputDecorationTheme.labelStyle),
+      hintStyle: _f(t.inputDecorationTheme.hintStyle),
     ),
     // Sheets keep a panel's width on a wide screen.
     bottomSheetTheme: t.bottomSheetTheme.copyWith(
@@ -436,6 +479,64 @@ class DeskContentFrame extends StatelessWidget {
   }
 }
 
+/// Owner 13-12: a new computer showed only what was done on it. The store's
+/// data lives on the merchant's devices; until one of them hands the full
+/// copy over, the screen says so instead of looking like an empty store.
+class _WaitingCopyNotice extends StatelessWidget {
+  const _WaitingCopyNotice();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Container(
+      key: const ValueKey('desk-waiting-copy'),
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(14, 2, 14, 6),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF4E0),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2B45C)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.only(top: 2),
+            child: Icon(Icons.sync_problem_rounded, size: 19, color: Color(0xFF8A5A00)),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.translate('deskSyncWaitingTitle'),
+                  style: const TextStyle(
+                    fontFamily: 'Cairo',
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF5C3B00),
+                  ),
+                ),
+                Text(
+                  l10n.translate('deskSyncWaitingBody'),
+                  style: const TextStyle(
+                    fontFamily: 'Cairo',
+                    fontSize: 11.5,
+                    height: 1.5,
+                    color: Color(0xFF6B4A12),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 // ─────────────────────────── Side menu ───────────────────────────
 
 class _MenuEntry {
@@ -451,6 +552,7 @@ class _SideMenu extends ConsumerWidget {
     required this.location,
     required this.activeSession,
     required this.onHome,
+    required this.onPush,
     required this.onService,
     required this.onTab,
     required this.onShortcuts,
@@ -460,6 +562,10 @@ class _SideMenu extends ConsumerWidget {
   final String location;
   final DesktopSession activeSession;
   final VoidCallback onHome;
+
+  /// Pages of the account itself, opened over the workspace (branches, the
+  /// subscription).
+  final void Function(String route) onPush;
   final Future<void> Function(String key) onService;
   final Future<void> Function(
     String route,
@@ -528,6 +634,11 @@ class _SideMenu extends ConsumerWidget {
     ];
     final user = ref.watch(currentUserProvider);
     final isRtl = Directionality.of(context) == TextDirection.rtl;
+    // The drawer's own rule for «إدارة الفروع»: the owner, in their own store.
+    final ownerHere =
+        ((user?.role ?? '').toLowerCase() == 'owner' ||
+            (user?.isPlatformAdmin ?? false)) &&
+        ref.watch(employeeWorkspaceCompanyProvider) == null;
 
     Widget item({
       required String label,
@@ -574,13 +685,37 @@ class _SideMenu extends ConsumerWidget {
           ),
           Column(
             children: [
-              _MenuBrand(compact: compact, name: user?.fullName),
+              _MenuBrand(
+                compact: compact,
+                name: user?.fullName,
+                // Owner 13-12: the branch in use, in front of the app's name;
+                // a tap switches (the phone drawer's own circle and list).
+                branch: AppDrawer.deskBranchCircle(
+                  user: user,
+                  currentRoute: location,
+                  deskCompact: compact,
+                ),
+              ),
               Expanded(
                 child: ScrollConfiguration(
                   behavior: const _NoGlow(),
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
                     children: [
+                      // Owner 13-12: the Home button is back — bank cards,
+                      // the notice spaces and the latest operations.
+                      item(
+                        label: l10n.translate('bizHome'),
+                        icon: const Icon(
+                          Icons.home_outlined,
+                          size: 21,
+                          color: Colors.white,
+                        ),
+                        active:
+                            !activeSession.isInvoice &&
+                            location == RouteNames.dashboard,
+                        onTap: onHome,
+                      ),
                       _MenuSection(
                         label: l10n.translate('deskMenuWork'),
                         compact: compact,
@@ -619,6 +754,32 @@ class _SideMenu extends ConsumerWidget {
                               entry.key,
                             ),
                           ),
+                      // Owner 13-12: the account's own pages, in the menu.
+                      _MenuSection(
+                        label: l10n.translate('deskMenuAccount'),
+                        compact: compact,
+                      ),
+                      if (ownerHere && ref.watch(workspaceAllowsProvider('branches')))
+                        item(
+                          label: l10n.translate('branchManagement'),
+                          icon: const Icon(
+                            Icons.store_mall_directory_outlined,
+                            size: 21,
+                            color: Colors.white,
+                          ),
+                          active: location.startsWith('/branches'),
+                          onTap: () => onPush('/branches'),
+                        ),
+                      item(
+                        label: l10n.translate('activateSubscription'),
+                        icon: const Icon(
+                          Icons.workspace_premium_outlined,
+                          size: 21,
+                          color: Colors.white,
+                        ),
+                        active: location.startsWith(RouteNames.subscription),
+                        onTap: () => onPush(RouteNames.subscription),
+                      ),
                     ],
                   ),
                 ),
@@ -709,9 +870,10 @@ class _ResizeHandleState extends ConsumerState<_ResizeHandle> {
 }
 
 class _MenuBrand extends StatelessWidget {
-  const _MenuBrand({required this.compact, this.name});
+  const _MenuBrand({required this.compact, this.name, this.branch});
   final bool compact;
   final String? name;
+  final Widget? branch;
 
   @override
   Widget build(BuildContext context) {
@@ -720,7 +882,13 @@ class _MenuBrand extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.fromLTRB(compact ? 0 : 16, 18, compact ? 0 : 16, 10),
       child: compact
-          ? Center(child: logo)
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                logo,
+                if (branch != null) ...[const SizedBox(height: 8), branch!],
+              ],
+            )
           : Row(
               children: [
                 logo,
@@ -754,6 +922,7 @@ class _MenuBrand extends StatelessWidget {
                     ],
                   ),
                 ),
+                if (branch != null) ...[const SizedBox(width: 6), branch!],
               ],
             ),
     );

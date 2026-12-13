@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -41,9 +42,11 @@ class _BusinessDebtsPageState extends ConsumerState<BusinessDebtsPage> {
                 fontWeight: FontWeight.w800,
                 color: AppColors.textPrimary)),
       ),
-      body: SingleChildScrollView(child: Column(children: [
+      body: SingleChildScrollView(child: Align(alignment: Alignment.topCenter, child: Column(children: [
         const SizedBox(height: 4),
+        // Computer (owner 13-12): two compact cards, not half a screen each.
         SizedBox(
+          width: DesktopEdition.enabled ? 560 : null,
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Row(children: [
@@ -69,7 +72,7 @@ class _BusinessDebtsPageState extends ConsumerState<BusinessDebtsPage> {
             ]),
           ),
         ),
-      ])),
+      ]))),
     );
   }
 
@@ -84,7 +87,7 @@ class _BusinessDebtsPageState extends ConsumerState<BusinessDebtsPage> {
     final fg = red ? Colors.white : DebtStyle.red;
     return InkWell(onTap: onTap, borderRadius: BorderRadius.circular(18),
       child: DebtPanel(red: red, pink: !red, decorated: true, padding: const EdgeInsets.all(12),
-        child: ConstrainedBox(constraints: BoxConstraints(minHeight: (MediaQuery.sizeOf(context).width - 70) / 2),
+        child: ConstrainedBox(constraints: BoxConstraints(minHeight: DesktopEdition.enabled ? 150 : (MediaQuery.sizeOf(context).width - 70) / 2),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
             const SizedBox(height: 20),
             Icon(icon, size: 48, color: fg),

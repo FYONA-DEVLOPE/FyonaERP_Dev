@@ -220,3 +220,43 @@ async def test_a_new_account_on_a_computer_finishes_the_business_questions(monke
     with pytest.raises(HTTPException):
         await sub.complete_business_setup(org_id="o", db=Db(), request=computer)
     assert bare.business_setup_completed is False
+
+
+@pytest.mark.asyncio
+async def test_a_trusted_computer_of_a_verified_number_is_not_asked_again(monkeypatch):
+    """Owner 13-12: the computer got in with a code at sign-in, then «توثيق رقم
+    الهاتف» came once more after subscribing. A number is verified once."""
+    from app.domain.services import auth2_service as a2
+
+    def db_with(dev, user):
+        class Result:
+            def scalar_one_or_none(self):
+                return dev
+
+        class Db:
+            async def execute(self, _q):
+                return Result()
+
+            async def get(self, _model, _id):
+                return user
+
+        return Db()
+
+    trusted = SimpleNamespace(trusted=True, revoked_at=None, desktop_verified_at=None)
+    untrusted = SimpleNamespace(trusted=False, revoked_at=None, desktop_verified_at=None)
+    user = SimpleNamespace(id="u", phone_e164="+967700000000")
+    monkeypatch.setattr(a2, "store_review_account", lambda _u: False)
+
+    monkeypatch.setattr(a2, "verification_pending", lambda _u: False)
+    assert await desk.device_verified(db_with(trusted, user), "u", "d1") is True
+    # A computer the account does not trust yet proves itself first.
+    assert await desk.device_verified(db_with(untrusted, user), "u", "d1") is False
+    # A number never proven (signed up without a code): asked — once.
+    monkeypatch.setattr(a2, "verification_pending", lambda _u: True)
+    assert await desk.device_verified(db_with(trusted, user), "u", "d1") is False
+    done = SimpleNamespace(trusted=True, revoked_at=None, desktop_verified_at=NOW)
+    assert await desk.device_verified(db_with(done, user), "u", "d1") is True
+    # No device id, a removed device: never verified.
+    assert await desk.device_verified(db_with(trusted, user), "u", None) is False
+    gone = SimpleNamespace(trusted=True, revoked_at=NOW, desktop_verified_at=NOW)
+    assert await desk.device_verified(db_with(gone, user), "u", "d1") is False
