@@ -31,6 +31,30 @@ env:
   FLUTTER_VERSION: '3.47.9'
 
 jobs:
+  # Owner 13-12: only what a change touches is run again. A change to the
+  # setup file or to the desktop checks alone runs the desktops only; the
+  # scanners, the engine and the sync lab run when the app itself changed
+  # (or when the lab is started by hand).
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      core: ${{ github.event_name == 'workflow_dispatch' || steps.f.outputs.core == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: f
+        with:
+          filters: |
+            core:
+              - 'lib/**'
+              - 'test/**'
+              - 'windows/runner/**'
+              - 'windows/flutter/**'
+              - 'windows/CMakeLists.txt'
+              - 'tools/windows/scanner_lab/**'
+              - 'tools/sync_lab/**'
+              - '.github/workflows/windows-scanners.yml'
+
   devices:
     name: Build the virtual devices
     runs-on: windows-2022
@@ -97,6 +121,8 @@ jobs:
   # store and the sync engine themselves, on both Windows versions.
   engine:
     name: Batches and offline devices on ${{ matrix.os }}
+    needs: [changes]
+    if: needs.changes.outputs.core == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -204,7 +230,8 @@ jobs:
 
   scan:
     name: Scan on ${{ matrix.os }}
-    needs: [devices, app]
+    needs: [changes, devices, app]
+    if: needs.changes.outputs.core == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -312,6 +339,8 @@ jobs:
   # The phone's released source and the computer's, through the real relay.
   phone:
     name: Phone and computer through the relay
+    needs: [changes]
+    if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

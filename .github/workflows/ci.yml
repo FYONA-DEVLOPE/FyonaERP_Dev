@@ -81,7 +81,11 @@ jobs:
               - 'pubspec.*'
               - 'android/**'
               - 'ios/**'
-              - 'windows/**'
+              # Not windows/installer: the setup file is checked by the
+              # Windows build and the desktops of the lab, not by the suite.
+              - 'windows/runner/**'
+              - 'windows/flutter/**'
+              - 'windows/CMakeLists.txt'
               - 'tools/ci/**'
               - '.github/workflows/ci.yml'
             backend:
@@ -91,7 +95,9 @@ jobs:
             printing:
               - 'lib/features/printing/**'
               - 'test/printing/**'
-              - 'windows/**'
+              - 'windows/runner/**'
+              - 'windows/flutter/**'
+              - 'windows/CMakeLists.txt'
             backup:
               - 'lib/core/backup/**'
               - 'lib/core/media/**'
