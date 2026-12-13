@@ -5,6 +5,10 @@ import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import 'package:fyona_flutter/core/desktop/desktop_frame.dart' show DeskContentFrame;
 import 'features/core_business/presentation/providers/remote_business_reset.dart';
 import 'dart:async';
+import 'dart:io' show Platform;
+import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'features/gold/presentation/gold_alerts.dart';
 import 'features/gold/gold_feature.dart';
 import 'core/router/shell_keys.dart';
@@ -29,6 +33,7 @@ import 'shared/providers/theme_provider.dart';
 import 'shared/providers/locale_provider.dart';
 import 'shared/providers/current_user_provider.dart';
 import 'core/services/section_scope.dart';
+import 'shared/widgets/theme_cloud_overlay.dart';
 import 'shared/widgets/theme_smoke_overlay.dart';
 import 'shared/services/notification_service.dart';
 import 'shared/services/notification_router.dart';
@@ -110,9 +115,14 @@ class FYONAApp extends ConsumerWidget {
   }
 }
 
-/// Shows a smoke overlay during theme transitions.
-/// Soft fog rolls in, the actual theme switches underneath at peak
-/// coverage, then the smoke drifts up and dissipates to reveal it.
+/// Theme change (owner 13-12): the old theme is drawn away into the new one
+/// by a rising bank of clouds, with a soft sound, on every edition.
+///
+/// The screen is photographed in the old theme, the new theme is applied
+/// underneath that still picture (so the heavy repaint of the whole app is
+/// never seen and never costs the motion a frame), and only then the clouds
+/// open the picture onto the new theme. Where no picture can be taken the
+/// earlier smoke plays instead.
 class _ThemeTransitionOverlay extends ConsumerStatefulWidget {
   final Widget child;
   const _ThemeTransitionOverlay({required this.child});
@@ -123,19 +133,27 @@ class _ThemeTransitionOverlay extends ConsumerStatefulWidget {
 }
 
 class _ThemeTransitionOverlayState
-    extends ConsumerState<_ThemeTransitionOverlay> {
+    extends ConsumerState<_ThemeTransitionOverlay>
+    with SingleTickerProviderStateMixin {
+  static const _clouds = Duration(milliseconds: 1150);
+
+  final _screen = GlobalKey();
+  late final AnimationController _reveal =
+      AnimationController(vsync: this, duration: _clouds);
   Timer? _fallbackTimer;
+  ThemeMode? _running;
+  ui.Image? _shot;
+  bool _smoke = false;
   bool _applied = false;
-  bool _cleared = false;
-  ThemeMode? _soundFor;
 
   @override
   void dispose() {
     _fallbackTimer?.cancel();
+    _reveal.dispose();
+    _shot?.dispose();
     super.dispose();
   }
 
-  /// Switch the actual theme underneath the smoke (at peak coverage).
   Future<void> _applyThemeNow(ThemeMode target) async {
     if (_applied) return;
     _applied = true;
@@ -145,72 +163,123 @@ class _ThemeTransitionOverlayState
   }
 
   void _clearTransition() {
-    if (_cleared) return;
-    _cleared = true;
+    if (_running == null) return;
+    _running = null;
     _fallbackTimer?.cancel();
+    _reveal.stop();
+    final shot = _shot;
+    _shot = null;
+    _smoke = false;
+    // Released after the frame that stops drawing it.
+    WidgetsBinding.instance.addPostFrameCallback((_) => shot?.dispose());
     try {
       ref.read(themeTransitionProvider.notifier).state = null;
     } catch (_) {}
+    if (mounted) setState(() {});
   }
 
-  void _armFallback(ThemeMode target) {
-    _fallbackTimer?.cancel();
+  Future<ui.Image?> _photograph() async {
+    // Widget tests run on a fake clock where a picture never completes.
+    if (_underTest) return null;
+    try {
+      final box = _screen.currentContext?.findRenderObject();
+      if (box is! RenderRepaintBoundary || !box.hasSize || box.size.isEmpty) {
+        return null;
+      }
+      final ratio = View.of(context).devicePixelRatio.clamp(1.0, 3.0);
+      return await box
+          .toImage(pixelRatio: ratio)
+          .timeout(const Duration(milliseconds: 600));
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _start(ThemeMode target) async {
+    if (_running == target) return;
+    _running = target;
     _applied = false;
-    _cleared = false;
-    // Safety net: if animation callbacks never fire, apply the theme
-    // and clear anyway so the button can never appear dead.
-    _fallbackTimer = Timer(const Duration(milliseconds: 1800), () async {
+    _fallbackTimer?.cancel();
+    // Safety net: whatever happens, the theme is applied and the overlay
+    // leaves, so the button can never appear dead.
+    _fallbackTimer = Timer(const Duration(milliseconds: 3200), () async {
       await _applyThemeNow(target);
       _clearTransition();
     });
+    unawaited(playMotionSound(
+        target == ThemeMode.light
+            ? 'audio/theme_to_light.wav'
+            : 'audio/theme_to_dark.wav',
+        volume: .5));
+
+    final shot = await _photograph();
+    if (!mounted || _running != target) {
+      shot?.dispose();
+      return;
+    }
+    if (shot == null) {
+      setState(() => _smoke = true);
+      return;
+    }
+    _reveal.value = 0;
+    setState(() => _shot = shot);
+    // The still picture is on screen first; under it the app changes theme
+    // and settles for two frames; then the clouds move, undisturbed.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || _running != target) return;
+    await _applyThemeNow(target);
+    for (var i = 0; i < 2; i++) {
+      WidgetsBinding.instance.scheduleFrame();
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || _running != target) return;
+    }
+    try {
+      await _reveal.forward(from: 0);
+    } catch (_) {}
+    if (mounted && _running == target) _clearTransition();
   }
 
   @override
   Widget build(BuildContext context) {
     final target = ref.watch(themeTransitionProvider);
-
-    if (target == null) {
-      _fallbackTimer?.cancel();
-      _soundFor = null;
-      _applied = false;
-      _cleared = false;
-      return widget.child;
-    }
-
-    // (Re)arm the fallback each time a new transition starts.
-    // Scheduling post-frame avoids setState-during-build issues.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && ref.read(themeTransitionProvider) == target) {
-        _armFallback(target);
-        // Computer edition (owner 11-12): the smoke comes with a soft
-        // whoosh (phones unchanged).
-        if (DesktopEdition.enabled && _soundFor != target) {
-          _soundFor = target;
-          unawaited(playMotionSound('audio/motion_section.wav', volume: .4));
+    if (target != null && _running != target) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && ref.read(themeTransitionProvider) == target) {
+          unawaited(_start(target));
         }
-      }
-    });
-
-    // dark→light: white smoke; light→dark: black smoke.
-    final isLight = target == ThemeMode.light;
-    final smokeColor = isLight ? Colors.white : const Color(0xFF131418);
-
+      });
+    }
+    final shot = _shot;
+    final toLight = (_running ?? target) == ThemeMode.light;
+    // One fixed shape in every state: the app below never remounts because
+    // a transition starts or ends.
     return Stack(
+      fit: StackFit.passthrough,
       children: [
-        widget.child,
-        Positioned.fill(
-          child: ThemeSmokeOverlay(
-            key: ValueKey('theme_smoke_$target'),
-            color: smokeColor,
-            duration: const Duration(milliseconds: 900),
-            onMidpoint: () => _applyThemeNow(target),
-            onComplete: _clearTransition,
+        RepaintBoundary(key: _screen, child: widget.child),
+        if (shot != null)
+          Positioned.fill(
+            child: ThemeCloudOverlay(
+                shot: shot, progress: _reveal, toLight: toLight),
+          )
+        else if (_smoke && _running != null)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: ThemeSmokeOverlay(
+                key: ValueKey('theme_smoke_$_running'),
+                color: toLight ? Colors.white : const Color(0xFF131418),
+                duration: const Duration(milliseconds: 900),
+                onMidpoint: () => _applyThemeNow(_running ?? target!),
+                onComplete: _clearTransition,
+              ),
+            ),
           ),
-        ),
       ],
     );
   }
 }
+
+final bool _underTest = !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
 
 /// Sits above the root navigator and pushes a non-dismissible lock route when
 /// the session times out, keeping the underlying navigation state alive.

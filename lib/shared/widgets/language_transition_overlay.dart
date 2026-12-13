@@ -1,11 +1,12 @@
 import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import 'dart:async';
-import 'dart:ui';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/localization/app_localizations.dart';
-import '../../core/theme/app_colors.dart';
+import '../../core/backup/presentation/operation_motion.dart' show playMotionSound;
 import '../providers/locale_provider.dart';
+import 'globe/earth_globe.dart';
 
 /// Target locale of an in-flight language switch, or null when idle.
 final languageTransitionProvider = StateProvider<Locale?>((ref) => null);
@@ -37,11 +38,12 @@ class LanguageTransitionOverlay extends ConsumerStatefulWidget {
 class _LanguageTransitionOverlayState
     extends ConsumerState<LanguageTransitionOverlay>
     with SingleTickerProviderStateMixin {
-  // Long enough that the two flags are actually on screen for ~2s before the
-  // switch lands: veil 0..12%, fully visible until 84%, locale applied at 1.4s
-  // while the overlay still covers the rebuild.
-  static const _total = Duration(milliseconds: 2600);
-  static const _applyAt = Duration(milliseconds: 1400);
+  // Space fades in (10%), the planet rests on the current language, pulls
+  // back and turns to the new one (26..80%), the new countries light up, and
+  // space fades out (last 12%). The locale is applied mid-turn, while the
+  // overlay fully covers the rebuild.
+  static const _total = Duration(milliseconds: 2500);
+  static const _applyAt = Duration(milliseconds: 1250);
 
   AnimationController? _controller;
   Timer? _fallback;
@@ -67,6 +69,10 @@ class _LanguageTransitionOverlayState
     _controller?.dispose();
     _controller = AnimationController(vsync: this, duration: _total);
     _fallback = Timer(const Duration(milliseconds: 3400), _finish);
+    unawaited(playMotionSound('audio/language_switch.wav', volume: .55));
+    // Rebuild on the new controller: without it the stage would stay on the
+    // stopped animation until something else happened to rebuild the app.
+    if (mounted) setState(() {});
     _controller!.forward().whenComplete(_finish);
     Future.delayed(_applyAt, () async {
       if (!mounted || _running != target) return;
@@ -104,39 +110,39 @@ class _LanguageTransitionOverlayState
             animation: controller ?? _kStopped,
             builder: (_, __) {
               final v = controller?.value ?? 0.0;
-              final veil = (v / 0.12).clamp(0.0, 1.0);
-              final unVeil = ((1.0 - v) / 0.16).clamp(0.0, 1.0);
-              final dim = (veil < 1.0 ? veil : unVeil).clamp(0.0, 1.0);
+              final veil = Curves.easeOut.transform((v / 0.10).clamp(0.0, 1.0));
+              final unVeil =
+                  Curves.easeIn.transform(((1.0 - v) / 0.12).clamp(0.0, 1.0));
+              final dim = (v < .5 ? veil : unVeil).clamp(0.0, 1.0);
+              final seconds = v * _total.inMilliseconds / 1000;
               return Opacity(
-                opacity: dim.clamp(0.0, 1.0),
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(
-                    sigmaX: 7 * dim,
-                    sigmaY: 7 * dim,
-                  ),
-                  child: Container(
-                    decoration: const BoxDecoration(
-                      gradient: RadialGradient(
-                        center: Alignment.center,
-                        radius: 1.2,
-                        colors: [
-                          Color(0xD9000000),
-                          Color(0xF208080A),
-                        ],
-                      ),
+                opacity: dim,
+                child: DecoratedBox(
+                  decoration: const BoxDecoration(
+                    gradient: RadialGradient(
+                      center: Alignment(0, -.1),
+                      radius: 1.15,
+                      colors: [Color(0xFF0C1230), Color(0xFF05060F)],
                     ),
-                    child: Center(
-                      // Computer edition (owner 11-12): the same card, at
-                      // the computer's size.
-                      child: Transform.scale(
-                        scale: DesktopEdition.enabled ? 1.45 : 1,
-                        child: _TransitionCard(
-                          progress: v,
-                          fromAr: _fromAr,
-                          toEnglish: toEnglish,
+                  ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      RepaintBoundary(
+                        child: CustomPaint(
+                          painter: StarFieldPainter(
+                            time: seconds,
+                            shift: _spin(v),
+                          ),
                         ),
                       ),
-                    ),
+                      _SpaceStage(
+                        progress: v,
+                        seconds: seconds,
+                        fromAr: _fromAr,
+                        toEnglish: toEnglish,
+                      ),
+                    ],
                   ),
                 ),
               );
@@ -150,142 +156,137 @@ class _LanguageTransitionOverlayState
 
 const _kStopped = AlwaysStoppedAnimation<double>(0);
 
-class _TransitionCard extends StatelessWidget {
+/// The turn of the planet from one language to the other: a short pull back,
+/// a fast start, then a long soft landing.
+double _spin(double v) =>
+    const Interval(0.26, 0.80, curve: Cubic(.55, 0, .08, 1)).transform(v);
+
+/// Where the planet looks while a language is shown: the Arab world, or the
+/// North Atlantic between North America and the British Isles.
+const _arabLon = 26.0, _arabLat = 21.0;
+const _englishLon = -64.0, _englishLat = 43.0;
+
+class _SpaceStage extends StatelessWidget {
   final double progress;
+  final double seconds;
   final bool fromAr;
   final bool toEnglish;
 
-  const _TransitionCard({
+  const _SpaceStage({
     required this.progress,
+    required this.seconds,
     required this.fromAr,
     required this.toEnglish,
   });
 
   @override
   Widget build(BuildContext context) {
-    final outT = const Interval(0.05, 0.38, curve: Curves.easeIn)
-        .transform(progress);
-    final inT = const Interval(0.55, 0.85, curve: Curves.easeOutBack)
-        .transform(progress);
-    final enterT =
-        const Interval(0.0, 0.18, curve: Curves.easeOut).transform(progress);
-    final barT =
-        const Interval(0.1, 0.9, curve: Curves.easeInOut).transform(progress);
-    final leavingToLeft = fromAr;
+    final v = progress;
+    final enter =
+        const Interval(0.0, 0.16, curve: Curves.easeOutCubic).transform(v);
+    final pull =
+        const Interval(0.16, 0.27, curve: Curves.easeOut).transform(v);
+    final spin = _spin(v);
+    final spinRaw = ((v - 0.26) / 0.54).clamp(0.0, 1.0);
+    final sourceGlow =
+        1 - const Interval(0.28, 0.46, curve: Curves.easeIn).transform(v);
+    final targetGlow =
+        const Interval(0.60, 0.80, curve: Curves.easeOut).transform(v);
+    final arrival = ((v - 0.72) / 0.20).clamp(0.0, 1.0);
+    final outT =
+        const Interval(0.30, 0.44, curve: Curves.easeIn).transform(v);
+    final inT =
+        const Interval(0.58, 0.78, curve: Curves.easeOutBack).transform(v);
+
+    // The planet always turns eastwards, the long way round: 270° of travel
+    // gives the move its sweep whichever language it leaves.
+    final fromLon = fromAr ? _arabLon : _englishLon;
+    final fromLat = fromAr ? _arabLat : _englishLat;
+    final toLat = fromAr ? _englishLat : _arabLat;
+    final travel = fromAr ? 270.0 : 90.0 + 360.0;
+    final lon = fromLon - 9 * pull * (1 - spin) + travel * spin;
+    final lat = fromLat + (toLat - fromLat) * spin;
+    final scale =
+        (.86 + .14 * enter) * (1 - .09 * math.sin(math.pi * spinRaw));
+
     final l10n = AppLocalizations.of(context);
-    return Opacity(
-      opacity: enterT.clamp(0.0, 1.0),
-      child: Transform.scale(
-        scale: 0.92 + 0.08 * enterT,
-        child: Container(
-          key: const ValueKey('lang_transition_card'),
-          width: 300,
-          padding: const EdgeInsets.fromLTRB(24, 26, 24, 22),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF1E1E22), Color(0xFF101013)],
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-            ),
-            borderRadius: BorderRadius.circular(28),
-            border: Border.all(
-                color: AppColors.primary.withAlpha(130), width: 1.5),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.primary.withAlpha(70),
-                blurRadius: 36,
-                spreadRadius: 2,
-              ),
-              BoxShadow(
-                color: Colors.black.withAlpha(140),
-                blurRadius: 24,
-                offset: const Offset(0, 12),
-              ),
-            ],
-          ),
+    return LayoutBuilder(builder: (context, box) {
+      final side = math.min(box.maxWidth, box.maxHeight * .62);
+      final globe = side.clamp(180.0, DesktopEdition.enabled ? 460.0 : 400.0);
+      return Center(
+        child: SingleChildScrollView(
+          physics: const NeverScrollableScrollPhysics(),
           child: Column(
+            key: const ValueKey('lang_transition_card'),
             mainAxisSize: MainAxisSize.min,
             children: [
-              SizedBox(
-                key: const ValueKey('lang_globe'),
-                width: 164,
-                height: 164,
-                child: CustomPaint(
-                  painter: _GlobePainter(rotation: progress),
+              Transform.scale(
+                scale: scale,
+                child: SizedBox(
+                  key: const ValueKey('lang_globe'),
+                  width: globe,
+                  height: globe,
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: EarthGlobePainter(
+                        lon: lon,
+                        lat: lat,
+                        arabGlow: fromAr ? sourceGlow : targetGlow,
+                        englishGlow: fromAr ? targetGlow : sourceGlow,
+                        time: seconds,
+                        arrival: arrival,
+                      ),
+                    ),
+                  ),
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 6),
               SizedBox(
-                height: 60,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                height: 52,
+                child: Stack(
+                  alignment: Alignment.center,
                   children: [
                     _LangPill(
                       arabic: fromAr,
-                      slide: leavingToLeft ? -84 * outT : 84 * outT,
-                      opacity: 1 - outT,
-                      scale: 1.0,
+                      slide: -18 * outT,
+                      opacity: (1 - outT) * enter,
+                      scale: 1 - .12 * outT,
                     ),
-                    const SizedBox(width: 12),
-                    _SwapBadge(spin: progress),
-                    const SizedBox(width: 12),
                     _LangPill(
                       arabic: !fromAr,
-                      slide: leavingToLeft ? 84 * (1 - inT) : -84 * (1 - inT),
+                      slide: 18 * (1 - inT),
                       opacity: inT,
-                      scale: 0.85 + 0.15 * inT,
+                      scale: .88 + .12 * inT,
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 10),
               // Explicit direction + no decoration: the caption must render
               // as plain text on every device, never with system underlines.
-              Text(
-                l10n.translate('languageSwitching'),
-                textDirection:
-                    toEnglish ? TextDirection.ltr : TextDirection.rtl,
-                textAlign: TextAlign.center,
-                softWrap: true,
-                style: const TextStyle(
-                  fontFamily: 'Cairo',
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white70,
-                  decoration: TextDecoration.none,
-                  height: 1.4,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Container(
-                height: 5,
-                decoration: BoxDecoration(
-                  color: Colors.white.withAlpha(22),
-                  borderRadius: BorderRadius.circular(3),
-                ),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: FractionallySizedBox(
-                    widthFactor: barT.clamp(0.0, 1.0),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            AppColors.primary,
-                            AppColors.primary.withAlpha(170),
-                          ],
-                        ),
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
+              Opacity(
+                opacity: enter,
+                child: Text(
+                  l10n.translate('languageSwitching'),
+                  textDirection:
+                      toEnglish ? TextDirection.ltr : TextDirection.rtl,
+                  textAlign: TextAlign.center,
+                  softWrap: true,
+                  style: const TextStyle(
+                    fontFamily: 'Cairo',
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white70,
+                    decoration: TextDecoration.none,
+                    height: 1.4,
                   ),
                 ),
               ),
             ],
           ),
         ),
-      ),
-    );
+      );
+    });
   }
 }
 
@@ -308,16 +309,16 @@ class _LangPill extends StatelessWidget {
     return Opacity(
       opacity: opacity.clamp(0.0, 1.0),
       child: Transform.translate(
-        offset: Offset(slide, 0),
+        offset: Offset(0, slide),
         child: Transform.scale(
           scale: scale.clamp(0.0, 1.2),
           child: Container(
             padding:
-                const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
             decoration: BoxDecoration(
-              color: Colors.white.withAlpha(16),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.white.withAlpha(45)),
+              color: Colors.white.withAlpha(20),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: const Color(0xFFFFD27A).withAlpha(120)),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -335,7 +336,7 @@ class _LangPill extends StatelessWidget {
                       : TextDirection.ltr,
                   style: const TextStyle(
                     fontFamily: 'Cairo',
-                    fontSize: 11.5,
+                    fontSize: 14,
                     fontWeight: FontWeight.w700,
                     color: Colors.white,
                     decoration: TextDecoration.none,
@@ -345,38 +346,6 @@ class _LangPill extends StatelessWidget {
               ],
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// The swap glyph between the pills: fades in, then does one full turn.
-class _SwapBadge extends StatelessWidget {
-  final double spin;
-  const _SwapBadge({required this.spin});
-
-  @override
-  Widget build(BuildContext context) {
-    final appear =
-        const Interval(0.08, 0.25, curve: Curves.easeOut).transform(spin);
-    final turn =
-        const Interval(0.25, 0.85, curve: Curves.easeInOut).transform(spin);
-    return Opacity(
-      opacity: appear.clamp(0.0, 1.0),
-      child: Transform.rotate(
-        angle: turn * 6.28318,
-        child: Container(
-          width: 34,
-          height: 34,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: AppColors.primary.withAlpha(30),
-            border: Border.all(
-                color: AppColors.primary.withAlpha(120), width: 1.2),
-          ),
-          child: const Icon(Icons.swap_horiz_rounded,
-              size: 18, color: Colors.white),
         ),
       ),
     );
@@ -509,207 +478,3 @@ class _UsaFlagPainter extends CustomPainter {
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
-class _GlobePainter extends CustomPainter {
-  /// 0..1 wrap progress of the spin.
-  final double rotation;
-
-  _GlobePainter({required this.rotation});
-
-  static const List<List<List<double>>> _lands = [
-    [
-      [0.06, 0.18],
-      [0.13, 0.10],
-      [0.22, 0.12],
-      [0.26, 0.20],
-      [0.22, 0.30],
-      [0.15, 0.33],
-      [0.10, 0.28],
-    ],
-    [
-      [0.30, 0.06],
-      [0.35, 0.05],
-      [0.36, 0.10],
-      [0.31, 0.12],
-    ],
-    [
-      [0.24, 0.38],
-      [0.29, 0.36],
-      [0.31, 0.45],
-      [0.27, 0.58],
-      [0.23, 0.62],
-      [0.21, 0.50],
-    ],
-    [
-      [0.47, 0.14],
-      [0.54, 0.12],
-      [0.56, 0.18],
-      [0.50, 0.22],
-      [0.46, 0.19],
-    ],
-    [
-      [0.48, 0.32],
-      [0.56, 0.30],
-      [0.58, 0.40],
-      [0.54, 0.52],
-      [0.49, 0.55],
-      [0.46, 0.42],
-    ],
-    [
-      [0.56, 0.12],
-      [0.70, 0.08],
-      [0.85, 0.12],
-      [0.92, 0.20],
-      [0.85, 0.28],
-      [0.70, 0.30],
-      [0.60, 0.24],
-    ],
-    [
-      [0.78, 0.58],
-      [0.87, 0.56],
-      [0.89, 0.62],
-      [0.80, 0.65],
-    ],
-  ];
-
-  static const List<List<double>> _deserts = [
-    [0.47, 0.30],
-    [0.55, 0.29],
-    [0.56, 0.35],
-    [0.48, 0.36],
-    [0.57, 0.30],
-    [0.62, 0.29],
-    [0.63, 0.35],
-    [0.58, 0.37],
-  ];
-
-  static const List<List<double>> _clouds = [
-    [0.15, 0.25],
-    [0.42, 0.18],
-    [0.65, 0.38],
-    [0.30, 0.55],
-    [0.85, 0.48],
-    [0.55, 0.62],
-  ];
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final side = size.shortestSide;
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = side / 2 - 8;
-    final square = Rect.fromCenter(center: center, width: radius * 2, height: radius * 2);
-
-    canvas.save();
-    canvas.clipPath(Path()..addOval(Rect.fromCircle(center: center, radius: radius)));
-
-    final ocean = Paint()
-      ..shader = RadialGradient(
-        center: const Alignment(-0.35, -0.4),
-        radius: 1.1,
-        colors: const [
-          Color(0xFF2F7FC4),
-          Color(0xFF123E7C),
-          Color(0xFF0A1F4D),
-        ],
-      ).createShader(square);
-    canvas.drawRect(square, ocean);
-
-    final dx = -rotation.clamp(0.0, 1.0) * square.width;
-    final land = Paint()..color = const Color(0xFF3F9E4D);
-    final sand = Paint()..color = const Color(0xFFD9C27A);
-    for (var copy = 0; copy < 3; copy++) {
-      final ox = square.left + dx + copy * square.width;
-      for (final poly in _lands) {
-        final path = Path()
-          ..moveTo(ox + poly[0][0] * square.width, poly[0][1] * square.height);
-        for (var i = 1; i < poly.length; i++) {
-          path.lineTo(ox + poly[i][0] * square.width, poly[i][1] * square.height);
-        }
-        path.close();
-        canvas.drawPath(path, land);
-      }
-      final sandPath = Path()
-        ..moveTo(ox + _deserts[0][0] * square.width, _deserts[0][1] * square.height);
-      for (var i = 1; i < _deserts.length; i++) {
-        sandPath.lineTo(
-            ox + _deserts[i][0] * square.width, _deserts[i][1] * square.height);
-      }
-      sandPath.close();
-      canvas.drawPath(sandPath, sand);
-      final cloud = Paint()..color = Colors.white.withAlpha(70);
-      for (final c in _clouds) {
-        canvas.drawOval(
-          Rect.fromCenter(
-            center: Offset(
-              ox + ((c[0] + rotation * 0.35) % 1.0) * square.width,
-              c[1] * square.height,
-            ),
-            width: square.width * 0.10,
-            height: square.height * 0.045,
-          ),
-          cloud,
-        );
-      }
-    }
-
-    final caps = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.center,
-        colors: [Colors.white.withAlpha(235), Colors.white.withAlpha(0)],
-      ).createShader(square);
-    canvas.drawRect(
-      Rect.fromLTWH(square.left, square.top, square.width, square.height * 0.10),
-      caps,
-    );
-    final capsBottom = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.bottomCenter,
-        end: Alignment.center,
-        colors: [Colors.white.withAlpha(235), Colors.white.withAlpha(0)],
-      ).createShader(square);
-    canvas.drawRect(
-      Rect.fromLTWH(square.left, square.bottom - square.height * 0.10,
-          square.width, square.height * 0.10),
-      capsBottom,
-    );
-
-    final limb = Paint()
-      ..shader = RadialGradient(
-        center: Alignment.center,
-        radius: 0.52,
-        colors: const [Colors.transparent, Color(0x8C000014)],
-        stops: const [0.72, 1.0],
-      ).createShader(square);
-    canvas.drawRect(square, limb);
-    canvas.restore();
-
-    final glow = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 5
-      ..color = const Color(0xFF7FB8FF).withAlpha(70)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
-    canvas.drawCircle(center, radius + 2, glow);
-    final rim = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5
-      ..color = const Color(0xFF7FB8FF).withAlpha(140);
-    canvas.drawCircle(center, radius + 1, rim);
-
-    final shine = Paint()..color = Colors.white.withAlpha(55);
-    canvas.save();
-    canvas.translate(center.dx, center.dy);
-    canvas.rotate(-0.5);
-    canvas.drawOval(
-      Rect.fromCenter(
-          center: Offset(-radius * 0.35, -radius * 0.42),
-          width: radius * 0.55,
-          height: radius * 0.28),
-      shine,
-    );
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(covariant _GlobePainter old) =>
-      old.rotation != rotation;
-}

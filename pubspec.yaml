@@ -127,6 +127,9 @@ flutter:
     - assets/audio/recon_scan.mp3
     - assets/audio/recon_crystal.mp3
     - assets/audio/motion_section.wav
+    - assets/audio/theme_to_dark.wav
+    - assets/audio/theme_to_light.wav
+    - assets/audio/language_switch.wav
     - assets/audio/motion_branch.wav
     - assets/audio/restore_start.wav
     - assets/audio/restore_tick.wav
