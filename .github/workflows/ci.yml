@@ -366,11 +366,14 @@ jobs:
   windows:
     name: Windows build + engine tests
     needs: [changes, business-tests]
+    # A change of the setup file alone skips the suite (nothing of the app
+    # changed); the setup is still built again, never after a failed suite.
     if: >-
+      !cancelled() && needs.business-tests.result != 'failure' && (
       github.event_name == 'pull_request' ||
       (github.event_name == 'workflow_dispatch' && inputs.builds) ||
       (github.event_name == 'push' && needs.changes.outputs.native == 'true') ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/claude/windows-edition')
+      (github.event_name == 'push' && github.ref == 'refs/heads/claude/windows-edition'))
     # Visual Studio 2022: VS 18 removed /await coroutines that plugins use.
     runs-on: windows-2022
     timeout-minutes: 90

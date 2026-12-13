@@ -97,4 +97,13 @@ begin
     if Code <> 0 then Break;  { nothing left to close }
     Sleep(1500);
   end;
+  { Lab, Windows 10 desktop, 13-12: an ended FYONA was still leaving when the
+    files were replaced («file in use», setup answered 5). Wait until Windows
+    no longer lists it (at most 20 seconds) before any file is touched. }
+  for Tries := 1 to 40 do
+  begin
+    Exec(ExpandConstant('{cmd}'), '/C tasklist /FI "IMAGENAME eq fyona_flutter.exe" /NH | find /I "fyona_flutter.exe"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    if Code <> 0 then Break;  { gone }
+    Sleep(500);
+  end;
 end;
