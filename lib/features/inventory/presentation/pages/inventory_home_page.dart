@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -56,7 +57,7 @@ class _InventoryHomePageState extends ConsumerState<InventoryHomePage> {
   Future<void> _openInventoryMenu() async {
     final l10n = AppLocalizations.of(context);
     final ws = ref.read(inventoryWarehouseSettingsProvider);
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showFySheet<String>(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) => Container(
@@ -192,7 +193,7 @@ class _InventoryHomePageState extends ConsumerState<InventoryHomePage> {
     if (!mounted) return;
     // Unknown barcode → alert buzz exactly when the dialog appears.
     unawaited(ScanSfx.error());
-    final create = await showDialog<bool>(
+    final create = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
@@ -505,7 +506,7 @@ class _InventoryHomePageState extends ConsumerState<InventoryHomePage> {
     final l10n = AppLocalizations.of(context);
     final api = ref.read(inventoryApiProvider);
     final ctrl = TextEditingController();
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(

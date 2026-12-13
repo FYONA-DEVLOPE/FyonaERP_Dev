@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:ui' as ui;
 
 import 'package:dio/dio.dart';
@@ -262,7 +263,7 @@ Future<bool> confirmSettlement(
   required String body,
   required String confirmLabel,
 }) async {
-  final res = await showDialog<bool>(
+  final res = await showFyDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       backgroundColor: AppColors.surface,

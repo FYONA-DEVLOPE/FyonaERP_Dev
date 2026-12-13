@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -64,7 +65,7 @@ class _PersonalAccountTreePageState extends ConsumerState<PersonalAccountTreePag
       text: DateFormat('MMMM yyyy').format(DateTime.now()),
     );
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
@@ -118,7 +119,7 @@ class _PersonalAccountTreePageState extends ConsumerState<PersonalAccountTreePag
     if (confirmed != true || !mounted) return;
 
     final progressNotifier = ValueNotifier<String>(l10n.translate('stepPreparingData'));
-    showDialog(
+    showFyDialog(
       context: context,
       barrierDismissible: false,
       builder: (_) => PopScope(

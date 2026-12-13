@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -129,7 +130,7 @@ class _EmployeeFormBodyState extends ConsumerState<_EmployeeFormBody> {
         bizEnabledCurrenciesProvider.future,
       )).toList()..sort();
       if (!mounted) return;
-      final selected = await showModalBottomSheet<String>(
+      final selected = await showFySheet<String>(
         context: context,
         backgroundColor: AppColors.surface,
         shape: const RoundedRectangleBorder(

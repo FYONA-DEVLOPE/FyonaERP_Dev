@@ -132,6 +132,8 @@ class DeviceIn(BaseModel):
     os: Optional[str] = None
     os_version: Optional[str] = None
     app_version: Optional[str] = None
+    # The machine itself: unchanged when the app is installed again.
+    hardware_id: Optional[str] = None
 
 
 class NonceIn(BaseModel):
@@ -381,11 +383,40 @@ async def _issue(db: AsyncSession, request: Request, user: User, dev) -> dict:
     now = a2.utcnow()
     user.last_login_at = now
     dev.last_seen = now
+    await _note_machine(db, request, user.id, dev)
     await a2.sync_session_primary(db, user.id)
     out = resp.model_dump()
     out["device"] = {"device_id": dev.device_id, "is_primary": bool(dev.is_primary),
                      "trusted": a2.device_is_trusted(dev)}
     return out
+
+
+async def _note_machine(db: AsyncSession, request: Request, user_id: UUID, dev) -> None:
+    """Keeps the machine's identity on its trusted device record and folds
+    the records its earlier installs left behind into it. [dev] must be the
+    caller's own, proved device."""
+    if dev is None or not a2.device_is_trusted(dev):
+        return
+    try:
+        hardware = a2.hardware_id_of(request.headers.get("X-Device-Hardware"))
+        if hardware and dev.hardware_id != hardware:
+            dev.hardware_id = hardware
+            await db.flush()
+        if dev.hardware_id:
+            await a2.merge_earlier_installs(db, user_id, dev)
+    except Exception:  # noqa: BLE001 — housekeeping never fails a sign-in
+        logger.exception("auth2_note_machine_failed")
+
+
+async def note_calling_machine(db: AsyncSession, request: Request, user_id: UUID,
+                               sid: Optional[UUID]) -> None:
+    """The same, for a signed-in request: only when the session is really
+    bound to the device the request names."""
+    try:
+        dev = await _caller(db, request, user_id, sid, require_trusted=True)
+    except AuthError:
+        return
+    await _note_machine(db, request, user_id, dev)
 
 
 async def _proof(db: AsyncSession, *, public_key: str, device_id: str, purpose: str,
@@ -609,6 +640,16 @@ async def login(body: LoginIn, request: Request, db: AsyncSession = Depends(get_
         if password_needs_rehash(user.password_hash):
             user.password_hash = hash_password(body.password)
         await a2.prepare_store_review_account(db, user)
+        # This very machine under an earlier install (owner 13-12): the
+        # password and the new key are proved, the machine is known — it
+        # carries on as the device it already was. No code, no new place.
+        earlier = await a2.same_machine_device(db, user.id, dev)
+        if (earlier is not None and body.signature and await device_proof.check_proof(
+                db, public_key_b64=dev["public_key"], device_id=dev["id"], purpose="login",
+                nonce=body.nonce, signature=body.signature)):
+            device = await a2.adopt_reinstall(db, user.id, earlier, dev, ip=_ip(request))
+            await _ensure_slot(db, user, dev["id"])
+            return await _issue(db, request, user, device)
         await _ensure_slot(db, user, dev["id"])
         existing = await a2.get_device(db, user.id, dev["id"])
         if (a2.device_is_trusted(existing) and existing.key_fingerprint == dev["key_fp"]
@@ -772,6 +813,12 @@ async def social(body: SocialIn, request: Request, db: AsyncSession = Depends(ge
                 rt = await social_auth.apple_exchange_code(body.authorization_code)
                 if rt:
                     row.refresh_token_enc = encrypt(rt)
+            earlier = await a2.same_machine_device(db, user.id, dev)
+            if (earlier is not None and body.signature and device_proof.verify_signature(
+                    dev["public_key"], body.nonce or "", dev["id"], "social", body.signature)):
+                device = await a2.adopt_reinstall(db, user.id, earlier, dev, ip=_ip(request))
+                await _ensure_slot(db, user, dev["id"])
+                return await _issue(db, request, user, device)
             await _ensure_slot(db, user, dev["id"])
             existing = await a2.get_device(db, user.id, dev["id"])
             if (a2.device_is_trusted(existing) and existing.key_fingerprint == dev["key_fp"]
@@ -1012,6 +1059,7 @@ async def refresh(body: RefreshIn, request: Request, db: AsyncSession = Depends(
             raise AuthError("verification_expired", 401)
         dev.last_seen = a2.utcnow()
         dev.last_ip = info["ip_address"]
+        await _note_machine(db, request, session.user_id, dev)
         out = tokens.model_dump()
         out["device"] = {"device_id": dev.device_id, "is_primary": bool(dev.is_primary),
                          "trusted": True}
@@ -1126,6 +1174,7 @@ async def devices(request: Request, user_id: UUID = Depends(get_current_user_uui
         caller = await _caller(db, request, user_id, sid, require_trusted=False)
         from app.domain.entities.auth2_entities import AuthDevice
 
+        await _note_machine(db, request, user_id, caller)
         rows = (await db.execute(select(AuthDevice).where(AuthDevice.user_id == user_id)
                                  .order_by(AuthDevice.created_at))).scalars().all()
         rows = sorted(rows, key=lambda d: (not d.is_primary, d.revoked_at is not None))

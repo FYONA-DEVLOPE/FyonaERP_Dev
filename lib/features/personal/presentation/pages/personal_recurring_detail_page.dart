@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -576,7 +577,7 @@ class _PersonalRecurringDetailPageState extends ConsumerState<PersonalRecurringD
       _showExecResult(outcome);
       return;
     }
-    showModalBottomSheet(
+    showFySheet(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
@@ -593,7 +594,7 @@ class _PersonalRecurringDetailPageState extends ConsumerState<PersonalRecurringD
   }
 
   void _showPostponeDialog() {
-    showModalBottomSheet(
+    showFySheet(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) => Container(
@@ -640,7 +641,7 @@ class _PersonalRecurringDetailPageState extends ConsumerState<PersonalRecurringD
   }
 
   void _confirmDelete() {
-    showDialog(
+    showFyDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(AppLocalizations.of(context).translate('deleteRecurringTitle'), style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.bold)),

@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,7 +37,7 @@ class _PersonalCategoriesPageState extends ConsumerState<PersonalCategoriesPage>
   void _confirmDelete(SpendingCategory c) {
     final l10n = AppLocalizations.of(context);
     HapticFeedback.lightImpact();
-    showDialog(context: context, builder: (ctx) => AlertDialog(
+    showFyDialog(context: context, builder: (ctx) => AlertDialog(
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       title: Text(l10n.translate('deleteCategory'), style: TextStyle(fontFamily: 'Cairo', color: AppColors.textPrimary, fontWeight: FontWeight.w700)),

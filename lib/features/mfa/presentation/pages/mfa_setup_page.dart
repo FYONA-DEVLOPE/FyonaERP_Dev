@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -169,7 +170,7 @@ class _MfaSetupPageState extends ConsumerState<MfaSetupPage> {
                        SizedBox(width: 8),
                       Text(code, style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 13), fontWeight: FontWeight.w500, color: AppColors.textPrimary)),
                       const Spacer(),
-                      GestureDetector(
+                      DeskTap(
                         onTap: () {
                           // copy to clipboard would go here
                           showSnackbar(context, message: l10n.translate('mfaCodeCopied'));

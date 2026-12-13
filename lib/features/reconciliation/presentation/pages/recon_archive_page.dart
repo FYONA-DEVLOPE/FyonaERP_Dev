@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -349,7 +350,7 @@ class _SectionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return DeskTap(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 8),

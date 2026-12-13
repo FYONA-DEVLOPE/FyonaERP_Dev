@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
@@ -456,7 +457,7 @@ class _BranchTransfersPageState extends ConsumerState<BranchTransfersPage> {
 
   Future<void> _pickType() async {
     final l10n = AppLocalizations.of(context);
-    final kind = await showModalBottomSheet<String>(
+    final kind = await showFySheet<String>(
       context: context,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
@@ -1102,7 +1103,7 @@ class _TransferFormPageState extends ConsumerState<_TransferFormPage> {
     required List<_PickerOption> options,
     String? selected,
   }) {
-    return showModalBottomSheet<String>(
+    return showFySheet<String>(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
@@ -2099,7 +2100,7 @@ class _TransferFormPageState extends ConsumerState<_TransferFormPage> {
           : '',
     );
     String? error;
-    final result = await showDialog<double>(
+    final result = await showFyDialog<double>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
@@ -2287,7 +2288,7 @@ class _TransferFormPageState extends ConsumerState<_TransferFormPage> {
       }
     }
     if (missing.isEmpty) return true;
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
@@ -2367,7 +2368,7 @@ class _TransferFormPageState extends ConsumerState<_TransferFormPage> {
   /// always — «always» is saved as the branch's preference).
   Future<bool> _askOverdraft(AppLocalizations l10n) async {
     if (!mounted) return false;
-    final choice = await showDialog<String>(
+    final choice = await showFyDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -2433,7 +2434,7 @@ class _TransferFormPageState extends ConsumerState<_TransferFormPage> {
       return;
     }
     setState(() => _busy = true);
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
@@ -3196,7 +3197,7 @@ class _TransferDetailPageState extends ConsumerState<_TransferDetailPage> {
     if (_reversing || !allowed()) return;
     final l10n = AppLocalizations.of(context);
     setState(() => _reversing = true);
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,

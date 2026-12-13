@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:io';
 import 'backup_message.dart';
 
@@ -149,7 +150,7 @@ class _ContinuousBackupPageState extends ConsumerState<ContinuousBackupPage> {
 
   Future<String?> _askPassword() {
     final ctrl = TextEditingController();
-    return showDialog<String>(
+    return showFyDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(_t('bk2EnableTitle'), style: const TextStyle(fontFamily: _font)),
@@ -177,7 +178,7 @@ class _ContinuousBackupPageState extends ConsumerState<ContinuousBackupPage> {
 
   Future<void> _showCode(String code) async {
     var saved = false;
-    await showDialog<void>(
+    await showFyDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
@@ -219,7 +220,7 @@ class _ContinuousBackupPageState extends ConsumerState<ContinuousBackupPage> {
 
   Future<String?> _askSecret() {
     final ctrl = TextEditingController();
-    return showDialog<String>(
+    return showFyDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(_t('bk2SecretTitle'), style: const TextStyle(fontFamily: _font)),
@@ -237,7 +238,7 @@ class _ContinuousBackupPageState extends ConsumerState<ContinuousBackupPage> {
   }
 
   Future<bool> _confirmRestore() async =>
-      await showDialog<bool>(
+      await showFyDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: Text(_t('bk2RestoreTitle'), style: const TextStyle(fontFamily: _font)),

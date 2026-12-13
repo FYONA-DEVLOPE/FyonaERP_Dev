@@ -1,4 +1,5 @@
 ﻿import 'dart:async';
+import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -181,7 +182,7 @@ class _HomePromoBannersState extends ConsumerState<HomePromoBanners> with Widget
         const SizedBox(height: 12),
         SizedBox(
           height: 110,
-          child: PageView.builder(
+          child: _softEdges(PageView.builder(
             controller: _pageCtrl,
             itemCount: _apiBanners.length,
             onPageChanged: (i) {
@@ -199,7 +200,7 @@ class _HomePromoBannersState extends ConsumerState<HomePromoBanners> with Widget
                 colorEnd: _parseColor(_apiBanners[i]['color_end']),
               ),
             ),
-          ),
+          )),
         ),
         const SizedBox(height: 20),
       ],
@@ -208,6 +209,28 @@ class _HomePromoBannersState extends ConsumerState<HomePromoBanners> with Widget
 }
 
 // ── API Banner Card (from admin) ──
+/// Computer (owner 13-12): the neighbour banners peeking in at both sides
+/// ended in a hard cut at the column's edge. They now melt away there — the
+/// strip clears to nothing over its last stretch on each side.
+Widget _softEdges(Widget strip) {
+  if (!DesktopEdition.enabled) return strip;
+  return ShaderMask(
+    blendMode: BlendMode.dstIn,
+    shaderCallback: (rect) => const LinearGradient(
+      colors: [
+        Color(0x00FFFFFF),
+        Color(0x59FFFFFF),
+        Color(0xFFFFFFFF),
+        Color(0xFFFFFFFF),
+        Color(0x59FFFFFF),
+        Color(0x00FFFFFF),
+      ],
+      stops: [0, .025, .06, .94, .975, 1],
+    ).createShader(rect),
+    child: strip,
+  );
+}
+
 class _ApiBannerCard extends ConsumerStatefulWidget {
   final Map<String, dynamic> banner;
   final Color colorStart;

@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import '../../../../../../core/utils/amount_input_formatter.dart';
 import '../../../../../../core/theme/app_colors.dart';
@@ -201,7 +202,7 @@ class TreeStepIndicator extends StatelessWidget {
 }
 
 void showTreeBottomSheet(BuildContext context, {required Widget child, double heightFactor = 0.85}) {
-  showModalBottomSheet(
+  showFySheet(
     context: context,
     isScrollControlled: true,
     backgroundColor: AppColors.surface,

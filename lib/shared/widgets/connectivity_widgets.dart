@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
@@ -308,7 +309,7 @@ Future<bool> showOfflineDialog(
   final m = message ?? l10n.translate('offlineSectionRequiresInternet');
 
   Future<bool> showOnce() async {
-    final result = await showDialog<bool>(
+    final result = await showFyDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(

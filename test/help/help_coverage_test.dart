@@ -61,7 +61,7 @@ const Map<String, String> _reviewed = {
       'debt group row (user group name) → b.debts.sectionRow',
   'core_business/presentation/widgets/debt_widgets.dart|InkWell':
       'debt group tile (user group name) → b.debts.sectionRow',
-  'dashboard/presentation/pages/business_transactions_page.dart|GestureDetector':
+  'dashboard/presentation/pages/business_transactions_page.dart|DeskTap':
       'transaction row → b.tx.row',
   'inventory/presentation/pages/product_movements_page.dart|InkWell':
       'movement row → o.inv.movementRow',
@@ -81,13 +81,15 @@ const Map<String, String> _reviewed = {
       'tree row (user names) → p.tree.node',
   'profile/presentation/pages/profile_page.dart|ListTile':
       'session-timeout radio options: label from a list of durations',
+  'reports/presentation/widgets/report_widgets.dart|DeskTap':
+      'report tiles: label from the report definition (keys covered)',
   'reports/presentation/widgets/report_widgets.dart|GestureDetector':
       'report tiles: label from the report definition (keys covered)',
   'sales/presentation/pages/sale_invoices_page.dart|ListTile':
       'customer picker row (customer names) → b.sale.productRow / row help',
   'sales/presentation/widgets/sale_items_section.dart|ListTile':
       'product picker row (product names) → b.sale.productRow',
-  'sales/presentation/widgets/sale_items_section.dart|GestureDetector':
+  'sales/presentation/widgets/sale_items_section.dart|DeskTap':
       'stock badge inside the product row → b.sale.productRow',
   'shared/widgets/sara_chat_page.dart|_SaraPressable':
       'Sara suggestion chips: text comes from the server',

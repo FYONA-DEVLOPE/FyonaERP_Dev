@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -295,7 +296,7 @@ class _TreeNodeFormSheetState extends ConsumerState<TreeNodeFormSheet> {
 
   void _showParentPicker(List<FinancialTreeNode> nodes) {
     final searchCtrl = TextEditingController();
-    showModalBottomSheet(
+    showFySheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,

@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../core/utils/currency_formatter.dart' as cf;
@@ -529,7 +530,7 @@ class DebtTotalHeroCard extends StatelessWidget {
                             color: Colors.white.withAlpha(120))),
                   ]),
             ),
-            GestureDetector(
+            DeskTap(
               onTap: onPickCurrency,
               child: Container(
                 padding:

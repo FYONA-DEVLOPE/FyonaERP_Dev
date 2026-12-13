@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_sound.dart';
 import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 
@@ -16,6 +17,7 @@ class ChatSounds {
   Future<void> _receivedQueue = Future.value();
 
   Future<void> _configure() async {
+    if (DeskSound.on) return;
     final context = AudioContext(
       android: const AudioContextAndroid(
         usageType: AndroidUsageType.notification,
@@ -51,6 +53,11 @@ class ChatSounds {
     try {
       await _ready;
       if (_disposed) return;
+      if (DeskSound.on) {
+        await DeskSound.play('audio/chat_${sent ? 'sent' : 'received'}.wav', phone: .35);
+        await Future<void>.delayed(const Duration(milliseconds: 180));
+        return;
+      }
       final player = sent ? _sent : _received;
       await player.stop();
       await player.resume();

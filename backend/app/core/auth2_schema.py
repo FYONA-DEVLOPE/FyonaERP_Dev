@@ -78,6 +78,9 @@ async def install(engine) -> None:
                 "ON otp_deliveries (challenge_id, step)",
                 # Computer edition: one verification per computer (migration 129).
                 "ALTER TABLE auth_devices ADD COLUMN IF NOT EXISTS desktop_verified_at TIMESTAMPTZ",
+                # The machine's own identity (migration 130).
+                "ALTER TABLE auth_devices ADD COLUMN IF NOT EXISTS hardware_id VARCHAR(64)",
+                "CREATE INDEX IF NOT EXISTS ix_auth_devices_hardware_id ON auth_devices (hardware_id)",
                 # Bank-transfer expected amount + discount (migration 125).
                 "ALTER TABLE IF EXISTS subscription_requests ADD COLUMN IF NOT EXISTS amount NUMERIC(12,2)",
                 "ALTER TABLE IF EXISTS subscription_requests ADD COLUMN IF NOT EXISTS discount_percent INTEGER",

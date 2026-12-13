@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:file_picker/file_picker.dart';
@@ -343,7 +344,7 @@ class _FinanceOverviewPageState extends ConsumerState<FinanceOverviewPage> {
       if (t.date!.month != _month || t.date!.year != _year) return false;
       return true;
     }).toList();
-    await showDialog(
+    await showFyDialog(
       context: context,
       builder: (ctx) => AlertDialog(
           backgroundColor: AppColors.surface,

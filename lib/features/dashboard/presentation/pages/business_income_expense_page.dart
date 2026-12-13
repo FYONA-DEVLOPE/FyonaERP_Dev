@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fyona_flutter/core/utils/document_number.dart';
@@ -464,7 +465,7 @@ class _BusinessIncomeExpensePageState
 
   Widget _modeChip(String label, String mode, Color color) {
     final active = _mode == mode;
-    return GestureDetector(
+    return DeskTap(
       onTap: () {
         setState(() => _mode = mode);
         _reload();
@@ -496,7 +497,7 @@ class _BusinessIncomeExpensePageState
     IconData icon,
     VoidCallback onTap,
   ) {
-    return GestureDetector(
+    return DeskTap(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 11),
@@ -531,7 +532,7 @@ class _BusinessIncomeExpensePageState
   Widget _periodChip(String label, bool active, VoidCallback onTap) {
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: 8),
-      child: GestureDetector(
+      child: DeskTap(
         onTap: () {
           onTap();
           _reload();
@@ -636,7 +637,7 @@ class _MovementTile extends StatelessWidget {
     final notes = (tx['notes'] ?? '').toString();
     final sub = notes.isNotEmpty ? notes : (account.isNotEmpty ? account : '');
 
-    return GestureDetector(
+    return DeskTap(
       onTap: onTap,
       child: Container(
         margin: const EdgeInsets.only(bottom: 8),

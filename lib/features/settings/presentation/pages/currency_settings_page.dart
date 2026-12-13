@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import '../../../core_business/presentation/widgets/business_number_field.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -82,7 +83,7 @@ class _CurrencySettingsPageState extends ConsumerState<CurrencySettingsPage> {
     String? selectedCode = 'SAR';
     final rateCtrl = TextEditingController(text: '1.0');
 
-    await showDialog(
+    await showFyDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,

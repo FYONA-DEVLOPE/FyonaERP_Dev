@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/localization/app_localizations.dart';
@@ -112,7 +113,7 @@ Future<bool> showAppPinVerifySheet(
   String? title,
   bool allowRecovery = true,
 }) async {
-  final result = await showModalBottomSheet<bool>(
+  final result = await showFySheet<bool>(
     context: context,
     backgroundColor: AppColors.surface,
     isScrollControlled: true,

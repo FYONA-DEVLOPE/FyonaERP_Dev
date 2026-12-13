@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -142,7 +143,7 @@ Future<void> showRemoteBusinessResetNotice(BusinessResetNotice n) async {
   // No screen (app in the background): the copy and branch choice are
   // already gone, so the next start is a fresh one anyway.
   if (context == null || !context.mounted) return;
-  await showDialog<void>(
+  await showFyDialog<void>(
     context: context,
     useRootNavigator: true,
     barrierDismissible: false,

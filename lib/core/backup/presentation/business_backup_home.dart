@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -169,7 +170,7 @@ class _BusinessBackupHomeState extends ConsumerState<BusinessBackupHome> {
   Future<void> _newCopy() async {
     final space = _space;
     if (space == null || _busy) return;
-    final server = await showModalBottomSheet<bool>(
+    final server = await showFySheet<bool>(
       context: context,
       backgroundColor: AppColors.background,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
@@ -387,7 +388,7 @@ class _BusinessBackupHomeState extends ConsumerState<BusinessBackupHome> {
     final space = _space;
     final scope = _personal ? null : backupBusinessScope(_box.read);
     if (space == null || (scope == null && !_personal)) return;
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(_t('bkhRestoreTitle', {'n': '${item.serial}'}), style: const TextStyle(fontFamily: _font)),
@@ -505,7 +506,7 @@ class _BusinessBackupHomeState extends ConsumerState<BusinessBackupHome> {
     final space = _space;
     final scope = backupBusinessScope(_box.read);
     if (space == null || scope == null || item.legacy) return;
-    final look = await showDialog<bool>(
+    final look = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.compare_arrows_rounded, color: AppColors.primary, size: 32),
@@ -547,7 +548,7 @@ class _BusinessBackupHomeState extends ConsumerState<BusinessBackupHome> {
       if (mounted) setState(() => _busy = false);
     }
     if (plan == null || !mounted) return;
-    final add = await showModalBottomSheet<bool>(
+    final add = await showFySheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.background,
@@ -617,7 +618,7 @@ class _BusinessBackupHomeState extends ConsumerState<BusinessBackupHome> {
         await attempt(BusinessBackupCode.forAccount(await account.extractBytes()));
       } on BusinessBackupRejected catch (e) {
         if (e.problem != BusinessBackupProblem.invalidArchive || !mounted) rethrow;
-        final code = await showDialog<BusinessBackupCode>(context: context, builder: (_) => const _LegacyCodeDialog());
+        final code = await showFyDialog<BusinessBackupCode>(context: context, builder: (_) => const _LegacyCodeDialog());
         if (code == null) throw const BackupRestoreFailure('key_needed');
         await attempt(code);
       }

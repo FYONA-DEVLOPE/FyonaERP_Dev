@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_sound.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -650,7 +651,9 @@ class _PremiumSwitchSound {
   static final _branch = AudioPlayer(playerId: 'fyona_motion_branch');
   static Future<void>? _warming;
 
-  static Future<void> warm() => _warming ??= _prepare();
+  static Future<void> warm() => DeskSound.on
+      ? DeskSound.warm(const ['audio/motion_section.wav', 'audio/motion_branch.wav'])
+      : _warming ??= _prepare();
 
   static Future<void> _prepare() async {
     try {
@@ -678,6 +681,14 @@ class _PremiumSwitchSound {
   }
 
   static Future<void> play(PremiumSwitchKind kind) async {
+    if (DeskSound.on) {
+      return DeskSound.play(
+        kind == PremiumSwitchKind.branch
+            ? 'audio/motion_branch.wav'
+            : 'audio/motion_section.wav',
+        phone: .2,
+      );
+    }
     try {
       if (defaultTargetPlatform == TargetPlatform.android &&
           await _channel.invokeMethod<bool>('canPlay') != true)

@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import '../../../branches/data/branch_scope.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -172,7 +173,7 @@ class _EmployeeSalaryPageState extends ConsumerState<EmployeeSalaryPage> {
   }
 
   Future<BusinessBankAccount?> _chooseBank(List<BusinessBankAccount> accounts) {
-    return showModalBottomSheet<BusinessBankAccount>(
+    return showFySheet<BusinessBankAccount>(
       context: context,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(

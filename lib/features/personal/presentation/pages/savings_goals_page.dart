@@ -1,4 +1,5 @@
 ﻿import 'package:flutter/material.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -281,7 +282,7 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
 
   void _deleteGoal(String id) {
     final l10n = AppLocalizations.of(context);
-    showDialog(context: context, builder: (ctx) => AlertDialog(
+    showFyDialog(context: context, builder: (ctx) => AlertDialog(
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       title: Text(l10n.translate('deleteGoalTitle'), style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w700, color: AppColors.textPrimary)),
@@ -858,7 +859,7 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
     final cashCurrencyCount = PersonalFinanceService.canonicalCashAccounts(
             allNow)
         .length;
-    final chosen = await showModalBottomSheet<String>(
+    final chosen = await showFySheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.background,
@@ -1026,7 +1027,7 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
     final preId = accs.length == 1
         ? accs.first.id
         : accs.where((a) => a.id == _bankId).firstOrNull?.id;
-    final chosen = await showModalBottomSheet<String>(
+    final chosen = await showFySheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.background,

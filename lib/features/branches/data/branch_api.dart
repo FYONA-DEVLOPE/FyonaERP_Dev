@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
+
+import 'package:flutter/widgets.dart' show FileImage, ValueNotifier;
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:collection/collection.dart';
@@ -435,6 +437,8 @@ class BranchApi {
       final r = await _client.get('/business/media-transit');
       final data = _data(r);
       final items = (data is Map ? data['items'] : null) as List? ?? const [];
+      var received = false;
+      try {
       for (final item in items.whereType<Map>()) {
         final body =
             jsonDecode(utf8.decode(base64Decode('${item['payload']}'))) as Map;
@@ -449,8 +453,15 @@ class BranchApi {
         if (image is String && image.isNotEmpty) {
           final path = await _localImagePath(id);
           await File(path).writeAsBytes(base64Decode(image), flush: true);
+          // Same file name, new picture: the copy already drawn from this
+          // path must not be shown again (owner 13-12: the computer kept the
+          // old branch picture after the phone changed it).
+          try {
+            await FileImage(File(path)).evict();
+          } catch (_) {}
           row['image'] = 'local://$path';
         }
+        received = true;
         await _putPending(_scope, id, row);
         final sentNow = await _sentRevs(_scope);
         sentNow[id] = 'remote-${item['id']}';
@@ -460,10 +471,17 @@ class BranchApi {
           data: {'id': item['id']},
         );
       }
+      } finally {
+        if (received) branchUpdatesReceived.value++;
+      }
     } catch (_) {
       // Nothing to carry right now.
     }
   }
+
+  /// Counts the deliveries stored by [receiveBranchUpdates]: whoever shows
+  /// branch names or pictures reads the saved list again.
+  static final branchUpdatesReceived = ValueNotifier<int>(0);
 
   Future<Map<String, dynamic>> create(String name) async {
     // A new branch is born on this device. The server only carries it to the

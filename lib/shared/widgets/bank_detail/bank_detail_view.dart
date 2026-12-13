@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:fyona_flutter/core/desktop/desk_flags.dart';
 import 'dart:math' as math;
 
@@ -139,7 +141,7 @@ class _BankDetailViewState extends State<BankDetailView> {
 
   Future<void> _export(List<String> currencies, String selected) async {
     final l10n = AppLocalizations.of(context);
-    final request = await showModalBottomSheet<BankReportRequest>(
+    final request = await showFySheet<BankReportRequest>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
@@ -801,7 +803,7 @@ class _CurrencySelector extends StatelessWidget {
           final c = options[i];
           final on = c == selected;
           final all = c == kBankAllCurrencies;
-          return GestureDetector(
+          return DeskTap(
             key: ValueKey('bank-currency-$c'),
             onTap: () => onSelect(c),
             child: AnimatedContainer(
@@ -2033,7 +2035,7 @@ class _OptionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return DeskTap(
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 240),
@@ -2101,7 +2103,7 @@ class _Segment extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Expanded(
-      child: GestureDetector(
+      child: DeskTap(
         onTap: onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 240),

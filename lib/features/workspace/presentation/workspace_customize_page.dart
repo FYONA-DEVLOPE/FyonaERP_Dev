@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -337,7 +338,7 @@ class _WorkspaceCustomizePageState extends ConsumerState<WorkspaceCustomizePage>
 /// The long-press explanation (questions, options, activities).
 Future<void> showWorkspaceExplanation(BuildContext context,
     {required IconData icon, required String title, required String body}) {
-  return showModalBottomSheet<void>(
+  return showFySheet<void>(
     context: context,
     backgroundColor: AppColors.surface,
     shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),

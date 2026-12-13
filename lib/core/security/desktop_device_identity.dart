@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:pointycastle/export.dart';
 import 'package:uuid/uuid.dart';
@@ -57,7 +59,21 @@ class DesktopDeviceKeyIdentity extends DeviceKeyIdentity {
       await _storage.write(key: NativeDeviceKeyIdentity.storageKey, value: id);
     }
     DeviceKeyIdentity.cachedDeviceId = id;
+    unawaited(hardwareId());
     return id;
+  }
+
+  /// Windows: the machine id the system made at its installation; the other
+  /// desktops their own. Unchanged by removing and installing the app.
+  @override
+  Future<String?> machineIdentifier() async {
+    try {
+      final plugin = DeviceInfoPlugin();
+      if (Platform.isWindows) return (await plugin.windowsInfo).deviceId;
+      if (Platform.isLinux) return (await plugin.linuxInfo).machineId;
+      if (Platform.isMacOS) return (await plugin.macOsInfo).systemGUID;
+    } catch (_) {}
+    return null;
   }
 
   BigInt _newScalar() {

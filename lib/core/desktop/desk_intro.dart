@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_sound.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -29,6 +30,10 @@ class DeskIntroGate extends StatefulWidget {
   static const leave = Duration(milliseconds: 1100);
   static const leaveOnSkip = Duration(milliseconds: 620);
 
+  /// The everyday opening: the logo (scene) then the lift — under a second.
+  static const quickScene = Duration(milliseconds: 520);
+  static const quickLeave = Duration(milliseconds: 420);
+
   /// Whether the intro is due (pure, for tests).
   static bool due(DateTime? last, DateTime now) =>
       last == null || now.difference(last) >= every;
@@ -49,6 +54,7 @@ class _DeskIntroGateState extends State<DeskIntroGate>
     duration: DeskIntroGate.leave,
   );
   bool _leaving = false;
+  bool _quick = false;
   bool _show = false;
   bool _done = false;
 
@@ -70,13 +76,23 @@ class _DeskIntroGateState extends State<DeskIntroGate>
       final last = DateTime.tryParse(prefs.getString(DeskIntroGate._key) ?? '');
       final now = DateTime.now();
       if (!DeskIntroGate.due(last, now)) {
-        if (mounted) setState(() => _finish());
+        // Between two full intros the app still never just appears (owner
+        // 13-12): the logo comes to light and the curtain clears, all
+        // within a second.
+        if (!mounted) return;
+        DeskSound.warmAll();
+        setState(() => _quick = true);
+        _c.duration = DeskIntroGate.quickScene;
+        _c.forward().whenComplete(() {
+          if (mounted) _leave(DeskIntroGate.quickLeave);
+        });
         return;
       }
       await prefs.setString(DeskIntroGate._key, now.toIso8601String());
     } catch (_) {}
     if (!mounted) return;
     unawaited(playMotionSound('audio/desk_intro.wav', volume: .55));
+    DeskSound.warmAll();
     // The scene is told by .88 of its clock; the rest runs under the lift.
     _c.animateTo(.88).whenComplete(() {
       if (mounted) _leave(DeskIntroGate.leave);
@@ -144,14 +160,75 @@ class _DeskIntroGateState extends State<DeskIntroGate>
                 type: MaterialType.transparency,
                 child: AnimatedBuilder(
                   animation: Listenable.merge([_c, _out]),
-                  builder: (context, _) =>
-                      _IntroScene(t: _c.value, lift: _out.value),
+                  builder: (context, _) => _quick
+                      ? _QuickScene(t: _c.value, lift: _out.value)
+                      : _IntroScene(t: _c.value, lift: _out.value),
                 ),
               ),
             ),
           ),
         ),
       ],
+    );
+  }
+}
+
+/// The everyday opening: the deep red of the side menu, the logo coming
+/// into focus with one soft ring, then the whole curtain clears.
+class _QuickScene extends StatelessWidget {
+  const _QuickScene({required this.t, required this.lift});
+  final double t;
+  final double lift;
+
+  @override
+  Widget build(BuildContext context) {
+    final fade = Curves.easeInOutSine.transform(lift.clamp(0.0, 1.0));
+    final grow = Curves.easeOutCubic.transform(lift.clamp(0.0, 1.0));
+    final logo = Curves.easeOutCubic.transform(t.clamp(0.0, 1.0));
+    final ring = Curves.easeOut.transform(t.clamp(0.0, 1.0));
+    return Opacity(
+      opacity: 1 - fade,
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: RadialGradient(
+            radius: 1.15,
+            colors: [
+              DeskColors.garnet,
+              DeskColors.blood,
+              DeskColors.liver,
+              DeskColors.ink,
+            ],
+            stops: [0, .32, .68, 1],
+          ),
+        ),
+        child: Center(
+          child: Transform.scale(
+            scale: (.86 + .14 * logo) * (1 + grow * .12),
+            child: Opacity(
+              opacity: logo,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Container(
+                    width: 104 + 60 * ring,
+                    height: 104 + 60 * ring,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: DeskColors.champagne.withValues(
+                          alpha: (1 - ring) * .55,
+                        ),
+                        width: 1.4,
+                      ),
+                    ),
+                  ),
+                  const FyonaLogoBadge(size: 96, glow: true),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

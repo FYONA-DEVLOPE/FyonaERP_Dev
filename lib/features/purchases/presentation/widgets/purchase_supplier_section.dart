@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import '../../../employees/presentation/providers/employee_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -89,7 +90,7 @@ class PurchaseSupplierSection extends ConsumerWidget {
     final source = ref.read(purchaseApiProvider);
     final command = const Uuid().v4();
     var saving = false;
-    final saved = await showDialog<Map<String, dynamic>>(
+    final saved = await showFyDialog<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.translate('purQuickAddSupplier'),

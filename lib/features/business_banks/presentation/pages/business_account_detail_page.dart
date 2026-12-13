@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -436,7 +437,7 @@ class _BusinessAccountDetailPageState
       required VoidCallback onTap}) {
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: 8),
-      child: GestureDetector(
+      child: DeskTap(
         onTap: onTap,
         child: Container(
           padding:
@@ -542,7 +543,7 @@ class _BusinessAccountDetailPageState
       required DateTime? date,
       required VoidCallback onTap}) {
     final fmt = DateFormat('yyyy/MM/dd');
-    return GestureDetector(
+    return DeskTap(
       onTap: onTap,
       child: Container(
         padding:
@@ -595,7 +596,7 @@ class _BusinessAccountDetailPageState
       final raw = t['date']?.toString();
       if (raw != null && raw.isNotEmpty) date = DateTime.parse(raw);
     } catch (_) {}
-    return GestureDetector(
+    return DeskTap(
       onTap: () => _showReceipt(t),
       child: Container(
         margin: const EdgeInsets.only(bottom: 8),

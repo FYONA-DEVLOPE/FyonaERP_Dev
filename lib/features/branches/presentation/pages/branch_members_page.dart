@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -270,7 +271,7 @@ class _BranchMembersPageState extends ConsumerState<BranchMembersPage> {
           .map((e) => '$e')
           .toSet();
       if (!mounted) return;
-      final result = await showDialog<Set<String>>(
+      final result = await showFyDialog<Set<String>>(
         context: context,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setLocal) => AlertDialog(
@@ -354,7 +355,7 @@ class _BranchMembersPageState extends ConsumerState<BranchMembersPage> {
 
   Future<void> _revoke(Map<String, dynamic> m) async {
     final l10n = AppLocalizations.of(context);
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,

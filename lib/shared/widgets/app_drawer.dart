@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import '../../features/gold/gold_feature.dart';
 import '../../features/workspace/presentation/workspace_providers.dart';
@@ -64,6 +66,10 @@ class AppDrawer extends ConsumerStatefulWidget {
 
   final bool deskCircle;
   final bool deskCompact;
+
+  /// Computer: opens the branch list of the side menu's circle (its
+  /// keyboard shortcut); null while no circle that can switch is shown.
+  static VoidCallback? openDeskBranchMenu;
 
   @override
   ConsumerState<AppDrawer> createState() => _AppDrawerState();
@@ -223,12 +229,17 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
         child: _branchCircleImage(selected, size: size - 6, allMode: BranchScope.allMode),
       ),
     );
+    AppDrawer.openDeskBranchMenu = switchable
+        ? () {
+            if (mounted) _openBranchMenu(companies);
+          }
+        : null;
     if (!switchable) return Tooltip(message: name, child: circle);
     return Tooltip(
       message: '$name — ${l10n.translate('deskBranchSwitch')}',
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        child: GestureDetector(
+        child: DeskTap(
           key: _branchSwitchKey,
           behavior: HitTestBehavior.opaque,
           onTap: () => _openBranchMenu(companies),
@@ -578,7 +589,7 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
     }
 
     Widget profileTap({required Widget child}) => canEditProfile
-        ? GestureDetector(
+        ? DeskTap(
             behavior: HitTestBehavior.opaque,
             onTap: openProfile,
             child: child,
@@ -755,7 +766,7 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
         padding: const EdgeInsets.fromLTRB(20, 26, 20, 12),
         child: Column(
           children: [
-            GestureDetector(
+            DeskTap(
               onTap: openEmployeeProfile,
               child: Container(
                 width: 80,
@@ -779,7 +790,7 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Flexible(
-                  child: GestureDetector(
+                  child: DeskTap(
                     onTap: openEmployeeProfile,
                     child: Text(
                       '${employee['full_name'] ?? ''}',
@@ -1092,7 +1103,7 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
     List<Map<String, dynamic>> companies, {
     Widget? identityAvatar,
   }) {
-    return GestureDetector(
+    return DeskTap(
       key: _branchSwitchKey,
       onTap: () => _openBranchMenu(companies),
       child: Row(
@@ -1495,7 +1506,7 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
           if (!hasSectionAccess(status, newMode) &&
               !(isPersonal && memberships.isNotEmpty) &&
               !isAdmin) {
-            final subscribe = await showDialog<bool>(
+            final subscribe = await showFyDialog<bool>(
               context: context,
               builder: (ctx) => AlertDialog(
                 title: Text(

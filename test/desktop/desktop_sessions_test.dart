@@ -9,6 +9,8 @@ import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import 'package:fyona_flutter/core/desktop/desktop_sessions.dart';
 import 'package:fyona_flutter/core/desktop/desktop_shortcuts.dart';
 import 'package:fyona_flutter/core/router/route_names.dart';
+import 'package:fyona_flutter/features/branches/data/branch_epoch.dart';
+import 'package:fyona_flutter/features/branches/data/branch_scope.dart';
 import 'package:fyona_flutter/features/sales/presentation/providers/sale_providers.dart';
 import 'package:fyona_flutter/features/purchases/presentation/providers/purchase_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -94,6 +96,97 @@ void main() {
       expect(s.sessions, hasLength(1));
       expect(s.active.kind, DesktopSessionKind.workspace);
       expect(s.active.location, RouteNames.banks);
+    });
+
+    test('an invoice with data is never closed by moving around', () {
+      // Owner 13-12: «moving between invoices deleted one of them».
+      n.open(DesktopSessionKind.sale);
+      final sale = c.read(desktopSessionsProvider).activeId;
+      c
+          .read(saleDraftProvider.notifier)
+          .setCustomer(SaleCustomer(id: 'c1', name: 'Ali'));
+      n.open(DesktopSessionKind.purchase);
+      final purchase = c.read(desktopSessionsProvider).activeId;
+      c
+          .read(purchaseDraftProvider.notifier)
+          .setSupplier(const PurchaseSupplier(id: 's1', name: 'Supplier'));
+      // The router still reports the screen that was left, or any other.
+      n.routeChanged(RouteNames.salesAdd);
+      n.routeChanged(RouteNames.banks);
+      var s = c.read(desktopSessionsProvider);
+      expect([for (final t in s.sessions) t.id], ['workspace', sale, purchase]);
+      expect(s.active.kind, DesktopSessionKind.workspace);
+      n.activate(purchase);
+      expect(c.read(purchaseDraftProvider).supplier?.id, 's1');
+      n.activate(sale);
+      expect(c.read(saleDraftProvider).customer?.id, 'c1');
+      // Only the merchant closes it.
+      n.close(sale);
+      s = c.read(desktopSessionsProvider);
+      expect([for (final t in s.sessions) t.id], ['workspace', purchase]);
+    });
+
+    test('left and right stop at the ends, a number goes straight there', () {
+      n.open(DesktopSessionKind.sale);
+      n.open(DesktopSessionKind.purchase);
+      final ids = [for (final t in c.read(desktopSessionsProvider).sessions) t.id];
+      expect(n.step(1), isNull, reason: 'already the last one');
+      expect(n.step(-1), RouteNames.salesAdd);
+      expect(c.read(desktopSessionsProvider).activeId, ids[1]);
+      expect(n.step(-1), RouteNames.dashboard);
+      expect(n.step(-1), isNull, reason: 'already the first one');
+      expect(n.at(3), RouteNames.purchasesAdd);
+      expect(c.read(desktopSessionsProvider).activeId, ids[2]);
+      expect(n.at(9), isNull);
+    });
+
+    test('every branch keeps its own sessions', () async {
+      // Owner 13-12: the sessions of one branch showed in the other.
+      Future<void> branch(String id) async {
+        await BranchScope.save(
+          token: null,
+          branchId: id,
+          branchName: id,
+          allMode: false,
+          organizationId: 'org',
+        );
+        c.read(branchEpochProvider.notifier).state++;
+      }
+
+      await branch('riyadh');
+      n.open(DesktopSessionKind.sale);
+      c
+          .read(saleDraftProvider.notifier)
+          .setCustomer(SaleCustomer(id: 'c1', name: 'Ali'));
+      n.open(DesktopSessionKind.purchase);
+      expect(c.read(desktopSessionsProvider).sessions, hasLength(3));
+
+      await branch('jeddah');
+      var s = c.read(desktopSessionsProvider);
+      expect(s.sessions, hasLength(1), reason: 'the other branch starts clean');
+      expect(c.read(saleDraftProvider).customer, isNull);
+      n.open(DesktopSessionKind.sale);
+      c
+          .read(saleDraftProvider.notifier)
+          .setCustomer(SaleCustomer(id: 'c2', name: 'Sara'));
+
+      await branch('riyadh');
+      s = c.read(desktopSessionsProvider);
+      expect([for (final t in s.sessions) t.kind], [
+        DesktopSessionKind.workspace,
+        DesktopSessionKind.sale,
+        DesktopSessionKind.purchase,
+      ]);
+      expect(s.active.kind, DesktopSessionKind.workspace);
+      n.activate(s.sessions[1].id);
+      expect(c.read(saleDraftProvider).customer?.id, 'c1');
+
+      await branch('jeddah');
+      s = c.read(desktopSessionsProvider);
+      expect(s.sessions, hasLength(2));
+      n.activate(s.sessions[1].id);
+      expect(c.read(saleDraftProvider).customer?.id, 'c2');
+      await BranchScope.clear();
     });
 
     test('closing renumbers and shows the neighbour', () {

@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -162,7 +164,7 @@ class PurchaseItemsSection extends ConsumerWidget {
   Future<void> _scanBarcode(BuildContext context, WidgetRef ref) async {
     final l10n = AppLocalizations.of(context);
     final ctrl = TextEditingController();
-    final code = await showDialog<String>(
+    final code = await showFyDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.translate('purScanBarcode'),
@@ -228,7 +230,7 @@ class PurchaseItemsSection extends ConsumerWidget {
     if (!context.mounted) return;
     // Alert buzz exactly when the «باركود غير موجود» dialog appears.
     unawaited(ScanSfx.error());
-    final create = await showDialog<bool>(
+    final create = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.translate('purBarcodeNotFound'),
@@ -384,7 +386,7 @@ class PurchaseItemsSection extends ConsumerWidget {
           duration: const Duration(milliseconds: 350), alignment: 0.5);
     }
     final l10n = AppLocalizations.of(ctx);
-    showDialog(
+    showFyDialog(
       context: ctx,
       builder: (dctx) => AlertDialog(
         content: Text(l10n.translate('invCurrencyRequired'),
@@ -428,7 +430,7 @@ class PurchaseItemsSection extends ConsumerWidget {
         cats = await ref.read(inventoryApiProvider).categories();
       } catch (_) {}
     }
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSt) {
@@ -460,7 +462,7 @@ class PurchaseItemsSection extends ConsumerWidget {
               addNewLabel: l10n.translate('unitAddCustom'),
               onAddNew: () async {
                 final ctrl = TextEditingController();
-                final name = await showDialog<String>(
+                final name = await showFyDialog<String>(
                   context: ctx,
                   builder: (dctx) => AlertDialog(
                     backgroundColor: AppColors.surface,
@@ -625,7 +627,7 @@ class PurchaseItemsSection extends ConsumerWidget {
                 ],
                 if (save && ws.expiry) ...[
                   const SizedBox(height: 8),
-                  GestureDetector(
+                  DeskTap(
                     onTap: () async {
                       final now = DateTime.now();
                       final picked = await showDatePicker(

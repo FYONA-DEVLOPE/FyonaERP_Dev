@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import '../../features/workspace/domain/workspace_sara.dart';
 import '../../features/gold/data/gold_sara_tools.dart';
 import '../../features/gold/gold_feature.dart';
@@ -1339,7 +1341,7 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
         final rows = (params['fields'] as List?)?.whereType<Map>().map((e) => MapEntry('${e['label']}', '${e['value']}')).toList()
             ?? saraDetailRows(Map<String, dynamic>.from(params['details'] as Map? ?? {}), arabic: arabic);
         setState(() => _assistantStatus = AssistantStatus.connected);
-        final approved = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+        final approved = await showFyDialog<bool>(context: context, builder: (ctx) => AlertDialog(
           title: Text(arabic ? 'راجع تفاصيل العملية' : 'Review operation'),
           content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -3156,7 +3158,7 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
                     child: Semantics(
                       button: true,
                       label: _isEn() ? 'Latest messages' : 'أحدث الرسائل',
-                      child: GestureDetector(
+                      child: DeskTap(
                         onTap: () { _autoFollow = true; _scrollDown(); },
                         child: Container(
                           width: 38, height: 38,
@@ -3248,7 +3250,7 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
             overflow: TextOverflow.ellipsis,
           ),
         ),
-        GestureDetector(
+        DeskTap(
           onTap: _clearPending,
           child: Container(
             padding: const EdgeInsets.all(6),
@@ -3577,7 +3579,7 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
           // Only the live waveform: the words heard are never shown.
           Expanded(child: _buildLiveWaveform()),
           const SizedBox(width: 8),
-          GestureDetector(
+          DeskTap(
             onTap: _stopRecording,
             child: Container(
               width: 36, height: 36,
@@ -3633,7 +3635,7 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
         textDirection: ui.TextDirection.ltr,
         children: [
           const SizedBox(width: 4),
-          GestureDetector(
+          DeskTap(
             onTap: _sendPendingAudio,
             child: Container(
               width: 32, height: 32,
@@ -3645,7 +3647,7 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
             ),
           ),
           const SizedBox(width: 4),
-          GestureDetector(
+          DeskTap(
             onTap: _playPreviewAudio,
             child: Container(
               width: 32, height: 32,
@@ -3667,7 +3669,7 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
             style: TextStyle(fontFamily: 'Cairo', fontSize: 13, fontWeight: FontWeight.w600, color: _saraText(context))),
           const SizedBox(width: 8),
           const SizedBox(width: 4),
-          GestureDetector(
+          DeskTap(
             onTap: _cancelPendingAudio,
             child: Container(
               width: 32, height: 32,
@@ -4206,7 +4208,7 @@ class _AudioBubbleState extends State<_AudioBubble> {
                     mainAxisSize: MainAxisSize.min,
                     textDirection: ui.TextDirection.ltr,
                     children: [
-                      GestureDetector(
+                      DeskTap(
                         onTap: _togglePlay,
                         child: AnimatedContainer(
                           duration: const Duration(milliseconds: 200),
@@ -4342,7 +4344,7 @@ class _AssistantAudioBubbleState extends State<_AssistantAudioBubble> {
                 mainAxisSize: MainAxisSize.min,
                 textDirection: ui.TextDirection.ltr,
                 children: [
-                  GestureDetector(
+                  DeskTap(
                     onTap: _togglePlay,
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 200),
@@ -4868,7 +4870,7 @@ class _SaraSideRow extends StatelessWidget {
       children: [
         isGrouped
             ? const SizedBox(width: 28)
-            : GestureDetector(onTap: onAvatarTap, child: const _SaraAvatar(size: 28)),
+            : DeskTap(onTap: onAvatarTap, child: const _SaraAvatar(size: 28)),
         const SizedBox(width: 6),
         Flexible(child: Align(alignment: Alignment.centerLeft, child: child)),
         const SizedBox(width: 28),

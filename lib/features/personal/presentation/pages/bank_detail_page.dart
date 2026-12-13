@@ -1,4 +1,5 @@
 ﻿import 'dart:io';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/bank_logos/bank_edit_sheet.dart';
@@ -91,7 +92,7 @@ class _BankDetailPageState extends ConsumerState<BankDetailPage> {
   Future<void> _export(BankReportBundle bundle) async {
     final l10n = AppLocalizations.of(context);
     final isAr = Localizations.localeOf(context).languageCode == 'ar';
-    showDialog(
+    showFyDialog(
       context: context,
       barrierDismissible: false,
       builder: (_) => const Center(child: DotsLoader()),

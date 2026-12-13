@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -74,7 +75,7 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
   }
 
   Future<bool> _confirm(String title, String body, {bool danger = false}) async {
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
@@ -105,7 +106,7 @@ class _DevicesPageState extends ConsumerState<DevicesPage> {
   }
 
   Future<void> _rename(TrustedDevice d) async {
-    final name = await showDialog<String>(
+    final name = await showFyDialog<String>(
       context: context,
       builder: (_) => _RenameDialog(initial: d.name),
     );

@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -117,7 +118,7 @@ class TreeListPage extends ConsumerWidget {
                               _openCreatePage(context);
                               break;
                             case 'delete':
-                              final ok = await showDialog<bool>(
+                              final ok = await showFyDialog<bool>(
                                 context: context,
                                 builder: (ctx) => AlertDialog(
                                   backgroundColor: AppColors.surface,

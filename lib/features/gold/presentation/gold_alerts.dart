@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -413,7 +414,7 @@ class _GoldAlertsPageState extends ConsumerState<GoldAlertsPage> {
     var karat = GoldKarat.k24;
     var above = true;
     final ctl = TextEditingController(text: q == null ? '' : q.gramPrice(karat).toStringAsFixed(2));
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, set) => AlertDialog(

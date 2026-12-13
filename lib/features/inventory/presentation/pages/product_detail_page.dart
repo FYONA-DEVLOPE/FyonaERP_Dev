@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import '../../../../shared/widgets/money_text.dart';
 import '../../../core_business/presentation/widgets/business_number_field.dart';
@@ -151,7 +153,7 @@ class _ProductDetailView extends ConsumerWidget {
              onPressed: () async {
                 final source = ref.read(inventoryApiProvider);
                 if (!_isCurrent(ref, source)) return;
-                final okc = await showDialog<bool>(
+                final okc = await showFyDialog<bool>(
                 context: context,
                 builder: (ctx) => AlertDialog(
                   title: Text(l10n.translate('invDeleteProduct'),
@@ -284,7 +286,7 @@ class _ProductDetailView extends ConsumerWidget {
       List<Map<String, dynamic>> batches, bool canSeeCost, bool showImage) async {
     final l10n = AppLocalizations.of(context);
     final baseUnit = '${p['unit'] ?? ''}';
-    await showModalBottomSheet<void>(
+    await showFySheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -528,7 +530,7 @@ class _ProductDetailView extends ConsumerWidget {
     final qty = TextEditingController();
     String? toId = branches.first['id']?.toString();
     String toName = (branches.first['name'] ?? '').toString();
-    final ok = await showModalBottomSheet<bool>(
+    final ok = await showFySheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -569,7 +571,7 @@ class _ProductDetailView extends ConsumerWidget {
                 const SizedBox(height: 10),
                 // A clean selection field (opens a tidy bottom sheet) instead
                 // of a dropdown that jumps with the keyboard.
-                GestureDetector(
+                DeskTap(
                   onTap: () async {
                     final picked =
                         await showBusinessSelectionSheet<Map<String, dynamic>>(
@@ -1164,7 +1166,7 @@ class _ProductDetailView extends ConsumerWidget {
             : 'invNewQty';
     // A bottom sheet whose FIELDS scroll and whose save button is PINNED at the
     // bottom, so «حفظ التعديل» is never clipped by the keyboard or a long list.
-    final ok = await showModalBottomSheet<bool>(
+    final ok = await showFySheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,

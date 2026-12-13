@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_sound.dart';
 import 'dart:async';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -28,6 +29,7 @@ class SaraPremiumSounds {
   Future<void> get ready => _ready;
   bool _disposed = false;
   Future<void> _configure() async {
+    if (DeskSound.on) return;
     try {
       await _player.setAudioContext(AudioContext(
         android: const AudioContextAndroid(usageType: AndroidUsageType.assistanceSonification,
@@ -42,6 +44,7 @@ class SaraPremiumSounds {
     try {
       await _ready;
       if (_disposed) return;
+      if (DeskSound.on) return await DeskSound.play('audio/sara_${sound.name}.wav', phone: .22);
       await _player.play(AssetSource('audio/sara_${sound.name}.wav'), volume: .22);
     } catch (_) {} // An unavailable audio route must never interrupt a task.
   }

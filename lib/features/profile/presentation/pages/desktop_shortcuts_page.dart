@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -34,6 +35,13 @@ class DesktopShortcutsPage extends ConsumerWidget {
     DesktopAction.employees: Icons.badge_outlined,
     DesktopAction.toggleMenu: Icons.view_sidebar_outlined,
     DesktopAction.shortcuts: Icons.keyboard_alt_outlined,
+    DesktopAction.sessionLeft: Icons.arrow_back_rounded,
+    DesktopAction.sessionRight: Icons.arrow_forward_rounded,
+    DesktopAction.profile: Icons.person_outline_rounded,
+    DesktopAction.notifications: Icons.notifications_none_rounded,
+    DesktopAction.switchBranch: Icons.store_mall_directory_outlined,
+    DesktopAction.sara: Icons.chat_bubble_outline_rounded,
+    DesktopAction.focusArea: Icons.tab_rounded,
   };
 
   /// The picture of an action (every action has one; a test keeps it so).
@@ -79,7 +87,7 @@ class DesktopShortcutsPage extends ConsumerWidget {
                 enabled: state.enabled,
                 onToggle: notifier.setEnabled,
                 onReset: () async {
-                  final ok = await showDialog<bool>(
+                  final ok = await showFyDialog<bool>(
                     context: context,
                     builder: (ctx) => AlertDialog(
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -104,6 +112,8 @@ class DesktopShortcutsPage extends ConsumerWidget {
                 },
               ),
               const SizedBox(height: 18),
+              const _FixedKeys(),
+              const SizedBox(height: 8),
               for (final group in kDesktopShortcutGroups.entries) ...[
                 Padding(
                   padding: const EdgeInsetsDirectional.fromSTEB(6, 10, 6, 8),
@@ -155,7 +165,7 @@ class DesktopShortcutsPage extends ConsumerWidget {
   }
 
   Future<void> _edit(BuildContext context, WidgetRef ref, DesktopAction action) async {
-    final combo = await showDialog<DesktopKeys>(
+    final combo = await showFyDialog<DesktopKeys>(
       context: context,
       builder: (_) => _RecordDialog(action: action),
     );
@@ -521,6 +531,88 @@ class _RecordDialogState extends State<_RecordDialog> {
           child: Text(l10n.translate('save')),
         ),
       ],
+    );
+  }
+}
+
+
+/// The keys that always work (they are the keyboard itself, not shortcuts a
+/// merchant rebinds): moving between fields and buttons, pressing, leaving.
+class _FixedKeys extends StatelessWidget {
+  const _FixedKeys();
+
+  static const _rows = <(String, String)>[
+    ('Tab  /  Shift + Tab', 'deskKeyTab'),
+    ('↑  ↓  ←  →', 'deskKeyArrows'),
+    ('Enter  /  Space', 'deskKeyEnter'),
+    ('Esc', 'deskKeyEsc'),
+    ('Alt + 1 … 9', 'deskKeyAltDigit'),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            l10n.translate('deskKeysAlways'),
+            style: TextStyle(
+              fontFamily: 'Cairo',
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: AppColors.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 18,
+            runSpacing: 8,
+            children: [
+              for (final (keys, label) in _rows)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: DeskColors.blood.withAlpha(18),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: DeskColors.blood.withAlpha(60)),
+                      ),
+                      child: Text(
+                        keys,
+                        textDirection: TextDirection.ltr,
+                        style: const TextStyle(
+                          fontFamily: 'Cairo',
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: DeskColors.garnet,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      l10n.translate(label),
+                      style: TextStyle(
+                        fontFamily: 'Cairo',
+                        fontSize: 12.5,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

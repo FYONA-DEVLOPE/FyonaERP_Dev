@@ -1,4 +1,5 @@
 ﻿import '../../../../core/bank_logos/bank_logo_widgets.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import '../../../../shared/widgets/premium_switch_transition.dart';
 import 'package:flutter/services.dart';
@@ -343,7 +344,7 @@ class _NetWorthCard extends ConsumerWidget {
   });
 
   void _showCurrencyPicker(BuildContext context, WidgetRef ref) {
-    showModalBottomSheet<void>(
+    showFySheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
@@ -703,7 +704,7 @@ class _TransactionTile extends ConsumerWidget {
 
   static void _showOptions(BuildContext context, WidgetRef ref, PersonalTransaction t) {
     final l10n = AppLocalizations.of(context);
-    showModalBottomSheet(
+    showFySheet(
       context: context,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
@@ -721,7 +722,7 @@ class _TransactionTile extends ConsumerWidget {
               title: Text(l10n.translate('delete'), style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(ctx, 14), fontWeight: FontWeight.w600, color: AppColors.danger)),
               onTap: () async {
                 Navigator.pop(ctx);
-                final confirmed = await showDialog<bool>(
+                final confirmed = await showFyDialog<bool>(
                   context: context,
                   builder: (dCtx) => AlertDialog(
                     backgroundColor: AppColors.surface,

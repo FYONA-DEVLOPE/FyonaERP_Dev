@@ -151,7 +151,17 @@ internal object DeviceKeyChannel {
                 .joinToString(" ")
         }
         if (name.isBlank()) name = "Android"
+        // This phone for this app (the same after the app is installed
+        // again): the server recognises the phone instead of taking the new
+        // install for a new device. Hashed in Dart before it leaves.
+        var machine = ""
+        try {
+            machine = Settings.Secure.getString(
+                context.contentResolver, Settings.Secure.ANDROID_ID
+            ) ?: ""
+        } catch (_: Exception) {}
         return mapOf(
+            "machine" to machine,
             "name" to name.trim(),
             "model" to (if (model.isNotBlank()) model else "Android"),
             "os" to "Android",

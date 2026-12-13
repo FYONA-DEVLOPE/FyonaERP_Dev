@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desk_sound.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:fyona_flutter/core/desktop/desk_background.dart';
 import 'dart:async';
 import 'dart:io';
@@ -277,7 +279,7 @@ class NotificationService {
   static Future<void> showNotificationsDeniedDialog(
       BuildContext context) async {
     try {
-      await showDialog<void>(
+      await showFyDialog<void>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: Text(_fb('notifPermissionDeniedTitle',
@@ -1001,6 +1003,8 @@ class NotificationService {
         final channelDesc = isSubscription
             ? AppLocalizations.t('notifChannelSubDesc')
             : AppLocalizations.t('notifChannelAppDesc');
+        // Computer: the phone's own notification tone, clear and at once.
+        if (DeskSound.on) unawaited(DeskSound.play('audio/sound_1.wav'));
         try {
           await _plugin.show(
             id: _nextId++,

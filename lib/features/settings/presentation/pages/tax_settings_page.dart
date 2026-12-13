@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import '../../../core_business/presentation/widgets/business_number_field.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -70,7 +71,7 @@ class _TaxSettingsPageState extends ConsumerState<TaxSettingsPage> {
     final rateCtrl = TextEditingController(text: existing?.rate.toString());
     final descCtrl = TextEditingController(text: existing?.description ?? '');
 
-    await showDialog(
+    await showFyDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,

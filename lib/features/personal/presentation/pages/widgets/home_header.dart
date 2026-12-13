@@ -1,4 +1,5 @@
 ﻿import 'dart:async';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:math';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -317,7 +318,7 @@ class _HeaderTrialClockState extends State<_HeaderTrialClock>
   }
 
   void _showSheet(BuildContext context) {
-    showModalBottomSheet(
+    showFySheet(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,

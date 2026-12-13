@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -85,7 +87,7 @@ class _IntroPlayerState extends State<IntroPlayer> with TickerProviderStateMixin
   @override
   Widget build(BuildContext context) {
     final scene = widget.scenes[_i];
-    return GestureDetector(
+    return DeskTap(
       key: const Key('intro-player'),
       onTap: _skip,
       child: AspectRatio(
@@ -227,7 +229,7 @@ Future<void> showFeatureIntro(
   required String start,
   required VoidCallback onStart,
 }) =>
-    showModalBottomSheet<void>(
+    showFySheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.background,

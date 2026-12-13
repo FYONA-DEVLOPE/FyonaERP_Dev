@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show Size;
 
 import 'package:flutter/foundation.dart';
 import 'package:launch_at_startup/launch_at_startup.dart';
@@ -36,6 +37,8 @@ abstract final class DeskBackground {
       await windowManager.ensureInitialized();
       await windowManager.setTitle('FYONA');
       await windowManager.setPreventClose(true);
+      // Below this even the scaled-down layout stops being readable.
+      await windowManager.setMinimumSize(const Size(560, 340));
       windowManager.addListener(_WindowEvents());
     } catch (e) {
       debugPrint('desk window: $e');

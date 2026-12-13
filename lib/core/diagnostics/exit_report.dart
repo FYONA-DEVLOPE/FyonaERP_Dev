@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -25,7 +26,7 @@ abstract final class ExitReport {
       final ctx = context();
       if (ctx == null || !ctx.mounted) return;
       final l10n = AppLocalizations.of(ctx);
-      final share = await showDialog<bool>(
+      final share = await showFyDialog<bool>(
         context: ctx,
         builder: (c) => AlertDialog(
           title: Text(l10n.translate('exitReportTitle')),

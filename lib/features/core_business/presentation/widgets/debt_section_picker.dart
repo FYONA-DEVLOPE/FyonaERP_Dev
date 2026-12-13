@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -88,7 +89,7 @@ class _DebtSectionPickerState extends ConsumerState<DebtSectionPicker> {
     const individual = '__individual__';
     final generation = _generation;
     if (!identical(_source, ref.read(localCommerceBridgeProvider))) return;
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showFySheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,

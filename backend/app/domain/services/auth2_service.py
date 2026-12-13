@@ -8,6 +8,7 @@ mirrors the device primary.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from uuid import UUID, uuid4
@@ -158,7 +159,20 @@ def parse_device(raw: Optional[dict]) -> dict:
 
     return {"id": device_id, "public_key": pk, "key_fp": fp, "name": s("name", 100),
             "model": s("model", 100), "os": s("os", 30), "os_version": s("os_version", 50),
-            "app_version": s("app_version", 40)}
+            "app_version": s("app_version", 40),
+            "hardware_id": hardware_id_of(raw.get("hardware_id"))}
+
+
+_HARDWARE_ID = re.compile(r"^[a-f0-9]{64}$")
+
+
+def hardware_id_of(raw) -> Optional[str]:
+    """The machine's own identity as the app reports it: a SHA-256 the app
+    derives from an identifier the operating system gives to this app alone
+    on this machine. It stays the same when the app is installed again, which
+    the install's device id and key do not. Anything else is ignored."""
+    value = str(raw or "").strip().lower()
+    return value if _HARDWARE_ID.fullmatch(value) else None
 
 
 def locale_of(request_locale: Optional[str], accept: Optional[str]) -> str:
@@ -404,6 +418,8 @@ async def trust_device(db: AsyncSession, user_id: UUID, dev_payload: dict, *,
     for field in ("name", "model", "os", "os_version", "app_version"):
         if dev_payload.get(field):
             setattr(dev, field, dev_payload[field])
+    if dev_payload.get("hardware_id"):
+        dev.hardware_id = dev_payload["hardware_id"]
     dev.trusted = True
     dev.trusted_at = now
     dev.revoked_at = None
@@ -415,6 +431,108 @@ async def trust_device(db: AsyncSession, user_id: UUID, dev_payload: dict, *,
         if current is None or not device_is_trusted(current):
             await set_primary(db, user_id, dev)
     return dev
+
+
+async def same_machine_device(db: AsyncSession, user_id: UUID,
+                              dev_payload: dict) -> Optional[AuthDevice]:
+    """The account's trusted device that is this very machine under an
+    earlier install of the app (owner 13-12: the main phone, after the app
+    was installed again, was asked to verify and listed as one more device)."""
+    hardware = dev_payload.get("hardware_id")
+    if not hardware:
+        return None
+    rows = (await db.execute(select(AuthDevice).where(
+        AuthDevice.user_id == user_id, AuthDevice.hardware_id == hardware,
+        AuthDevice.device_id != dev_payload["id"]))).scalars().all()
+    trusted = [d for d in rows if device_is_trusted(d)]
+    if not trusted:
+        return None
+    # The main device first, then the one used last.
+    far = datetime.min.replace(tzinfo=timezone.utc)
+    trusted.sort(key=lambda d: (not d.is_primary, -(_aware(d.last_seen) or far).timestamp()))
+    return trusted[0]
+
+
+def _aware(dt: Optional[datetime]) -> Optional[datetime]:
+    if dt is not None and dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+async def adopt_reinstall(db: AsyncSession, user_id: UUID, old: AuthDevice,
+                          dev_payload: dict, *, ip: Optional[str]) -> AuthDevice:
+    """The same machine with a new install key: its device record and its
+    session carry on under the new key — still trusted, still the main device
+    if it was, still one place in the list. The caller has proved the new key
+    and the account's password (or provider sign-in) first."""
+    now = utcnow()
+    stale = await get_device(db, user_id, dev_payload["id"])
+    if stale is not None and stale.id != old.id:
+        await db.delete(stale)
+        await db.flush()
+    await db.execute(update(UserSession).where(
+        UserSession.user_id == user_id, UserSession.fingerprint == old.device_id,
+        UserSession.is_active.is_(True)).values(fingerprint=dev_payload["id"]))
+    old.device_id = dev_payload["id"]
+    old.public_key = dev_payload["public_key"]
+    old.key_fingerprint = dev_payload["key_fp"]
+    for field in ("name", "model", "os", "os_version", "app_version"):
+        if dev_payload.get(field):
+            setattr(old, field, dev_payload[field])
+    old.last_seen = now
+    old.last_ip = ip
+    await db.flush()
+    logger.info("auth2_reinstall_adopted", user_id=str(user_id))
+    return old
+
+
+async def merge_earlier_installs(db: AsyncSession, user_id: UUID, dev: AuthDevice) -> int:
+    """Records left by earlier installs on [dev]'s machine from before the
+    app reported the machine's identity: the same device name, model and
+    system, trusted, and never used since [dev] appeared. Each one is folded
+    into [dev] (its place in the list goes, «main device» passes on).
+
+    [dev] is trusted already — it was verified on its own — so nothing here
+    lets anyone in; it only stops one machine from holding two places."""
+    if dev is None or not device_is_trusted(dev) or not dev.hardware_id:
+        return 0
+    name = (dev.name or "").strip().lower()
+    since = _aware(dev.created_at)
+    if not name or since is None:
+        return 0
+    others = (await db.execute(select(AuthDevice).where(
+        AuthDevice.user_id == user_id, AuthDevice.id != dev.id,
+        AuthDevice.hardware_id.is_(None)))).scalars().all()
+    merged = 0
+    for other in others:
+        if not device_is_trusted(other):
+            continue
+        if ((other.name or "").strip().lower() != name
+                or (other.model or "").strip().lower() != (dev.model or "").strip().lower()
+                or (other.os or "").strip().lower() != (dev.os or "").strip().lower()):
+            continue
+        sessions = (await db.execute(select(UserSession).where(
+            UserSession.user_id == user_id, UserSession.fingerprint == other.device_id,
+            UserSession.is_active.is_(True)))).scalars().all()
+        used = [_aware(s.last_activity) or _aware(s.created_at) for s in sessions]
+        used.append(_aware(other.last_seen))
+        if any(t is not None and t > since for t in used):
+            continue  # still in use: another machine of the same model
+        was_primary = bool(other.is_primary)
+        for s in sessions:
+            s.is_active = False
+            s.is_primary = False
+        if not dev.custom_name and other.custom_name:
+            dev.custom_name = other.custom_name
+        if other.desktop_verified_at and not dev.desktop_verified_at:
+            dev.desktop_verified_at = other.desktop_verified_at
+        await db.delete(other)
+        await db.flush()
+        if was_primary:
+            await set_primary(db, user_id, dev)
+        merged += 1
+        logger.info("auth2_earlier_install_merged", user_id=str(user_id))
+    return merged
 
 
 async def set_primary(db: AsyncSession, user_id: UUID, dev: AuthDevice) -> None:

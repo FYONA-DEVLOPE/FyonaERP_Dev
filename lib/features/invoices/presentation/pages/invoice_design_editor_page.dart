@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -162,7 +164,7 @@ class _InvoiceDesignEditorPageState
 
   Future<void> _pickColor(String label, Color current,
       InvoiceDesignPreset Function(int) apply) async {
-    final c = await showDialog<Color>(
+    final c = await showFyDialog<Color>(
       context: context,
       builder: (_) => _ColorPickerDialog(initial: current, label: label),
     );
@@ -576,7 +578,7 @@ class _InvoiceDesignEditorPageState
 
   Future<void> _signatureOptions() async {
     final l10n = AppLocalizations.of(context);
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showFySheet<String>(
       context: context,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
@@ -626,7 +628,7 @@ class _InvoiceDesignEditorPageState
 
   Widget _colorChip(String label, Color color, VoidCallback onTap) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
-        child: GestureDetector(
+        child: DeskTap(
           onTap: onTap,
           child: Row(children: [
             Container(

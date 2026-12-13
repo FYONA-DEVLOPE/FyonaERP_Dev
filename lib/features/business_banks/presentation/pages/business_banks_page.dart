@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import 'package:flutter/material.dart';
 
@@ -973,7 +975,7 @@ class _BusinessBanksPageState extends ConsumerState<BusinessBanksPage> {
     final l10n = AppLocalizations.of(context);
     final accounts = ref.read(businessBanksProvider).accounts;
     final selected = <String>{};
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
@@ -1520,10 +1522,10 @@ class _BusinessBanksPageState extends ConsumerState<BusinessBanksPage> {
         }
       }
     }
-    return GestureDetector(
+    return DeskTap(
       onTap: () async {
         final grouped = _groupedByBank(bankAccs);
-        final result = await showModalBottomSheet<String>(
+        final result = await showFySheet<String>(
           context: context,
           isScrollControlled: true,
           backgroundColor: Colors.transparent,
@@ -1655,7 +1657,7 @@ class _TransferAccountPickerSheetState
             child: Row(
               children: [
                 if (showCurrencies)
-                  GestureDetector(
+                  DeskTap(
                     onTap: () => setState(() => _selectedBank = null),
                     child: Icon(
                       Icons.arrow_forward_ios_rounded,
@@ -1975,7 +1977,7 @@ class _HeroCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  GestureDetector(
+                  DeskTap(
                     onTap: () => _showCurrencyPicker(context),
                     child: Container(
                       padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -2054,7 +2056,7 @@ class _HeroCard extends StatelessWidget {
   }
 
   void _showCurrencyPicker(BuildContext context) {
-    showModalBottomSheet(
+    showFySheet(
       context: context,
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(
@@ -2206,7 +2208,7 @@ class _BankGroupCard extends ConsumerWidget {
       ),
       child: Column(
         children: [
-          GestureDetector(
+          DeskTap(
             onTap: !ref.watch(employeeCanProvider('banks.details')) ? null : () => context.push(
               '/banks/detail?bankName=${Uri.encodeComponent(bankName)}'
               '&groupId=${Uri.encodeComponent(groupKey)}',
@@ -2275,7 +2277,7 @@ class _BankGroupCard extends ConsumerWidget {
                       ],
                     ),
                   ),
-                  GestureDetector(
+                  DeskTap(
                     onTap: onToggle,
                     child: AnimatedRotation(
                       duration: const Duration(milliseconds: 300),

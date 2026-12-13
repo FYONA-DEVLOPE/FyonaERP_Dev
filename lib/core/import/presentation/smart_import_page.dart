@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -458,7 +459,7 @@ class _SmartImportPageState extends ConsumerState<SmartImportPage> {
   // ── step 1: the check ───────────────────────────────────────────────
 
   Future<void> _changeRole(TableAnalysis a) async {
-    final role = await showModalBottomSheet<TableRole>(
+    final role = await showFySheet<TableRole>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.background,
@@ -475,7 +476,7 @@ class _SmartImportPageState extends ConsumerState<SmartImportPage> {
   Future<void> _editColumns(TableAnalysis a) async {
     final s = _session;
     if (s == null) return;
-    final changed = await showModalBottomSheet<Map<String, String>>(
+    final changed = await showFySheet<Map<String, String>>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.background,
@@ -490,7 +491,7 @@ class _SmartImportPageState extends ConsumerState<SmartImportPage> {
     });
   }
 
-  Future<String?> _chooseCurrency(String? current) => showModalBottomSheet<String>(
+  Future<String?> _chooseCurrency(String? current) => showFySheet<String>(
         context: context,
         isScrollControlled: true,
         backgroundColor: AppColors.background,
@@ -514,7 +515,7 @@ class _SmartImportPageState extends ConsumerState<SmartImportPage> {
     final s = _session;
     if (s == null) return;
     final choices = s.branchChoices.keys.toList();
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showFySheet<String>(
       context: context,
       backgroundColor: AppColors.background,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
@@ -673,7 +674,7 @@ class _SmartImportPageState extends ConsumerState<SmartImportPage> {
   }
 
   /// Which rows were not saved, and why (in words, with the exact code).
-  Future<void> _showRefused(String file, Map<String, String> rows) => showModalBottomSheet<void>(
+  Future<void> _showRefused(String file, Map<String, String> rows) => showFySheet<void>(
         context: context,
         backgroundColor: AppColors.background,
         shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(26))),
@@ -710,7 +711,7 @@ class _SmartImportPageState extends ConsumerState<SmartImportPage> {
   }
 
   Future<void> _undo(String id) async {
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(_t('siUndoTitle'), style: const TextStyle(fontFamily: _font)),
@@ -2228,7 +2229,7 @@ class _ImportReviewViewState extends State<ImportReviewView> {
       return;
     }
     final ctrl = TextEditingController(text: row[field] ?? '');
-    final v = await showDialog<String>(
+    final v = await showFyDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
@@ -2723,7 +2724,7 @@ class _ImportReviewViewState extends State<ImportReviewView> {
 
   /// One row in full: every field (tap to edit), its units / codes /
   /// prices, and what can be done with it.
-  Future<void> _openRow(ReviewRow row) => showModalBottomSheet<void>(
+  Future<void> _openRow(ReviewRow row) => showFySheet<void>(
         context: context,
         isScrollControlled: true,
         backgroundColor: AppColors.background,

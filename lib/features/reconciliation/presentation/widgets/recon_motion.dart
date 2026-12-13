@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import 'package:flutter/material.dart';
 
@@ -34,7 +35,7 @@ Future<ReconSuccessAction?> showCrystalSuccess(
     ReconEqualizeKind.category => 'reconEqCategory',
     ReconEqualizeKind.store => 'reconEqStore',
   });
-  final result = await showDialog<ReconSuccessAction>(
+  final result = await showFyDialog<ReconSuccessAction>(
     context: context,
     barrierDismissible: false,
     builder: (ctx) => Dialog(

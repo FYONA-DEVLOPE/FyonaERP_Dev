@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -110,7 +111,7 @@ class _ScopeSquare extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return DeskTap(
       onTap: onTap,
       child: Container(
         // Square-ish card: art on top, name, then a simple description line.

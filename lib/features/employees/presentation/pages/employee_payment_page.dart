@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -695,7 +696,7 @@ class _EmployeePaymentPageState extends ConsumerState<EmployeePaymentPage> {
   );
 
   Future<void> _pickBank(List<PersonalBankAccount> accounts) async {
-    final chosen = await showModalBottomSheet<String>(
+    final chosen = await showFySheet<String>(
       context: context,
       backgroundColor: AppColors.background,
       shape: const RoundedRectangleBorder(
@@ -755,7 +756,7 @@ class _EmployeePaymentPageState extends ConsumerState<EmployeePaymentPage> {
 
   Future<void> _pickBankCurrency(List<PersonalBankAccount> accounts) async {
     final rows = _bankRows(accounts, _bankName!);
-    final chosen = await showModalBottomSheet<String>(
+    final chosen = await showFySheet<String>(
       context: context,
       backgroundColor: AppColors.background,
       shape: const RoundedRectangleBorder(
@@ -810,7 +811,7 @@ class _EmployeePaymentPageState extends ConsumerState<EmployeePaymentPage> {
 
   Future<void> _pickCash(List<PersonalBankAccount> accounts) async {
     final cash = _cash(accounts);
-    final chosen = await showModalBottomSheet<String>(
+    final chosen = await showFySheet<String>(
       context: context,
       backgroundColor: AppColors.background,
       shape: const RoundedRectangleBorder(

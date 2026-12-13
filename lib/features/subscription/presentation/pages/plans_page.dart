@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
@@ -649,7 +650,7 @@ class _TrialCardState extends ConsumerState<_TrialCard> {
     final offerLabel = controls != null
         ? controls.durationLabel(l10n)
         : l10n.translate('timeout24h');
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showFyDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(

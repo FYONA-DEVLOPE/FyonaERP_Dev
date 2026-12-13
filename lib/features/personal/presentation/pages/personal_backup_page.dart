@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 
 import 'package:fyona_flutter/core/backup/presentation/backup_list_sheet.dart';
@@ -213,7 +214,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     required bool healthy,
   }) {
     final l10n = AppLocalizations.of(context);
-    showDialog<void>(
+    showFyDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Row(children: [
@@ -685,7 +686,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
     final bs = ref.read(backupServiceProvider);
     final validated = <String, Map<String, dynamic>?>{};
     if (!mounted) return;
-    await showModalBottomSheet(
+    await showFySheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -859,7 +860,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
       {required bool restoreMode}) async {
     final l10n = AppLocalizations.of(context);
     if (!mounted) return;
-    await showModalBottomSheet(
+    await showFySheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -1063,7 +1064,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
 
   Future<bool> _confirmRestore({required String summary}) async {
     final l10n = AppLocalizations.of(context);
-    final confirm = await showDialog<bool>(
+    final confirm = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.translate('backupConfirmRestoreTitle'),
@@ -1111,7 +1112,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   void _showRestoreResult(RestoreResult result) {
     final l10n = AppLocalizations.of(context);
     final ok = result.success;
-    showDialog<void>(
+    showFyDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Row(children: [
@@ -1309,7 +1310,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   }
 
   Future<void> _deleteDeviceFile(BackupFileInfo file) async {
-    final confirm = await showDialog<bool>(
+    final confirm = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(AppLocalizations.of(context).translate('backupDeleteTitle'),
@@ -1342,7 +1343,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   Future<void> _deleteServerVersion(Map<String, dynamic> item) async {
     final id = item['id']?.toString() ?? '';
     if (id.isEmpty) return;
-    final confirm = await showDialog<bool>(
+    final confirm = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
@@ -1400,7 +1401,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   }
 
   Future<void> _showStoragePermissionDialog() async {
-    await showDialog<void>(
+    await showFyDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(

@@ -1,4 +1,5 @@
 ﻿import 'package:flutter/material.dart';
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_radius.dart';
@@ -295,7 +296,7 @@ class _CurrencySelectorState extends ConsumerState<CurrencySelector> {
           fillColor: AppColors.surfaceVariant,
           contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 14),
           suffixIconConstraints: const BoxConstraints(minWidth: 52, minHeight: 48),
-          suffixIcon: GestureDetector(
+          suffixIcon: DeskTap(
             behavior: HitTestBehavior.opaque,
             onTap: () => setState(() => _isOpen = true),
             child: Container(
@@ -355,7 +356,7 @@ class _CurrencySelectorState extends ConsumerState<CurrencySelector> {
               child: TwoToneIcon(data: TwoToneIcons.search, outlineColor: AppColors.primary, size: 20),
             ),
             suffixIconConstraints: const BoxConstraints(minWidth: 52, minHeight: 48),
-            suffixIcon: GestureDetector(
+            suffixIcon: DeskTap(
               behavior: HitTestBehavior.opaque,
               onTap: () => setState(() => _isOpen = false),
               child: Container(
@@ -391,7 +392,7 @@ class _CurrencySelectorState extends ConsumerState<CurrencySelector> {
               childAspectRatio: 3.5,
               children: _filtered
                 .map(
-                  (e) => GestureDetector(
+                  (e) => DeskTap(
                     onTap: () {
                       setState(() {
                         _code = e.key;

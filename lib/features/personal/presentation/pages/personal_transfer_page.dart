@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -77,7 +78,7 @@ class _PersonalTransferPageState extends ConsumerState<PersonalTransferPage> {
       return;
     }
 
-    final result = await showModalBottomSheet<String>(
+    final result = await showFySheet<String>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,

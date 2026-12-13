@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../../shared/services/scan_sfx.dart';
@@ -64,7 +65,7 @@ void showAddTransactionSheet(
   PersonalBudget? prefillBudget,
   BudgetCategory? prefillBudgetCategory,
 }) {
-  showModalBottomSheet(
+  showFySheet(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
@@ -586,7 +587,7 @@ class _AddTransactionSheetState extends ConsumerState<_AddTransactionSheet> {
       if (_isCashName(a.bankName)) continue;
       if (seen.add(a.bankName)) bankAccounts.add(a);
     }
-    final chosen = await showModalBottomSheet<String>(
+    final chosen = await showFySheet<String>(
       context: context,
       backgroundColor: AppColors.background,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
@@ -742,7 +743,7 @@ class _AddTransactionSheetState extends ConsumerState<_AddTransactionSheet> {
             bankName: _selBankName,
             currency: _selCurrency)
         ?.id;
-    final chosen = await showModalBottomSheet<String>(
+    final chosen = await showFySheet<String>(
       context: context,
       backgroundColor: AppColors.background,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
@@ -867,7 +868,7 @@ class _AddTransactionSheetState extends ConsumerState<_AddTransactionSheet> {
   Future<void> _pickCashCurrency(
       List<String> currencies, Map<String, double> balances) async {
     final l10n = AppLocalizations.of(context);
-    final chosen = await showModalBottomSheet<String>(
+    final chosen = await showFySheet<String>(
       context: context,
       backgroundColor: AppColors.background,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
@@ -1041,7 +1042,7 @@ class _AddTransactionSheetState extends ConsumerState<_AddTransactionSheet> {
   }
 
   void _showBudgetPicker(List<PersonalBudget> budgets) async {
-    final chosen = await showModalBottomSheet<PersonalBudget>(
+    final chosen = await showFySheet<PersonalBudget>(
       context: context,
       backgroundColor: AppColors.background,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
@@ -1109,7 +1110,7 @@ class _AddTransactionSheetState extends ConsumerState<_AddTransactionSheet> {
       });
       return;
     }
-    final chosen = await showModalBottomSheet<BudgetCategory>(
+    final chosen = await showFySheet<BudgetCategory>(
       context: context,
       backgroundColor: AppColors.background,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),

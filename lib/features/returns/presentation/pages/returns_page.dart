@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fyona_flutter/core/utils/document_number.dart';
@@ -268,7 +269,7 @@ class _NewOptionCard extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return DeskTap(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(14),
@@ -330,7 +331,7 @@ class _KindChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Expanded(
-      child: GestureDetector(
+      child: DeskTap(
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 9),

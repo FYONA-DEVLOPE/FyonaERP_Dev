@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -26,7 +27,7 @@ class CustomizationPage extends ConsumerWidget {
       appBar: AppBar(title: Text(AppLocalizations.of(context).translate('settingsDesignCenter'))),
       body: ListView(
         padding: EdgeInsets.all(R.spacing(context, AppSpacing.lg)),
-        children: _sections.map((s) => GestureDetector(
+        children: _sections.map((s) => DeskTap(
           onTap: () => context.push(s.$4),
           child: Container(
             margin: EdgeInsets.only(bottom: R.spacing(context, AppSpacing.sm)),

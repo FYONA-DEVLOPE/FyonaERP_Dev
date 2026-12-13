@@ -1,3 +1,4 @@
+import 'core/desktop/desk_keys.dart';
 import 'package:fyona_flutter/core/desktop/desk_intro.dart';
 import 'package:fyona_flutter/core/backup/presentation/operation_motion.dart' show playMotionSound;
 import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
@@ -81,7 +82,7 @@ class FYONAApp extends ConsumerWidget {
         locale: locale,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        builder: (context, child) => DeskIntroGate(child: _AppLockOverlay(
+        builder: (context, child) => DeskFit(child: DeskIntroGate(child: _AppLockOverlay(
            child: EmployeePresenceHost(child: PremiumSwitchHost(child: _ThemeTransitionOverlay(
             child: InformationClickerOverlay(
               child: LanguageTransitionOverlay(
@@ -100,7 +101,7 @@ class FYONAApp extends ConsumerWidget {
               ),
             ),
            ))),
-        )),
+        ))),
         routerConfig: router,
       ));
         },

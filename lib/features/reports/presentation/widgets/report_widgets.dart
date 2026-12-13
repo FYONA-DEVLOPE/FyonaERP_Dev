@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -492,7 +494,7 @@ class ReportTileCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return DeskTap(
       onTap: () {
         HapticFeedback.lightImpact();
         onTap();
@@ -965,7 +967,7 @@ Future<String?> showReportCurrencyPicker(
     );
   }
 
-  return showModalBottomSheet<String>(
+  return showFySheet<String>(
     context: context,
     isScrollControlled: true,
     backgroundColor: AppColors.surface,
@@ -1250,7 +1252,7 @@ class RefPeriodChips extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     Widget chip(String label, String value, {bool custom = false}) {
       final selected = custom ? period == 'custom' : period == value;
-      return GestureDetector(
+      return DeskTap(
         onTap: () => custom ? onCustom() : onSelect(value),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
@@ -1333,7 +1335,7 @@ class RefSectionHeader extends StatelessWidget {
         ),
         if (actionLabel != null)
           Flexible(
-            child: GestureDetector(
+            child: DeskTap(
               onTap: onAction,
               child: FittedBox(
                 fit: BoxFit.scaleDown,
@@ -1445,7 +1447,7 @@ class RefPill extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return DeskTap(
       onTap: onTap,
       child: Container(
         width: double.infinity,
@@ -1541,7 +1543,7 @@ Future<void> showProfitUnavailableInfo(
 }) {
   final l10n = AppLocalizations.of(context);
   HapticFeedback.selectionClick();
-  return showDialog<void>(
+  return showFyDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
       backgroundColor: AppColors.surface,
@@ -1603,7 +1605,7 @@ class ReportProfitUnavailable extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return DeskTap(
       behavior: HitTestBehavior.opaque,
       onTap: () => showProfitUnavailableInfo(context, data, section: section),
       child: Padding(

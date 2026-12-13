@@ -12,6 +12,7 @@ import '../../../core/config/app_config.dart';
 import '../../../core/network/api_client.dart' show dioProvider;
 import '../../../core/services/connectivity_service.dart';
 import '../../../core/utils/server_image_url.dart';
+import '../../../core/desktop/desktop_edition.dart';
 import 'branch_api.dart';
 import 'branch_epoch.dart';
 
@@ -212,10 +213,20 @@ final branchPictureSyncProvider = Provider<void>((ref) {
   if (ref.exists(branchAccessProvider)) {
     ref.listen(branchAccessProvider, (_, _) => unawaited(run()));
   }
-  if (ref.exists(savedBranchListProvider)) {
-    ref.listen(savedBranchListProvider, (_, _) => unawaited(run()));
-  }
+  // The saved list is read from this device only (never a request), so it
+  // is always listened to: «if it exists» missed it whenever this provider
+  // started before the first screen that shows branches.
+  ref.listen(savedBranchListProvider, (_, _) => unawaited(run()));
   ref.listen(_branchPictureInboxRevision, (_, _) => unawaited(run()));
+  // A delivery stored from anywhere (the branches page, the inbox): the
+  // saved list is read again and the device copies follow.
+  void received() {
+    ref.invalidate(savedBranchListProvider);
+    unawaited(run());
+  }
+
+  BranchApi.branchUpdatesReceived.addListener(received);
+  ref.onDispose(() => BranchApi.branchUpdatesReceived.removeListener(received));
   // Back online: bring any changed picture (downloads only new versions).
   final subscription = ref
       .read(connectivityServiceProvider)
@@ -249,6 +260,15 @@ final branchPictureInboxProvider = Provider<void>((ref) {
         if (online) unawaited(collect());
       });
   ref.onDispose(subscription.cancel);
+  // A computer stays open all day on one branch: without this it learned a
+  // picture changed on the phone only at its next start (owner 13-12).
+  if (DesktopEdition.enabled) {
+    final timer = Timer.periodic(
+      const Duration(seconds: 45),
+      (_) => unawaited(collect()),
+    );
+    ref.onDispose(timer.cancel);
+  }
   unawaited(collect());
 });
 

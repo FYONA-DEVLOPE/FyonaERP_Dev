@@ -1,4 +1,5 @@
 ﻿import 'package:flutter/material.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -92,7 +93,7 @@ class _PersonalDebtsPageState extends ConsumerState<PersonalDebtsPage> with Sing
     final label = d.type == 'payable'
         ? '${l10n.translate('oweDebtPrefix')} ${d.personName}'
         : '${l10n.translate('owedDebtPrefix')} ${d.personName}';
-    showDialog(context: context, builder: (ctx) => AlertDialog(
+    showFyDialog(context: context, builder: (ctx) => AlertDialog(
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       title: Text(l10n.translate('deleteDebtTitle'), style: TextStyle(fontFamily: 'Cairo', color: AppColors.textPrimary, fontWeight: FontWeight.w700)),
@@ -304,7 +305,7 @@ class _PersonalDebtsPageState extends ConsumerState<PersonalDebtsPage> with Sing
   }
 
   void _showAddForm() {
-    showModalBottomSheet(
+    showFySheet(
       context: context, isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _DebtFormSheet(onSave: (debt) {
@@ -315,7 +316,7 @@ class _PersonalDebtsPageState extends ConsumerState<PersonalDebtsPage> with Sing
   }
 
   void _showEditForm(PersonalDebt debt) {
-    showModalBottomSheet(
+    showFySheet(
       context: context, isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _DebtFormSheet(initial: debt, onSave: (debt) {
@@ -326,7 +327,7 @@ class _PersonalDebtsPageState extends ConsumerState<PersonalDebtsPage> with Sing
   }
 
   void _showPayDialog(PersonalDebt debt) {
-    showModalBottomSheet(
+    showFySheet(
       context: context, isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (_) => _DebtPaySheet(debt: debt, onPay: (amount, method, bankId, notes, opId, currency, debtAmount) async {
@@ -345,7 +346,7 @@ class _PersonalDebtsPageState extends ConsumerState<PersonalDebtsPage> with Sing
           final msg = e.toString();
           final isInsufficient = msg.contains('الرصيد غير كاف') || msg.contains('Insufficient');
           if (mounted) {
-            showDialog(context: context, builder: (ctx) => AlertDialog(
+            showFyDialog(context: context, builder: (ctx) => AlertDialog(
               backgroundColor: AppColors.surface,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               title: Row(children: [Icon(Icons.error_outline, color: AppColors.danger), SizedBox(width: 8), Text(isInsufficient ? l10n.translate('insufficientBalance') : l10n.translate('errorOccurred'), style: TextStyle(fontFamily: 'Cairo', color: AppColors.danger, fontWeight: FontWeight.w700))]),
@@ -431,7 +432,7 @@ class _HeroDebtCard extends StatelessWidget {
   }
 
   void _showCurrencyPicker(BuildContext context) {
-    showModalBottomSheet(
+    showFySheet(
       context: context,
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
@@ -1365,7 +1366,7 @@ class _DebtPaySheetState extends ConsumerState<_DebtPaySheet> {
                 // typed amount is in the account currency, the remaining is
                 // in the debt currency).
                 if (st.bankAccounts.isEmpty) {
-                  showDialog(context: context, builder: (ctx) => AlertDialog(
+                  showFyDialog(context: context, builder: (ctx) => AlertDialog(
                     backgroundColor: AppColors.surface,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                     title: Row(children: [Icon(Icons.account_balance_wallet_outlined, color: AppColors.danger), SizedBox(width: 8), Text(l10n.translate('debtNoAccount'), style: TextStyle(fontFamily: 'Cairo', color: AppColors.danger, fontWeight: FontWeight.w700))]),
@@ -1399,7 +1400,7 @@ class _DebtPaySheetState extends ConsumerState<_DebtPaySheet> {
                       PersonalFinanceService.canonicalCashAccounts(
                           st.bankAccounts);
                   if (cashAccs.isEmpty) {
-                    showDialog(context: context, builder: (ctx) => AlertDialog(
+                    showFyDialog(context: context, builder: (ctx) => AlertDialog(
                       backgroundColor: AppColors.surface,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                       title: Row(children: [Icon(Icons.account_balance_wallet_outlined, color: AppColors.danger), SizedBox(width: 8), Text(l10n.translate('debtNoAccount'), style: TextStyle(fontFamily: 'Cairo', color: AppColors.danger, fontWeight: FontWeight.w700))]),
@@ -1481,7 +1482,7 @@ class _DebtPaySheetState extends ConsumerState<_DebtPaySheet> {
                   // Receivable (owed to me): money ENTERS the account -> no
                   // balance requirement, the check is skipped entirely.
                   if (selAcc == null) {
-                    showDialog(context: context, builder: (ctx) => AlertDialog(
+                    showFyDialog(context: context, builder: (ctx) => AlertDialog(
                       backgroundColor: AppColors.surface,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                       title: Row(children: [Icon(Icons.warning_amber_rounded, color: AppColors.danger), SizedBox(width: 8), Text(l10n.translate('insufficientBalance'), style: TextStyle(fontFamily: 'Cairo', color: AppColors.danger, fontWeight: FontWeight.w700))]),
@@ -1492,7 +1493,7 @@ class _DebtPaySheetState extends ConsumerState<_DebtPaySheet> {
                   }
                   final bal = selAcc.balance;
                   if (bal < bankMove) {
-                    showDialog(context: context, builder: (ctx) => AlertDialog(
+                    showFyDialog(context: context, builder: (ctx) => AlertDialog(
                       backgroundColor: AppColors.surface,
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                       title: Row(children: [Icon(Icons.warning_amber_rounded, color: AppColors.danger), SizedBox(width: 8), Text(l10n.translate('insufficientBalance'), style: TextStyle(fontFamily: 'Cairo', color: AppColors.danger, fontWeight: FontWeight.w700))]),
@@ -1920,7 +1921,7 @@ class _DebtDetailPage extends ConsumerWidget {
   Future<void> _confirmDeleteOp(
       BuildContext context, WidgetRef ref, PersonalTransaction t) async {
     final l10n = AppLocalizations.of(context);
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (dCtx) => AlertDialog(
         backgroundColor: AppColors.surface,

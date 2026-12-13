@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import '../../../workspace/presentation/workspace_providers.dart';
 import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -294,7 +296,7 @@ class _ReportsHubPageState extends ConsumerState<ReportsHubPage> {
       'custom' => '${f ?? ''} → ${t ?? ''}',
       _ => l10n.translate('reconPeriodMonth'),
     };
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: cardContext,
       barrierDismissible: true,
       builder: (ctx) => Dialog(
@@ -481,7 +483,7 @@ class _ReportsHubPageState extends ConsumerState<ReportsHubPage> {
           Padding(
             padding: const EdgeInsetsDirectional.only(end: 12),
             child: Center(
-              child: GestureDetector(
+              child: DeskTap(
                 onTap: _pickCurrency,
                 child: Container(
                   padding: const EdgeInsets.symmetric(

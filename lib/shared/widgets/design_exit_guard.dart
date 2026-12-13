@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/localization/app_localizations.dart';
@@ -15,7 +16,7 @@ Future<bool> Function(BuildContext context)? designLeaveGuard;
 /// 'save' | 'discard' | null (cancel).
 Future<String?> showDesignExitDialog(BuildContext context) {
   final l10n = AppLocalizations.of(context);
-  return showDialog<String>(
+  return showFyDialog<String>(
     context: context,
     builder: (ctx) => AlertDialog(
       key: const Key('design-exit-dialog'),

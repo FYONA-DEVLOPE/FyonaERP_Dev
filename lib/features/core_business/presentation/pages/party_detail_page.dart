@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:fyona_flutter/core/utils/document_number.dart';
@@ -332,7 +333,7 @@ class _PartyDetailPageState extends ConsumerState<PartyDetailPage> {
   Future<void> _createGroup() async {
     final l10n = AppLocalizations.of(context);
     final ctrl = TextEditingController();
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
@@ -381,7 +382,7 @@ class _PartyDetailPageState extends ConsumerState<PartyDetailPage> {
   Future<void> _renameGroup(Map g) async {
     final l10n = AppLocalizations.of(context);
     final ctrl = TextEditingController(text: '${g['name'] ?? ''}');
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
@@ -426,7 +427,7 @@ class _PartyDetailPageState extends ConsumerState<PartyDetailPage> {
 
   Future<void> _deleteGroup(Map g) async {
     final l10n = AppLocalizations.of(context);
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
@@ -470,7 +471,7 @@ class _PartyDetailPageState extends ConsumerState<PartyDetailPage> {
   /// Move an operation into a section (or back to individual debts).
   Future<void> _assignOp(Map o) async {
     final l10n = AppLocalizations.of(context);
-    final picked = await showDialog<String?>(
+    final picked = await showFyDialog<String?>(
       context: context,
       builder: (ctx) => SimpleDialog(
         title: Text(
@@ -719,7 +720,7 @@ class _PartyDetailPageState extends ConsumerState<PartyDetailPage> {
       accountId = '${pick.accountId}';
     } else {
       final ctrl = TextEditingController();
-      final ok = await showDialog<bool>(
+      final ok = await showFyDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: Text(
@@ -801,7 +802,7 @@ class _PartyDetailPageState extends ConsumerState<PartyDetailPage> {
       rate = (r == null || r <= 0) ? 1 : r;
     }
     final ctrl = TextEditingController();
-    final ok = await showModalBottomSheet<bool>(
+    final ok = await showFySheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -901,7 +902,7 @@ class _PartyDetailPageState extends ConsumerState<PartyDetailPage> {
                               final rc = TextEditingController(
                                  text: rate.toStringAsFixed(4),
                                );
-                               final nr = await showDialog<double>(
+                               final nr = await showFyDialog<double>(
                                  context: ctx,
                                  builder: (c2) => AlertDialog(
                                   title: Text(
@@ -1007,7 +1008,7 @@ class _PartyDetailPageState extends ConsumerState<PartyDetailPage> {
         );
         return;
       }
-      final choice = await showDialog<String>(
+      final choice = await showFyDialog<String>(
         context: context,
         builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(
@@ -1101,7 +1102,7 @@ class _PartyDetailPageState extends ConsumerState<PartyDetailPage> {
         msg = e.toString();
       }
       final over = msg.contains('المستحق') || msg.contains('يتجاوز');
-      showDialog(
+      showFyDialog(
         context: context,
         builder: (ctx) => AlertDialog(
           shape: RoundedRectangleBorder(
@@ -1894,7 +1895,7 @@ class _PartyDetailPageState extends ConsumerState<PartyDetailPage> {
   // ── management sheets (real data + real actions) ──────────────────
 
   void _openGroupsSheet(AppLocalizations l10n) {
-    showModalBottomSheet(
+    showFySheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -1944,7 +1945,7 @@ class _PartyDetailPageState extends ConsumerState<PartyDetailPage> {
   }
 
   void _openIndividualSheet(AppLocalizations l10n) {
-    showModalBottomSheet(
+    showFySheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -1962,7 +1963,7 @@ class _PartyDetailPageState extends ConsumerState<PartyDetailPage> {
   }
 
   void _openRequestsSheet(AppLocalizations l10n) {
-    showModalBottomSheet(
+    showFySheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -2143,7 +2144,7 @@ class _PartyDetailPageState extends ConsumerState<PartyDetailPage> {
     AppLocalizations l10n,
     Map<String, dynamic> o,
   ) {
-    showModalBottomSheet(
+    showFySheet(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) => Container(

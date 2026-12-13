@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -475,7 +476,7 @@ class _BusinessTransactionsPageState
   Widget _chip(String label, bool active, VoidCallback onTap) {
     return Padding(
       padding: const EdgeInsetsDirectional.only(end: 8),
-      child: GestureDetector(
+      child: DeskTap(
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -549,7 +550,7 @@ class _TxTile extends StatelessWidget {
       if (when.isNotEmpty) when,
     ].join('  •  ');
 
-    return GestureDetector(
+    return DeskTap(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(12),

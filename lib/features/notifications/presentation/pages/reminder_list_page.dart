@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -228,7 +229,7 @@ class _ReminderListPageState extends ConsumerState<ReminderListPage> {
     DateTime? remindAt = reminder?.remindAt.toLocal() ?? DateTime.now().add(Duration(hours: 1));
     String repeat = reminder?.repeat ?? 'none';
 
-    await showDialog<void>(
+    await showFyDialog<void>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (dialogContext, setDialogState) => AlertDialog(

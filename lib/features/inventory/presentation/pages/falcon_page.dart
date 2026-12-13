@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -1934,7 +1935,7 @@ class _FalconPageState extends ConsumerState<FalconPage>
                 const SizedBox(width: 8),
                 // Send button: circular flame-glow ring + gradient disc.
                 // Typing → soft pulse; send → an elegant flash.
-                GestureDetector(
+                DeskTap(
                   onTap: _asking ? null : () => _send(),
                   child: _FlameSendButton(
                       pulse: _sendPulse,

@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show MethodChannel;
@@ -116,7 +117,7 @@ class StorageUtil {
 
   /// Show bottom sheet with 3 options: فتح, مشاركة, تنزيل
   static Future<void> showPdfOptions(BuildContext context, File file, String fileName) async {
-    await showModalBottomSheet(
+    await showFySheet(
       context: context,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(

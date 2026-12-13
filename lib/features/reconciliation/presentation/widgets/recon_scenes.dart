@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_sound.dart';
 import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 // Reconciliation motions (2026-11):
 //  - [runReconMatching]: one short matching scene per reconciliation section
@@ -74,6 +75,7 @@ class ReconSceneSound {
   bool _closed = false;
 
   Future<void> prepare() async {
+    if (DeskSound.on) return DeskSound.warm(assets);
     try {
       if (defaultTargetPlatform == TargetPlatform.android &&
           await _channel.invokeMethod<bool>('canPlay') != true) {
@@ -114,6 +116,12 @@ class ReconSceneSound {
 
   /// A cue that is not ready yet is skipped: silence beats a late sound.
   void fire(int index) {
+    if (DeskSound.on) {
+      if (!_closed && index >= 0 && index < assets.length) {
+        unawaited(DeskSound.play(assets[index], phone: volume));
+      }
+      return;
+    }
     final player = _players[index];
     if (_closed || player == null) return;
     unawaited(player.resume().catchError((_) {}));

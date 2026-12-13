@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_radius.dart';
@@ -26,7 +27,7 @@ class InteractiveCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final gc = gradientColor ?? AppColors.primary;
 
-    return GestureDetector(
+    return DeskTap(
       onTap: onTap,
       child: AnimatedScale(
         scale: 1.0,

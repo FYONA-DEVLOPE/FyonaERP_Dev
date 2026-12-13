@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import '../../../core_business/presentation/widgets/business_number_field.dart';
 import 'package:fyona_flutter/features/core_business/presentation/widgets/debt_section_picker.dart';
@@ -623,7 +624,7 @@ class _PaymentRowField extends ConsumerWidget {
     final ctrl = TextEditingController(
       text: row.exchangeRate > 0 ? _fmt(row.exchangeRate) : '',
     );
-    final result = await showDialog<double>(
+    final result = await showFyDialog<double>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -930,7 +931,7 @@ Future<AccountCurrencyPick?> openBankCurrencyPicker(
           for (final a in accounts)
             {...a, 'balance': '', 'balance_visible': 'false'},
         ];
-  return showModalBottomSheet<AccountCurrencyPick>(
+  return showFySheet<AccountCurrencyPick>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,

@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'business_number_field.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -38,7 +39,7 @@ Future<bool> showDebtSettlementSheet(
       (groupId != null && groupId.isNotEmpty) &&
       (invoiceId == null || invoiceId.isEmpty);
 
-  final result = await showModalBottomSheet<_SettlementResult>(
+  final result = await showFySheet<_SettlementResult>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,

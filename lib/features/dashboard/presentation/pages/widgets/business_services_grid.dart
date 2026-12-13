@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import '../../../../reconciliation/data/reconciliation_api.dart';
 import '../../../../workspace/presentation/workspace_providers.dart';
 import '../../../../core_business/presentation/providers/business_all_branches_provider.dart';
@@ -405,7 +407,7 @@ class _BusinessActionCardState extends State<_BusinessActionCard>
       live ? ref.watch(platformControlsProvider).valueOrNull : null,
       kBusinessTileMaintenanceKey[widget.labelKey] ?? '',
     );
-    return GestureDetector(
+    return DeskTap(
       onTap: () => _tap(context),
       child: AnimatedScale(
         scale: _scale,
@@ -477,7 +479,7 @@ class _BusinessActionCardState extends State<_BusinessActionCard>
 /// something (shared by every Business screen, same look everywhere).
 Future<void> showBusinessReadOnlyDialog(BuildContext context) async {
   final l10n = AppLocalizations.of(context);
-  await showDialog<void>(
+  await showFyDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
       backgroundColor: AppColors.surface,

@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -266,7 +267,7 @@ class _CategoryDetailPageState extends ConsumerState<CategoryDetailPage> {
     if (c == null) return;
     final l10n = AppLocalizations.of(context);
     final ctrl = TextEditingController(text: (c['name'] ?? '').toString());
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.translate('invCategories'),
@@ -310,7 +311,7 @@ class _CategoryDetailPageState extends ConsumerState<CategoryDetailPage> {
     if (c == null) return;
     final l10n = AppLocalizations.of(context);
     final hasImage = ((c['image'] ?? '').toString().isNotEmpty);
-    final source = await showModalBottomSheet<dynamic>(
+    final source = await showFySheet<dynamic>(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) => Container(
@@ -392,7 +393,7 @@ class _CategoryDetailPageState extends ConsumerState<CategoryDetailPage> {
   Future<void> _delete() async {
     if (!_allowSharedEdit()) return;
     final l10n = AppLocalizations.of(context);
-    final okc = await showDialog<bool>(
+    final okc = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text((_cat?['name'] ?? '').toString(),

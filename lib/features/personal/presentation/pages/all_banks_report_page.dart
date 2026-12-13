@@ -1,4 +1,5 @@
 ﻿import 'dart:io';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -39,7 +40,7 @@ class _AllBanksReportPageState extends ConsumerState<AllBanksReportPage> {
   }
 
   Future<void> _exportReport() async {
-    showDialog(
+    showFyDialog(
       context: context,
       barrierDismissible: false,
       builder: (_) => const Center(child: DotsLoader()),

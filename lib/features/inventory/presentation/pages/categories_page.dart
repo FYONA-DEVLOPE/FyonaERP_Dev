@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import '../../../employees/presentation/providers/employee_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -62,7 +63,7 @@ class _CategoriesPageState extends ConsumerState<CategoriesPage> {
     final l10n = AppLocalizations.of(context);
     _adding = true;
     final ctrl = TextEditingController();
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(

@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
@@ -60,7 +61,7 @@ class _GoldWalletPageState extends ConsumerState<GoldWalletPage> {
 
   Future<void> _pickCurrency() async {
     final current = ref.read(goldCurrencyProvider);
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showFySheet<String>(
       context: context,
       backgroundColor: GoldTheme.surface(context),
       showDragHandle: true,
@@ -142,7 +143,7 @@ class _Menu extends ConsumerWidget {
       onSelected: (v) async {
         if (v == 'currency') onCurrency();
         if (v == 'off') {
-          final ok = await showDialog<bool>(
+          final ok = await showFyDialog<bool>(
             context: context,
             builder: (c) => AlertDialog(
               backgroundColor: GoldTheme.surface(c),

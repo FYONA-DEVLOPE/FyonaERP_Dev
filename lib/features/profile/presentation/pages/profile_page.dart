@@ -1,4 +1,7 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
+import 'package:fyona_flutter/shared/widgets/fyona_dev_credit.dart';
 import '../../../../core/utils/app_restart.dart';
 import 'package:fyona_flutter/features/subscription/presentation/widgets/apple_store_section.dart' show fyonaPrivacyUrl;
 import 'package:url_launcher/url_launcher.dart';
@@ -502,6 +505,12 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
           ],
           const SizedBox(height: 10),
           _buildAccountLinks(),
+          // Computer (owner 13-12): the company's mark closes the page, the
+          // same one — light pass and link — as in the phone's side menu.
+          if (DesktopEdition.enabled) ...[
+            const SizedBox(height: 22),
+            const Center(child: FyonaDevCredit(height: 20)),
+          ],
           const SizedBox(height: 28),
         ],
       ),
@@ -965,7 +974,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     required Color fg,
     required VoidCallback onTap,
   }) {
-    return GestureDetector(
+    return DeskTap(
       onTap: onTap,
       child: Container(
         width: 30,
@@ -1215,7 +1224,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
         ? user.phone!
         : (user?.phoneMasked ?? '');
     final hasPhone = phoneDisplay.isNotEmpty;
-    return GestureDetector(
+    return DeskTap(
       // Owner 06-12: the number is changed in one place only (Account
       // security → change phone). Here it is shown read-only; only a
       // missing number can still be added from here.
@@ -1314,7 +1323,14 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
           : (status == 'trial'
                 ? l10n.translate('profileTrialBadge')
                 : l10n.translate('profileExpiredBadge'));
-      final identity = status == 'trial'
+      // Computer (owner 13-12): the plan wears the side menu's liver red —
+      // deep on the light theme, a soft rose of it on the dark one — never
+      // the phone plans' blue.
+      final identity = DesktopEdition.enabled
+          ? (Theme.of(context).brightness == Brightness.dark
+                ? const Color(0xFFE58A9B)
+                : const Color(0xFF8E1530))
+          : status == 'trial'
           ? AppColors.success
           : subscriptionIdentityColor(rawPlan);
       final endDate =
@@ -1325,7 +1341,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       final displayDate = endDate != null && endDate.isNotEmpty
           ? _formatDate(endDate)
           : null;
-      return GestureDetector(
+      return DeskTap(
         behavior: HitTestBehavior.opaque,
         onTap: () => _showSubscriptionDetails(s),
         child: Container(
@@ -1404,7 +1420,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                     ),
                   ),
                   SizedBox(width: 8),
-                  GestureDetector(
+                  DeskTap(
                     behavior: HitTestBehavior.opaque,
                     onTap: () => _showSubscriptionDetails(s),
                     child: Container(
@@ -1500,7 +1516,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
   void _showSubscriptionDetails(Map<String, dynamic> s) {
     final plan = s['plan_name'] as String? ?? '';
     final identityKey = subscriptionIdentityKey(plan);
-    showModalBottomSheet<void>(
+    showFySheet<void>(
       context: context,
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(
@@ -1904,7 +1920,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       const _TimeoutPick(Duration(hours: 12)),
       const _TimeoutPick(Duration(hours: 24)),
     ];
-    final pick = await showModalBottomSheet<_TimeoutPick>(
+    final pick = await showFySheet<_TimeoutPick>(
       context: context,
       backgroundColor: AppColors.surface,
       isScrollControlled: true,
@@ -2218,7 +2234,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
 
     var savingLocal = false;
     final command = const Uuid().v4();
-    await showModalBottomSheet(
+    await showFySheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
@@ -2346,7 +2362,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     final savedRaw = prefs.getStringList('enabled_currencies_$userId');
     Set<String> initial = savedRaw?.toSet() ?? _defaultCurrencies().toSet();
 
-    await showModalBottomSheet(
+    await showFySheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
@@ -2406,7 +2422,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     final scope = '$userId-${widget.business ? 'business' : 'personal'}';
     var settings = await MoneyFormatService.loadAll(scope);
 
-    await showModalBottomSheet(
+    await showFySheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
@@ -2528,7 +2544,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     final l10n = AppLocalizations.of(context);
     final locale = ref.read(localeProvider);
     final isArabic = locale.languageCode == 'ar';
-    final selected = await showModalBottomSheet<String>(
+    final selected = await showFySheet<String>(
       context: context,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
@@ -3114,7 +3130,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     if (go != true || !mounted) return;
     var busy = false;
     String? error;
-    final deleted = await showDialog<bool>(
+    final deleted = await showFyDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
@@ -3168,7 +3184,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     required String confirm,
     required Key confirmKey,
   }) =>
-      showDialog<bool>(
+      showFyDialog<bool>(
         context: context,
         builder: (ctx) => _deleteDialogShell(
           key: key,
@@ -3295,7 +3311,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
   }
 
   Future<void> _confirmLogout() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
@@ -3410,7 +3426,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     }
 
     // Step 1: simple confirmation (identity verification comes next).
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showFyDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
@@ -3545,7 +3561,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     // The reset reaches every device through FYONA SERVER: without the
     // internet the app's own notice shows first (owner, 30-11).
     if (!await ensureBusinessOnline(context) || !mounted) return;
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showFyDialog<bool>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
@@ -3675,7 +3691,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     if (!mounted) return;
     // What comes back about this reset is not «another device».
     RemoteBusinessReset.selfResetting();
-    showDialog(
+    showFyDialog(
       context: context,
       barrierDismissible: false,
       builder: (_) => const ResetMotionDialog(),
@@ -3743,7 +3759,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
   void _showResetSuccess({bool serverOk = true}) {
     final context = rootNavigatorKey.currentContext;
     if (context == null) return;
-    showDialog(
+    showFyDialog(
       context: context,
       useRootNavigator: true,
       barrierDismissible: false,
@@ -3837,7 +3853,7 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     // Progress UI FIRST: an animated red trash bin with data chips flowing
     // in, so the (multi-second) wipe never looks frozen. Closed on both
     // completion paths below, right before the success/failure UI.
-    showDialog(
+    showFyDialog(
       context: context,
       barrierDismissible: false,
       builder: (_) => const ResetMotionDialog(),
@@ -3951,7 +3967,7 @@ class _DayNightToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return DeskTap(
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 400),
@@ -4513,7 +4529,7 @@ class _CurrencyCustomizationSheetState
     required Color bg,
     required VoidCallback onTap,
   }) {
-    return GestureDetector(
+    return DeskTap(
       onTap: onTap,
       child: Container(
         height: 42,
@@ -4786,7 +4802,7 @@ class _SubscriptionDetailsSheetState extends State<_SubscriptionDetailsSheet> {
               ),
               SizedBox(height: 6),
               Center(
-                child: GestureDetector(
+                child: DeskTap(
                   onTap: onBrowse,
                   child: Text(
                     l10n.translate('subDetailsViewPlans'),

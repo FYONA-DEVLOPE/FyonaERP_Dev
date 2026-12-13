@@ -1,4 +1,5 @@
 ﻿import 'dart:convert';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import '../../../../../shared/widgets/maintenance_motion.dart';
 import 'package:flutter/services.dart';
@@ -120,7 +121,7 @@ class _HomeServicesGridState extends ConsumerState<HomeServicesGrid> {
   void _showEditSheet() {
     final l10n = AppLocalizations.of(context);
     List<_ActionItem> tempSelected = List.from(_selectedQuickActions);
-    showModalBottomSheet(
+    showFySheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,

@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../core/desktop/desktop_edition.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/tour/fyona_tour.dart';
 import '../../shared/widgets/premium_switch_transition.dart';
@@ -19,6 +20,9 @@ abstract final class FyonaTours {
   /// Business, first visit: Sara, then the long press. «تخطي» on Sara still
   /// shows the long-press explainer.
   static Future<void> business(BuildContext context) async {
+    // The computer explains Sara on her own button of the side menu
+    // ([deskSara]); the home page there has no such button to point at.
+    if (DesktopEdition.enabled) return;
     _watchSwitch();
     final ar = _ar(context);
     final played = await FyonaTour.maybeRun(context, 'business_v2', [
@@ -26,6 +30,26 @@ abstract final class FyonaTours {
       _longPress(ar),
     ]);
     if (played) await FyonaTour.markDone('long_press_v1');
+  }
+
+  /// Computer (owner 13-12): the moment Sara's button of the side menu is in
+  /// view, the screen stops, the frame sits exactly on that button and the
+  /// card stands beside the menu. Once per computer.
+  static Future<bool> deskSara(BuildContext context) {
+    _watchSwitch();
+    final step = _sara(_ar(context), 'desk.sara', business: true);
+    return FyonaTour.maybeRun(context, 'desk_sara_v1',
+        delay: const Duration(milliseconds: 250), requireAnchor: 'desk.sara', [
+      TourStep(
+        anchor: step.anchor,
+        art: step.art,
+        title: step.title,
+        points: step.points,
+        pad: 2,
+        radius: 15,
+        beside: true,
+      ),
+    ]);
   }
 
   /// Personal, first visit: Sara, my accounts with merchants, the long press

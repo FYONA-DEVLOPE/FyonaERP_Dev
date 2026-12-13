@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import '../../../employees/presentation/providers/employee_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -93,7 +94,7 @@ class SaleCustomerSection extends ConsumerWidget {
     final source = ref.read(salesApiProvider);
     final command = const Uuid().v4();
     var saving = false;
-    final saved = await showDialog<Map<String, dynamic>>(
+    final saved = await showFyDialog<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.translate('saleQuickAdd'),
@@ -282,7 +283,7 @@ class _DebtLine extends ConsumerWidget {
 
   void _showDebts(BuildContext context, List items) {
     final l10n = AppLocalizations.of(context);
-    showModalBottomSheet<void>(
+    showFySheet<void>(
       context: context,
       backgroundColor: AppColors.background,
       shape: const RoundedRectangleBorder(

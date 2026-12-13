@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -16,7 +17,7 @@ import '../../../../core/theme/app_colors.dart';
 class SignaturePadDialog extends StatefulWidget {
   const SignaturePadDialog({super.key});
   static Future<Uint8List?> show(BuildContext context) {
-    return showDialog<Uint8List>(
+    return showFyDialog<Uint8List>(
       context: context,
       barrierDismissible: false,
       builder: (_) => const SignaturePadDialog(),

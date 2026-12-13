@@ -15,6 +15,8 @@ enum DesktopAction {
   newPurchaseReturn,
   closeSession,
   nextSession,
+  sessionLeft,
+  sessionRight,
   home,
   invoices,
   customers,
@@ -26,6 +28,11 @@ enum DesktopAction {
   employees,
   toggleMenu,
   shortcuts,
+  profile,
+  notifications,
+  switchBranch,
+  sara,
+  focusArea,
 }
 
 /// One key combination: Ctrl/Alt/Shift + a key.
@@ -62,6 +69,10 @@ class DesktopKeys {
   static String _keyName(LogicalKeyboardKey key) {
     if (key == LogicalKeyboardKey.tab) return 'Tab';
     if (key == LogicalKeyboardKey.backslash) return '\\';
+    if (key == LogicalKeyboardKey.arrowLeft) return '←';
+    if (key == LogicalKeyboardKey.arrowRight) return '→';
+    if (key == LogicalKeyboardKey.arrowUp) return '↑';
+    if (key == LogicalKeyboardKey.arrowDown) return '↓';
     final label = key.keyLabel;
     return label.length == 1 ? label.toUpperCase() : label;
   }
@@ -87,8 +98,16 @@ class DesktopKeys {
     );
   }
 
-  /// A key alone (no Ctrl/Alt) would steal typing in invoice fields.
-  bool get usable => ctrl || alt;
+  /// A key alone (no Ctrl/Alt) would steal typing in invoice fields; the
+  /// function keys type nothing.
+  bool get usable => ctrl || alt || _functionKeys.contains(key);
+
+  static final _functionKeys = {
+    LogicalKeyboardKey.f1, LogicalKeyboardKey.f2, LogicalKeyboardKey.f3,
+    LogicalKeyboardKey.f4, LogicalKeyboardKey.f5, LogicalKeyboardKey.f6,
+    LogicalKeyboardKey.f7, LogicalKeyboardKey.f8, LogicalKeyboardKey.f9,
+    LogicalKeyboardKey.f10, LogicalKeyboardKey.f11, LogicalKeyboardKey.f12,
+  };
 
   @override
   bool operator ==(Object other) =>
@@ -116,6 +135,17 @@ const Map<DesktopAction, DesktopKeys> kDesktopDefaultShortcuts = {
   ),
   DesktopAction.closeSession: DesktopKeys(LogicalKeyboardKey.keyW),
   DesktopAction.nextSession: DesktopKeys(LogicalKeyboardKey.tab),
+  // Owner 13-12: the session to the left / right of the one on screen.
+  DesktopAction.sessionLeft: DesktopKeys(
+    LogicalKeyboardKey.arrowLeft,
+    ctrl: false,
+    alt: true,
+  ),
+  DesktopAction.sessionRight: DesktopKeys(
+    LogicalKeyboardKey.arrowRight,
+    ctrl: false,
+    alt: true,
+  ),
   DesktopAction.home: DesktopKeys(LogicalKeyboardKey.keyH),
   DesktopAction.invoices: DesktopKeys(LogicalKeyboardKey.keyI),
   DesktopAction.customers: DesktopKeys(LogicalKeyboardKey.keyK),
@@ -127,6 +157,12 @@ const Map<DesktopAction, DesktopKeys> kDesktopDefaultShortcuts = {
   DesktopAction.employees: DesktopKeys(LogicalKeyboardKey.keyE),
   DesktopAction.toggleMenu: DesktopKeys(LogicalKeyboardKey.keyM),
   DesktopAction.shortcuts: DesktopKeys(LogicalKeyboardKey.slash),
+  DesktopAction.profile: DesktopKeys(LogicalKeyboardKey.keyO),
+  DesktopAction.notifications: DesktopKeys(LogicalKeyboardKey.keyJ),
+  DesktopAction.switchBranch: DesktopKeys(LogicalKeyboardKey.keyL),
+  DesktopAction.sara: DesktopKeys(LogicalKeyboardKey.keyS, shift: true),
+  // Side menu → sessions bar → the page: the keyboard's way around.
+  DesktopAction.focusArea: DesktopKeys(LogicalKeyboardKey.f6, ctrl: false),
 };
 
 /// Groups shown on the shortcuts page.
@@ -138,6 +174,8 @@ const kDesktopShortcutGroups = <String, List<DesktopAction>>{
     DesktopAction.newPurchaseReturn,
     DesktopAction.closeSession,
     DesktopAction.nextSession,
+    DesktopAction.sessionLeft,
+    DesktopAction.sessionRight,
   ],
   'deskGroupScreens': [
     DesktopAction.home,
@@ -149,8 +187,16 @@ const kDesktopShortcutGroups = <String, List<DesktopAction>>{
     DesktopAction.debts,
     DesktopAction.reports,
     DesktopAction.employees,
+    DesktopAction.sara,
+    DesktopAction.profile,
+    DesktopAction.notifications,
+    DesktopAction.switchBranch,
   ],
-  'deskGroupWindow': [DesktopAction.toggleMenu, DesktopAction.shortcuts],
+  'deskGroupWindow': [
+    DesktopAction.toggleMenu,
+    DesktopAction.focusArea,
+    DesktopAction.shortcuts,
+  ],
 };
 
 String desktopActionLabelKey(DesktopAction a) => 'deskAct_${a.name}';

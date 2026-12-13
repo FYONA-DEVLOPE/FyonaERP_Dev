@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import '../media/r2_relay.dart';
 import 'dart:async';
 import '../privacy/ai_consent.dart';
@@ -100,7 +101,7 @@ void _showReadOnlyDialog() {
   if (ctx == null) return;
   _readOnlyDialogOpen = true;
   final l10n = AppLocalizations.of(ctx);
-  showDialog<void>(
+  showFyDialog<void>(
     context: ctx,
     barrierDismissible: true,
     builder: (dialogCtx) => AlertDialog(
@@ -557,7 +558,7 @@ Future<String?> _chooseWriteBranch(Dio dio, List<String> ids) async {
       }
     }
     if (!context.mounted || choices.isEmpty) return null;
-    return await showDialog<String>(
+    return await showFyDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
         title: const Text('اختر فرع العملية'),

@@ -688,8 +688,14 @@ async def _retire_personal_relay_devices(db: AsyncSession,
 async def get_sessions(
     request: Request,
     user_id: UUID = Depends(get_current_user_uuid),
+    caller_sid: Optional[UUID] = Depends(get_current_session_id),
     db: AsyncSession = Depends(get_db),
 ):
+    # One machine, one place: what an earlier install of this same machine
+    # left in the list is folded into it before the list is read.
+    from app.api.v1.auth2 import note_calling_machine
+
+    await note_calling_machine(db, request, user_id, caller_sid)
     service = _get_auth_service(db)
     current_refresh = request.headers.get("X-Refresh-Token")
     sessions = await service.get_active_sessions(user_id, current_refresh)

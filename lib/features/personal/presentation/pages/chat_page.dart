@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
@@ -901,7 +902,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
   Future<Map?> _showAlbumPreview(List<Map<String, dynamic>> items) async {
     final ctrl = TextEditingController();
     final list = List<Map<String, dynamic>>.from(items);
-    final res = await showDialog<Map>(
+    final res = await showFyDialog<Map>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSt) {
@@ -1038,7 +1039,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     }
     final bytes = item['bytes'] as Uint8List?;
     if (bytes == null) return;
-    showDialog(
+    showFyDialog(
       context: context,
       builder: (ctx) => Dialog(
         backgroundColor: Colors.black,
@@ -1313,7 +1314,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     String? videoPath,
   }) async {
     final ctrl = TextEditingController();
-    final res = await showDialog<String>(
+    final res = await showFyDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
@@ -1588,7 +1589,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       return;
     }
     if (!mounted) return;
-    final picked = await showModalBottomSheet<Map<String, dynamic>>(
+    final picked = await showFySheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -1618,7 +1619,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
   Future<String?> _showInvoiceCaption(Map picked) async {
     final l10n = AppLocalizations.of(context);
     final ctrl = TextEditingController();
-    final res = await showDialog<String>(
+    final res = await showFyDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
@@ -1745,7 +1746,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     final canCopy = kind == 'text' && '${m['text'] ?? ''}'.isNotEmpty;
     final canReply = m['deleted'] != true;
     if (!canEdit && !canDelete && !canCopy && !canReply) return;
-    showModalBottomSheet(
+    showFySheet(
       context: context,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
@@ -1951,7 +1952,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
   Future<void> _setBlocked(bool blocked) async {
     final l10n = AppLocalizations.of(context);
     if (blocked) {
-      final ok = await showDialog<bool>(
+      final ok = await showFyDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: Text(l10n.translate('chatBlock'),
@@ -2006,7 +2007,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     };
     var reason = 'abuse';
     var alsoBlock = false;
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) => AlertDialog(
@@ -2075,7 +2076,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
   Future<void> _editMessage(Map m) async {
     final l10n = AppLocalizations.of(context);
     final ctrl = TextEditingController(text: '${m['text'] ?? ''}');
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
@@ -2134,7 +2135,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
   Future<void> _deleteMessage(Map m) async {
     final l10n = AppLocalizations.of(context);
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(
@@ -3165,7 +3166,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
 
   void _showAttach() {
     final l10n = AppLocalizations.of(context);
-    showModalBottomSheet(
+    showFySheet(
       context: context,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(
@@ -4086,7 +4087,7 @@ class _AlbumViewerPageState extends State<_AlbumViewerPage> {
               final allLabel = allImages
                   ? 'chatSaveAllImages'
                   : (allVideos ? 'chatSaveAllVideos' : 'chatSaveAll');
-              final choice = await showDialog<String>(
+              final choice = await showFyDialog<String>(
                 context: context,
                 builder: (ctx) => SimpleDialog(
                   title: Text(

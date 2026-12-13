@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:fyona_flutter/core/desktop/desk_flags.dart';
 import '../../../../shared/widgets/link_lookup_result.dart';
 import 'dart:math' as math;
@@ -68,7 +69,7 @@ Future<bool> showPartyTrackingDialog(
     if (country != null) 'country': country,
   };
   if (!current()) return false;
-  final invited = await showDialog<bool>(
+  final invited = await showFyDialog<bool>(
     context: context,
     barrierDismissible: false,
     builder: (_) => _TrackingDialog(
@@ -263,7 +264,7 @@ class _TrackingDialogState extends ConsumerState<_TrackingDialog> {
 
   Future<void> _chooseCountry() async {
     final query = TextEditingController();
-    final selected = await showDialog<Country>(
+    final selected = await showFyDialog<Country>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, update) {

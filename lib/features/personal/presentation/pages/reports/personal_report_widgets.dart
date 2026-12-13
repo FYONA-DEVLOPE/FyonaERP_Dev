@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -56,7 +57,7 @@ Future<String?> showPersonalReportCurrencyPicker(
   required List<String> currencies,
   required String current,
 }) {
-  return showModalBottomSheet<String>(
+  return showFySheet<String>(
     context: context,
     isScrollControlled: true,
     backgroundColor: AppColors.surface,

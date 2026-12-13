@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -1950,7 +1951,7 @@ class _ReportViewPageState extends ConsumerState<ReportViewPage> {
                 .toSet()
                 .length;
             final sel = name == selBank;
-            return GestureDetector(
+            return DeskTap(
               onTap: () {
                 if (!sameSource()) return;
                 setState(() {
@@ -2031,7 +2032,7 @@ class _ReportViewPageState extends ConsumerState<ReportViewPage> {
               final isSel =
                   selGroup != null && '${g['currency']}|${g['type']}' == selKey;
               final typeColor = accountTypeBarColor(type);
-              return GestureDetector(
+              return DeskTap(
                 onTap: () {
                   if (!sameSource()) return;
                   setState(() {
@@ -2878,7 +2879,7 @@ class _ReportViewPageState extends ConsumerState<ReportViewPage> {
             const Spacer(),
             Container(height: 1, color: tint.withAlpha(40)),
             const SizedBox(height: 6),
-            GestureDetector(
+            DeskTap(
               onTap: onToggle,
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,

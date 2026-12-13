@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 
@@ -8,6 +9,10 @@ import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'desk_flags.dart';
+import 'desk_keys.dart';
+import '../../features/onboarding/fyona_tours.dart';
+import '../../shared/widgets/fyona_dev_credit.dart';
+import '../tour/fyona_tour.dart';
 import 'desk_glass.dart' show FyonaLogoBadge;
 import '../../shared/providers/current_user_provider.dart';
 import '../../features/branches/data/branch_scope.dart';
@@ -102,6 +107,13 @@ class _DesktopFrameState extends ConsumerState<DesktopFrame> {
   String? _reported;
   GoRouterDelegate? _delegate;
 
+  // The keyboard's three areas (F6 walks them): Tab and the arrows stay
+  // inside the one in use, so a cashier tabbing through an invoice never
+  // lands in the side menu.
+  final _menuArea = FocusScopeNode(debugLabel: 'desk-menu');
+  final _barArea = FocusScopeNode(debugLabel: 'desk-sessions');
+  final _pageArea = FocusScopeNode(debugLabel: 'desk-page');
+
   @override
   void initState() {
     super.initState();
@@ -139,6 +151,9 @@ class _DesktopFrameState extends ConsumerState<DesktopFrame> {
   void dispose() {
     _delegate?.removeListener(_onRoute);
     HardwareKeyboard.instance.removeHandler(_onKey);
+    _menuArea.dispose();
+    _barArea.dispose();
+    _pageArea.dispose();
     super.dispose();
   }
 
@@ -146,10 +161,86 @@ class _DesktopFrameState extends ConsumerState<DesktopFrame> {
     if (!mounted) return false;
     // A dialog / sheet on top keeps the keyboard to itself.
     if (ModalRoute.of(context)?.isCurrent == false) return false;
+    if (event is KeyDownEvent) {
+      final hw = HardwareKeyboard.instance;
+      // Alt + 1…9: that session of the top bar, directly.
+      if (hw.isAltPressed && !hw.isControlPressed && !hw.isShiftPressed) {
+        final n = _digits.indexOf(event.logicalKey) % 9;
+        if (n >= 0 && _digits.contains(event.logicalKey)) {
+          if (_topIsPage()) {
+            final to = ref.read(desktopSessionsProvider.notifier).at(n + 1);
+            if (to != null) _goSession(to);
+          }
+          return true;
+        }
+      }
+      // Esc: back from a page opened over the workspace (dialogs, menus
+      // and sheets close themselves on Esc).
+      if (event.logicalKey == LogicalKeyboardKey.escape &&
+          !hw.isAltPressed &&
+          !hw.isControlPressed) {
+        if (_topIsPage() && GoRouter.of(context).canPop()) {
+          GoRouter.of(context).pop();
+          return true;
+        }
+        return false;
+      }
+    }
     final action = ref.read(desktopShortcutsProvider).actionFor(event);
+    if (action != null && !_topIsPage()) return false;
     if (action == null) return false;
     unawaited(_perform(action));
     return true;
+  }
+
+  static final _digits = [
+    LogicalKeyboardKey.digit1, LogicalKeyboardKey.digit2,
+    LogicalKeyboardKey.digit3, LogicalKeyboardKey.digit4,
+    LogicalKeyboardKey.digit5, LogicalKeyboardKey.digit6,
+    LogicalKeyboardKey.digit7, LogicalKeyboardKey.digit8,
+    LogicalKeyboardKey.digit9,
+    LogicalKeyboardKey.numpad1, LogicalKeyboardKey.numpad2,
+    LogicalKeyboardKey.numpad3, LogicalKeyboardKey.numpad4,
+    LogicalKeyboardKey.numpad5, LogicalKeyboardKey.numpad6,
+    LogicalKeyboardKey.numpad7, LogicalKeyboardKey.numpad8,
+    LogicalKeyboardKey.numpad9,
+  ];
+
+  /// No dialog, menu or sheet is open over the app (those keep the
+  /// keyboard to themselves).
+  bool _topIsPage() {
+    Route<dynamic>? top;
+    Navigator.of(context, rootNavigator: true).popUntil((route) {
+      top = route;
+      return true;
+    });
+    return top is! PopupRoute;
+  }
+
+  /// The session drawn to the left / right of the one on screen (the bar
+  /// runs right-to-left in Arabic).
+  void _stepSession({required bool left}) {
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final to = ref
+        .read(desktopSessionsProvider.notifier)
+        .step(left == rtl ? 1 : -1);
+    if (to != null) _goSession(to);
+  }
+
+  /// F6: the page → the side menu → the sessions bar → the page.
+  void _focusNextArea() {
+    final areas = [_pageArea, _menuArea, _barArea];
+    final at = areas.indexWhere((a) => a.hasFocus);
+    final next = areas[(at + 1) % areas.length];
+    next.requestFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && next.focusedChild == null) next.nextFocus();
+    });
+  }
+
+  void _pushOnce(String route) {
+    if (_liveLocation() == route) return;
+    context.push(route);
   }
 
   Future<void> _perform(DesktopAction action) async {
@@ -170,6 +261,20 @@ class _DesktopFrameState extends ConsumerState<DesktopFrame> {
           back: HardwareKeyboard.instance.isShiftPressed,
         );
         if (to != null && mounted) context.go(to);
+      case DesktopAction.sessionLeft:
+        _stepSession(left: true);
+      case DesktopAction.sessionRight:
+        _stepSession(left: false);
+      case DesktopAction.profile:
+        _pushOnce(RouteNames.businessProfile);
+      case DesktopAction.notifications:
+        _pushOnce(RouteNames.notifications);
+      case DesktopAction.switchBranch:
+        AppDrawer.openDeskBranchMenu?.call();
+      case DesktopAction.sara:
+        await _service('bizSara');
+      case DesktopAction.focusArea:
+        _focusNextArea();
       case DesktopAction.home:
         _workspace(RouteNames.dashboard);
       case DesktopAction.invoices:
@@ -203,16 +308,31 @@ class _DesktopFrameState extends ConsumerState<DesktopFrame> {
   /// end the session instead of leaving a tab over another screen.
   void _goSession(String to) {
     context.go(to);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+    // The router settles a few frames later (its redirects are awaited).
+    // Judging on the very next frame took the screen being left for a
+    // refusal and closed the session just opened — the invoices that
+    // «vanished» when moving between sessions (owner 13-12).
+    final goal = Uri.parse(to).path;
+    final asked = ++_goSeq;
+    var frames = 0;
+    void check(_) {
+      if (!mounted || asked != _goSeq) return;
       final now = GoRouter.of(
         context,
       ).routerDelegate.currentConfiguration.uri.toString();
-      if (Uri.parse(now).path != Uri.parse(to).path) {
-        ref.read(desktopSessionsProvider.notifier).routeChanged(now);
+      if (Uri.parse(now).path == goal) return;
+      if (++frames < 45) {
+        WidgetsBinding.instance.addPostFrameCallback(check);
+        WidgetsBinding.instance.scheduleFrame();
+        return;
       }
-    });
+      ref.read(desktopSessionsProvider.notifier).routeChanged(now);
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback(check);
   }
+
+  int _goSeq = 0;
 
   static bool _mayReturn(WidgetRef ref, DesktopSessionKind kind) => ref.read(
     employeeCanProvider(
@@ -256,7 +376,7 @@ class _DesktopFrameState extends ConsumerState<DesktopFrame> {
     final sessions = ref.read(desktopSessionsProvider.notifier);
     if (id == 'workspace') return;
     if (sessions.hasData(id)) {
-      final ok = await showDialog<bool>(
+      final ok = await showFyDialog<bool>(
         context: context,
         builder: (ctx) => _CloseSessionDialog(),
       );
@@ -328,11 +448,34 @@ class _DesktopFrameState extends ConsumerState<DesktopFrame> {
           ref.read(desktopSessionsProvider.notifier).routeChanged(location);
       });
     }
-    final width = ref.watch(desktopMenuWidthProvider);
+    // Another branch: its own sessions are in the bar now; an invoice of
+    // the branch left behind must not stay on screen.
+    ref.listen(desktopSessionsProvider.select((s) => s.branch), (_, _) {
+      final at = _liveLocation();
+      if (at.startsWith(RouteNames.salesAdd) ||
+          at.startsWith(RouteNames.purchasesAdd) ||
+          at.startsWith(RouteNames.returnsAdd) ||
+          at.startsWith(RouteNames.returnsPickInvoice)) {
+        context.go(RouteNames.dashboard);
+      }
+    });
+    // Another account on this computer starts with no sessions at all.
+    ref.listen(currentUserProvider.select((u) => u?.id), (before, now) {
+      if (before != null && before != now) {
+        ref.read(desktopSessionsProvider.notifier).forgetAll();
+      }
+    });
     final sessions = ref.watch(desktopSessionsProvider);
+    // A narrow window keeps the page wide: the menu folds to its icons.
+    final saved = ref.watch(desktopMenuWidthProvider);
+    final width = MediaQuery.sizeOf(context).width < 1120
+        ? DesktopMenuWidth.kMin
+        : saved;
     return Row(
       children: [
-        _SideMenu(
+        FocusScope(
+          node: _menuArea,
+          child: _SideMenu(
           width: width,
           location: _liveLocation(),
           activeSession: sessions.active,
@@ -341,11 +484,13 @@ class _DesktopFrameState extends ConsumerState<DesktopFrame> {
           onService: _service,
           onTab: _tab,
           onShortcuts: () => _workspace(RouteNames.desktopShortcuts),
-        ),
+        )),
         Expanded(
           child: Column(
             children: [
-              _SessionBar(
+              FocusScope(
+                node: _barArea,
+                child: _SessionBar(
                 state: sessions,
                 onSelect: (id) {
                   final to = ref
@@ -355,17 +500,28 @@ class _DesktopFrameState extends ConsumerState<DesktopFrame> {
                 },
                 onClose: _closeSession,
                 onNew: _openSession,
-              ),
-              widget.header,
-              if (ref.watch(businessSyncWaitingCopyProvider)) const _WaitingCopyNotice(),
+              )),
               Expanded(
-                child: KeyedSubtree(
-                  // Each session is its own page (a fresh invoice form).
-                  key: ValueKey('desk-session-${sessions.activeId}'),
-                  child: DeskContentFrame(
-                    fullWidth: _liveLocation() == RouteNames.banks ||
-                        _liveLocation() == RouteNames.dashboard,
-                    child: widget.content,
+                child: FocusScope(
+                  node: _pageArea,
+                  child: Column(
+                    children: [
+                      widget.header,
+                      if (ref.watch(businessSyncWaitingCopyProvider))
+                        const _WaitingCopyNotice(),
+                      Expanded(
+                        child: KeyedSubtree(
+                          // Each session is its own page (a fresh invoice form).
+                          key: ValueKey('desk-session-${sessions.activeId}'),
+                          child: DeskContentFrame(
+                            fullWidth:
+                                _liveLocation() == RouteNames.banks ||
+                                _liveLocation() == RouteNames.dashboard,
+                            child: widget.content,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -697,7 +853,8 @@ class _SideMenu extends ConsumerWidget {
                 ),
               ),
               Expanded(
-                child: ScrollConfiguration(
+                child: _SaraTourWatch(
+                  child: ScrollConfiguration(
                   behavior: const _NoGlow(),
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(10, 6, 10, 10),
@@ -721,6 +878,23 @@ class _SideMenu extends ConsumerWidget {
                         compact: compact,
                       ),
                       for (final key in services)
+                        if (key == 'bizSara')
+                          // The first-time explainer points at this button.
+                          TourAnchor(
+                            id: 'desk.sara',
+                            child: item(
+                              label: l10n.translate(key),
+                              icon: BusinessServicesGrid.glyph(
+                                context,
+                                key,
+                                size: 21,
+                                color: Colors.white,
+                              ),
+                              active: _isActive(key),
+                              onTap: () => onService(key),
+                            ),
+                          )
+                        else
                         item(
                           label: l10n.translate(key),
                           icon: BusinessServicesGrid.glyph(
@@ -782,10 +956,10 @@ class _SideMenu extends ConsumerWidget {
                       ),
                     ],
                   ),
-                ),
+                )),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+                padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
                 child: item(
                   label: l10n.translate('deskShortcutsTitle'),
                   icon: const Icon(
@@ -797,6 +971,19 @@ class _SideMenu extends ConsumerWidget {
                   onTap: onShortcuts,
                 ),
               ),
+              // The company that built the system (owner 13-12): the same
+              // mark, light pass and link as in the phone's side menu, on
+              // the menu's dark glass.
+              if (!compact)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: Theme(
+                    data: ThemeData(brightness: Brightness.dark),
+                    child: const FyonaDevCredit(height: 19),
+                  ),
+                )
+              else
+                const SizedBox(height: 6),
             ],
           ),
         ],
@@ -815,6 +1002,65 @@ class _SideMenu extends ConsumerWidget {
           child: _ResizeHandle(isRtl: isRtl),
         ),
       ],
+    );
+  }
+}
+
+/// Starts Sara's first-time explainer the moment her button is wholly in
+/// view inside the side menu — at once on a tall window, or when the
+/// merchant scrolls the menu down to it (owner 13-12).
+class _SaraTourWatch extends StatefulWidget {
+  const _SaraTourWatch({required this.child});
+  final Widget child;
+
+  @override
+  State<_SaraTourWatch> createState() => _SaraTourWatchState();
+}
+
+class _SaraTourWatchState extends State<_SaraTourWatch> {
+  bool _done = false;
+  bool _asking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!FyonaTour.enabled) {
+      _done = true;
+      return;
+    }
+    unawaited(() async {
+      _done = await FyonaTour.isDone('desk_sara_v1');
+      _look();
+    }());
+  }
+
+  void _look() {
+    if (_done || _asking || !mounted) return;
+    final button = TourAnchor.rectOf('desk.sara');
+    final box = context.findRenderObject();
+    if (button == null || box is! RenderBox || !box.hasSize) return;
+    final view = box.localToGlobal(Offset.zero) & box.size;
+    // Wholly inside the menu's list (not half under its edge).
+    if (button.top < view.top || button.bottom > view.bottom) return;
+    _asking = true;
+    unawaited(() async {
+      final played = await FyonaTours.deskSara(context);
+      _asking = false;
+      if (played) _done = true;
+    }());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_done) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _look());
+    }
+    return NotificationListener<ScrollEndNotification>(
+      onNotification: (_) {
+        _look();
+        return false;
+      },
+      child: widget.child,
     );
   }
 }
@@ -982,11 +1228,23 @@ class _GlassMenuButton extends StatefulWidget {
 }
 
 class _GlassMenuButtonState extends State<_GlassMenuButton> {
-  bool _hover = false;
+  bool _mouse = false;
+  bool _keys = false;
   bool _down = false;
 
+  /// Lit by the mouse over it or by the keyboard standing on it.
+  bool get _hover => _mouse || _keys;
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => DeskFocusable(
+    onActivate: widget.onTap,
+    builder: (context, focused) {
+      _keys = focused;
+      return _button(context);
+    },
+  );
+
+  Widget _button(BuildContext context) {
     final active = widget.active;
     final lit = active || _hover;
     final body = AnimatedContainer(
@@ -1006,10 +1264,12 @@ class _GlassMenuButtonState extends State<_GlassMenuButton> {
               : [Colors.white.withAlpha(14), Colors.white.withAlpha(4)],
         ),
         border: Border.all(
-          color: active
+          color: _keys
+              ? DeskColors.champagne
+              : active
               ? DeskColors.champagne.withAlpha(170)
               : Colors.white.withAlpha(_hover ? 70 : 22),
-          width: active ? 1.2 : 1,
+          width: _keys ? 2 : (active ? 1.2 : 1),
         ),
         boxShadow: lit
             ? [
@@ -1069,9 +1329,9 @@ class _GlassMenuButtonState extends State<_GlassMenuButton> {
     );
     Widget button = MouseRegion(
       cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
+      onEnter: (_) => setState(() => _mouse = true),
       onExit: (_) => setState(() {
-        _hover = false;
+        _mouse = false;
         _down = false;
       }),
       child: GestureDetector(
@@ -1343,10 +1603,20 @@ class _SessionTab extends StatefulWidget {
 }
 
 class _SessionTabState extends State<_SessionTab> {
-  bool _hover = false;
+  bool _mouse = false;
+  bool _keys = false;
+  bool get _hover => _mouse || _keys;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => DeskFocusable(
+    onActivate: widget.onTap,
+    builder: (context, focused) {
+      _keys = focused;
+      return _tab(context);
+    },
+  );
+
+  Widget _tab(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final active = widget.active;
     final fg = active
@@ -1381,8 +1651,8 @@ class _SessionTabState extends State<_SessionTab> {
       padding: const EdgeInsetsDirectional.only(end: 6),
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hover = true),
-        onExit: (_) => setState(() => _hover = false),
+        onEnter: (_) => setState(() => _mouse = true),
+        onExit: (_) => setState(() => _mouse = false),
         child: GestureDetector(
           onTap: widget.onTap,
           onTertiaryTapUp: widget.onClose == null
@@ -1406,7 +1676,10 @@ class _SessionTabState extends State<_SessionTab> {
                         : (dark ? Colors.white.withAlpha(8) : Colors.white)),
               borderRadius: BorderRadius.circular(10),
               border: Border.all(
-                color: active
+                width: _keys ? 2 : 1,
+                color: _keys
+                    ? (active ? DeskColors.champagne : DeskColors.garnet)
+                    : active
                     ? Colors.transparent
                     : (dark
                           ? Colors.white.withAlpha(20)

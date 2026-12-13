@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -49,7 +50,7 @@ Future<List<PickedProduct>?> showProductMultiPicker(
   Set<String> excludeIds = const {},
   bool showCategories = false,
 }) {
-  return showModalBottomSheet<List<PickedProduct>>(
+  return showFySheet<List<PickedProduct>>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,

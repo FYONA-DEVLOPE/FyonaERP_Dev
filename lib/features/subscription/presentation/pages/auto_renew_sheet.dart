@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -347,7 +348,7 @@ class _AutoRenewSheetState extends ConsumerState<AutoRenewSheet> {
               ),
             ),
             SizedBox(height: R.spacing(context, AppSpacing.md)),
-            GestureDetector(
+            DeskTap(
               onTap: _working
                   ? null
                   : () => setState(() => _consent = !_consent),

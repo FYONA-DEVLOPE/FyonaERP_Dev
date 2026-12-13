@@ -1,4 +1,5 @@
 ﻿import 'package:flutter/material.dart';
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:fyona_flutter/core/localization/app_localizations.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_radius.dart';
@@ -189,7 +190,7 @@ class ActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final btnColor = color ?? AppColors.primary;
-    return GestureDetector(
+    return DeskTap(
       onTap: onTap,
       child: Container(
         padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),

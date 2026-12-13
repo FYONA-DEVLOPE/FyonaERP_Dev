@@ -95,7 +95,20 @@ class TourStep {
     required this.art,
     this.anchor,
     this.skipTo,
+    this.pad = 6,
+    this.radius = 14,
+    this.beside = false,
   });
+
+  /// Room between the button and its frame. A button packed among others
+  /// (the computer's side menu) takes a snug one so the frame never reaches
+  /// the next button (owner 13-12).
+  final double pad;
+  final double radius;
+
+  /// The card stands beside the button (a tall side menu) instead of under
+  /// or over it.
+  final bool beside;
 
   final String title;
   final List<String> points;
@@ -210,7 +223,7 @@ class _TourOverlayState extends State<_TourOverlay> with TickerProviderStateMixi
     final anchor = widget.steps[i].anchor;
     if (anchor != null) await TourAnchor.reveal(anchor);
     if (!mounted) return;
-    final rect = anchor == null ? null : TourAnchor.rectOf(anchor)?.inflate(6);
+    final rect = anchor == null ? null : TourAnchor.rectOf(anchor)?.inflate(widget.steps[i].pad);
     setState(() {
       // A step with no button clears the spotlight (card in the middle).
       _from = first || rect == null ? rect : _hole();
@@ -246,7 +259,7 @@ class _TourOverlayState extends State<_TourOverlay> with TickerProviderStateMixi
     // grows or a list that moves after the first measure used to leave the
     // frame beside the button (owner 07-12). Read on every painted frame.
     final anchor = _ready ? _step.anchor : null;
-    final live = anchor == null ? null : TourAnchor.rectOf(anchor)?.inflate(6);
+    final live = anchor == null ? null : TourAnchor.rectOf(anchor)?.inflate(_step.pad);
     if (live != null && _to != null) _to = live;
     final t = Curves.easeInOutCubic.transform(_move.value);
     if (_from == null) return _to;
@@ -271,15 +284,31 @@ class _TourOverlayState extends State<_TourOverlay> with TickerProviderStateMixi
             final media = MediaQuery.paddingOf(context);
             final size = MediaQuery.sizeOf(context);
             final below = hole == null || size.height - hole.bottom >= hole.top;
+            final beside = _step.beside && hole != null;
+            // Beside: on the side of the button that has the room.
+            final after = beside && size.width - hole.right >= hole.left;
             return Stack(children: [
               Positioned.fill(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: () {},
-                  child: CustomPaint(painter: _DimPainter(hole: hole, pulse: _pulse.value)),
+                  child: CustomPaint(painter: _DimPainter(hole: hole, pulse: _pulse.value, radius: _step.radius)),
                 ),
               ),
-              if (_ready && hole != null)
+              if (_ready && beside)
+                Positioned(
+                  left: after ? hole.right + 4 : null,
+                  right: after ? null : size.width - hole.left + 4,
+                  top: hole.center.dy - 9,
+                  child: FadeTransition(
+                    opacity: _enter,
+                    child: RotatedBox(
+                      quarterTurns: after ? 3 : 1,
+                      child: CustomPaint(size: const Size(18, 10), painter: _TailPainter(up: true, color: _TourCard.surface(context))),
+                    ),
+                  ),
+                )
+              else if (_ready && hole != null)
                 Positioned(
                   left: hole.center.dx - 9,
                   top: below ? hole.bottom + 4 : null,
@@ -292,10 +321,12 @@ class _TourOverlayState extends State<_TourOverlay> with TickerProviderStateMixi
               if (_ready)
                 Positioned.fill(
                   child: CustomSingleChildLayout(
-                    delegate: _CardLayout(hole: hole, safe: media, below: below),
+                    delegate: _CardLayout(hole: hole, safe: media, below: below, beside: beside, after: after),
                     child: ScaleTransition(
                       alignment: hole == null
                           ? Alignment.center
+                          : beside
+                          ? (after ? Alignment.centerLeft : Alignment.centerRight)
                           : (below ? Alignment.topCenter : Alignment.bottomCenter),
                       scale: Tween(begin: .92, end: 1.0).animate(
                           CurvedAnimation(parent: _enter, curve: const Interval(0, .45, curve: Curves.easeOutBack))),
@@ -327,7 +358,9 @@ class _TourOverlayState extends State<_TourOverlay> with TickerProviderStateMixi
 /// The card sits right next to the explained button: below it when there
 /// is more room there, else above; centred on the button, kept on screen.
 class _CardLayout extends SingleChildLayoutDelegate {
-  _CardLayout({required this.hole, required this.safe, required this.below});
+  _CardLayout({required this.hole, required this.safe, required this.below, this.beside = false, this.after = false});
+  final bool beside;
+  final bool after;
   final Rect? hole;
   final EdgeInsets safe;
   final bool below;
@@ -335,8 +368,13 @@ class _CardLayout extends SingleChildLayoutDelegate {
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints c) {
-    final width = math.min(c.maxWidth - 32, 360.0);
     final h = hole;
+    if (beside && h != null) {
+      final side = (after ? c.maxWidth - h.right : h.left) - _gap - 16;
+      final width = math.max(220.0, math.min(side, 360.0));
+      return BoxConstraints(minWidth: width, maxWidth: width, maxHeight: math.max(c.maxHeight - 32, 160));
+    }
+    final width = math.min(c.maxWidth - 32, 360.0);
     final room = h == null
         ? c.maxHeight - safe.vertical - 32
         : below
@@ -349,13 +387,19 @@ class _CardLayout extends SingleChildLayoutDelegate {
   Offset getPositionForChild(Size size, Size child) {
     final h = hole;
     if (h == null) return Offset((size.width - child.width) / 2, (size.height - child.height) / 2);
+    if (beside) {
+      final x = after ? h.right + _gap : h.left - _gap - child.width;
+      final y = (h.center.dy - child.height / 2).clamp(16.0, math.max(16.0, size.height - 16 - child.height)).toDouble();
+      return Offset(x.clamp(8.0, math.max(8.0, size.width - 8 - child.width)).toDouble(), y);
+    }
     final x = (h.center.dx - child.width / 2).clamp(16.0, math.max(16.0, size.width - 16 - child.width)).toDouble();
     final y = below ? h.bottom + _gap : h.top - _gap - child.height;
     return Offset(x, y.clamp(safe.top + 8, math.max(safe.top + 8, size.height - safe.bottom - 8 - child.height)).toDouble());
   }
 
   @override
-  bool shouldRelayout(_CardLayout old) => old.hole != hole || old.below != below || old.safe != safe;
+  bool shouldRelayout(_CardLayout old) =>
+      old.hole != hole || old.below != below || old.safe != safe || old.beside != beside || old.after != after;
 }
 
 class _TailPainter extends CustomPainter {
@@ -379,7 +423,8 @@ class _TailPainter extends CustomPainter {
 
 /// The dim layer with a snug spotlight on the button and a breathing ring.
 class _DimPainter extends CustomPainter {
-  _DimPainter({required this.hole, required this.pulse});
+  _DimPainter({required this.hole, required this.pulse, this.radius = 14});
+  final double radius;
   final Rect? hole;
   final double pulse;
 
@@ -391,7 +436,7 @@ class _DimPainter extends CustomPainter {
       canvas.drawPath(all, dim);
       return;
     }
-    final r = RRect.fromRectAndRadius(hole!, const Radius.circular(14));
+    final r = RRect.fromRectAndRadius(hole!, Radius.circular(radius));
     canvas.drawPath(Path.combine(PathOperation.difference, all, Path()..addRRect(r)), dim);
     canvas.drawRRect(
         r,
@@ -409,7 +454,7 @@ class _DimPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_DimPainter old) => old.hole != hole || old.pulse != pulse;
+  bool shouldRepaint(_DimPainter old) => old.hole != hole || old.pulse != pulse || old.radius != radius;
 }
 
 class _TourCard extends StatelessWidget {
@@ -506,10 +551,11 @@ class _TourCard extends StatelessWidget {
                 ),
               ),
             const Spacer(),
-            if (!last)
+            // A one-step explainer keeps its «تخطي» too (owner 13-12).
+            if (!last || count == 1)
               TextButton(
                 key: const Key('tour-skip'),
-                onPressed: onSkip,
+                onPressed: count == 1 ? onClose : onSkip,
                 child: Text(ar ? 'تخطي' : 'Skip',
                     style: TextStyle(fontFamily: _font, fontWeight: FontWeight.w700, color: soft)),
               ),

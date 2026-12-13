@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import '../../../../core/theme/app_theme.dart';
@@ -174,7 +175,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
     final ctrl = TextEditingController(
         text: Uri.tryParse(ref.read(serverBaseUrlProvider))?.host ?? '');
     var testing = false;
-    final saved = await showDialog<String>(
+    final saved = await showFyDialog<String>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDState) => AlertDialog(

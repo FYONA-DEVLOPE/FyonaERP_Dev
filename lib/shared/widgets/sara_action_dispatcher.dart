@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -377,7 +378,7 @@ class SaraActionDispatcher {
 
   void _showDialog(Map<String, dynamic> params) {
     if (!context.mounted) return;
-    showDialog(
+    showFyDialog(
       context: context,
       builder: (_) => AlertDialog(
         backgroundColor: const Color(0xFF171717),

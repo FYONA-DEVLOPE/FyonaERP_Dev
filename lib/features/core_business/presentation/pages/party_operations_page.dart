@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -242,7 +243,7 @@ class _PartyOperationsPageState extends ConsumerState<PartyOperationsPage> {
 
   Future<void> _pickCovered(List<Map<String, Object?>> invoices) async {
     final l10n = AppLocalizations.of(context);
-    final picked = await showModalBottomSheet<Map<String, Object?>>(
+    final picked = await showFySheet<Map<String, Object?>>(
       context: context,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(

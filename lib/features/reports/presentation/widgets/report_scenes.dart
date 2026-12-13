@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_sound.dart';
 import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 // Report opening gate (v2, 2026-11): one precise vector motion per report,
 // each with its own sound cues fired on the motion's keyframes.
@@ -130,6 +131,10 @@ class ReportSceneSound {
   bool _closed = false;
 
   Future<void> prepare() async {
+    if (DeskSound.on) {
+      // Computer: the cues are ready before the scene asks for them.
+      return DeskSound.warm([for (final cue in reportSceneCues(scene)) cue.asset]);
+    }
     try {
       if (defaultTargetPlatform == TargetPlatform.android &&
           await _channel.invokeMethod<bool>('canPlay') != true) {
@@ -172,6 +177,7 @@ class ReportSceneSound {
   /// Plays one short interface cue (e.g. the Personal report PDF is ready)
   /// with the same audio context and ringer/DND gate as the scene cues.
   static Future<void> playOnce(String asset, {double gain = volume}) async {
+    if (DeskSound.on) return DeskSound.play(asset, phone: gain);
     AudioPlayer? player;
     try {
       if (defaultTargetPlatform == TargetPlatform.android &&
@@ -208,6 +214,13 @@ class ReportSceneSound {
   /// A cue whose player is not ready yet is skipped: silence is better than
   /// a sound that lands late.
   void fire(int index) {
+    if (DeskSound.on) {
+      final cues = reportSceneCues(scene);
+      if (!_closed && index >= 0 && index < cues.length) {
+        unawaited(DeskSound.play(cues[index].asset, phone: volume));
+      }
+      return;
+    }
     final player = _players[index];
     if (_closed || player == null) return;
     unawaited(player.resume().catchError((_) {}));

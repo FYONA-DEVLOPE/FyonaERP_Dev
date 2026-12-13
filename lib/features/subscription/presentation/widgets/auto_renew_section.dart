@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_stripe/flutter_stripe.dart';
@@ -91,7 +92,7 @@ class _AutoRenewSectionState extends ConsumerState<AutoRenewSection> {
   }
 
   Future<void> _disable() async {
-    final confirm = await showDialog<bool>(
+    final confirm = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,

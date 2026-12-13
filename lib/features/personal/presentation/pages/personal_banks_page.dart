@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -707,7 +708,7 @@ class _PersonalBanksPageState extends ConsumerState<PersonalBanksPage> {
     return GestureDetector(
       onTap: () async {
         final grouped = _groupedByBank(bankAccs);
-        final result = await showModalBottomSheet<String>(
+        final result = await showFySheet<String>(
           context: context,
           isScrollControlled: true,
           backgroundColor: Colors.transparent,
@@ -1022,7 +1023,7 @@ class _HeroCard extends StatelessWidget {
   }
 
   void _showCurrencyPicker(BuildContext context) {
-    showModalBottomSheet(
+    showFySheet(
       context: context,
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),

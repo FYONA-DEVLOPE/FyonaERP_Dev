@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -132,7 +133,7 @@ class _PersonalTransactionsPageState extends ConsumerState<PersonalTransactionsP
     final now = DateTime.now();
     final l10n = AppLocalizations.of(context);
 
-    final picked = await showModalBottomSheet<DateTimeRange>(
+    final picked = await showFySheet<DateTimeRange>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
@@ -718,7 +719,7 @@ class _TransactionCard extends ConsumerWidget {
 
   static void _showOptions(BuildContext context, WidgetRef ref, PersonalTransaction t) {
     final l10n = AppLocalizations.of(context);
-    showModalBottomSheet(
+    showFySheet(
       context: context,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
@@ -736,7 +737,7 @@ class _TransactionCard extends ConsumerWidget {
               title: Text(l10n.translate('delete'), style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(ctx, 14), fontWeight: FontWeight.w600, color: AppColors.danger)),
               onTap: () async {
                 Navigator.pop(ctx);
-                final confirmed = await showDialog<bool>(
+                final confirmed = await showFyDialog<bool>(
                   context: context,
                   builder: (dCtx) => AlertDialog(
                     backgroundColor: AppColors.surface,

@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fyona_flutter/core/utils/document_number.dart';
@@ -51,7 +52,7 @@ class BusinessRecentOps extends ConsumerWidget {
                 ),
               ),
               const Spacer(),
-              GestureDetector(
+              DeskTap(
                 onTap: () => context.push(RouteNames.businessTransactions),
                 child: Text(
                   l10n.translate('viewAll'),
@@ -122,7 +123,7 @@ class _RecentTxTile extends ConsumerWidget {
       baseSub,
     ].where((e) => e.isNotEmpty).join('  •  ');
 
-    return GestureDetector(
+    return DeskTap(
       onTap: onTap,
       child: Container(
         margin: const EdgeInsets.only(bottom: 8),

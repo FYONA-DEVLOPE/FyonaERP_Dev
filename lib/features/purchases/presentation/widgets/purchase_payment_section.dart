@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import '../../../core_business/presentation/widgets/business_number_field.dart';
 import 'package:fyona_flutter/features/core_business/presentation/widgets/debt_section_picker.dart';
@@ -504,7 +505,7 @@ class _PurchasePaymentRow extends ConsumerWidget {
     final l10n = AppLocalizations.of(context);
     final ctrl = TextEditingController(
         text: row.exchangeRate > 0 ? _fmt(row.exchangeRate) : '');
-    final result = await showDialog<double>(
+    final result = await showFyDialog<double>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.translate('saleEditRate'),

@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import '../../../../shared/widgets/display_currency_picker.dart';
 import '../providers/peer_relay_provider.dart' show peerRevisionProvider;
 import 'dart:convert';
@@ -218,7 +219,7 @@ class _DebtNotificationsPageState extends ConsumerState<DebtNotificationsPage>
         return;
       }
       final l10n = AppLocalizations.of(context);
-      showDialog<void>(
+      showFyDialog<void>(
         context: context,
         builder: (ctx) => Consumer(
           builder: (_, r, _) {
@@ -1849,7 +1850,7 @@ class _DebtOperationDetailPageState
     }
     var confirmed = false;
     Future<Object?>? closed;
-    final ok = await showModalBottomSheet<bool>(
+    final ok = await showFySheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -2074,7 +2075,7 @@ class _DebtOperationDetailPageState
     final l10n = AppLocalizations.of(context);
     final linked = d['linked'] == true;
     var confirmed = false;
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => _guardLocalOperationDialog(AlertDialog(
         title: Text(l10n.translate('debtDeleteInvoice'),
@@ -2592,7 +2593,7 @@ class _DebtOperationDetailPageState
     final payments =
         ((d?['payments'] as List?) ?? const []).whereType<Map>().toList();
     final isCustomer = '${d?['perspective'] ?? 'customer'}' == 'customer';
-    showModalBottomSheet(
+    showFySheet(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) => _guardLocalOperationDialog(Container(

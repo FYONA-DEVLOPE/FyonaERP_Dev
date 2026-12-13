@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -10,7 +11,7 @@ import 'gold_providers.dart';
 import 'gold_theme.dart';
 
 Future<bool?> showGoldEntrySheet(BuildContext context, GoldEntryKind kind, GoldKarat karat) =>
-    showModalBottomSheet<bool>(
+    showFySheet<bool>(
       context: context,
       isScrollControlled: true,
       backgroundColor: GoldTheme.surface(context),

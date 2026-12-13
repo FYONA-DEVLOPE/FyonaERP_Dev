@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import '../../../branches/data/branch_scope.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -57,7 +58,7 @@ class EmployeeDetailPage extends ConsumerWidget {
                 ? null
                 : () async {
                     final linked = employee['status'] == 'linked';
-                    final yes = await showDialog<bool>(
+                    final yes = await showFyDialog<bool>(
                       context: context,
                       builder: (ctx) => AlertDialog(
                         title: const Text(
@@ -625,7 +626,7 @@ class EmployeeDetailPage extends ConsumerWidget {
     final amount = TextEditingController();
     final notes = TextEditingController();
     String currency = '${e['salary_currency'] ?? 'SAR'}';
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, set) => AlertDialog(
@@ -703,7 +704,7 @@ class EmployeeDetailPage extends ConsumerWidget {
     final amount = TextEditingController();
     String direction = 'employee_owes';
     String kind = 'charge';
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, set) => AlertDialog(

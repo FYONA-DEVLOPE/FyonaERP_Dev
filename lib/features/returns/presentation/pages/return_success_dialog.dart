@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fyona_flutter/core/utils/document_number.dart';
@@ -160,7 +161,7 @@ class _ReturnSuccessDialogState extends ConsumerState<ReturnSuccessDialog> {
 
   Future<void> _more() async {
     final l10n = AppLocalizations.of(context);
-    final picked = await showModalBottomSheet<String>(
+    final picked = await showFySheet<String>(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) => Container(

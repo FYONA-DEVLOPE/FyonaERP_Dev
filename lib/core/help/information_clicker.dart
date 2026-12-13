@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../router/app_router.dart';
 import '../../shared/providers/locale_provider.dart';
@@ -327,9 +328,19 @@ class _InformationClickerOverlayState
     );
     _entry = entry;
     _overlayKey.currentState?.insert(entry);
+    HardwareKeyboard.instance.addHandler(_keyCloses);
+  }
+
+  /// Any key closes the explainer (owner 13-12: on a computer a key, Space
+  /// or a click anywhere puts it away at once).
+  bool _keyCloses(KeyEvent event) {
+    if (_entry == null || event is! KeyDownEvent) return false;
+    _removeEntry();
+    return true;
   }
 
   void _removeEntry() {
+    HardwareKeyboard.instance.removeHandler(_keyCloses);
     final e = _entry;
     _entry = null;
     try {

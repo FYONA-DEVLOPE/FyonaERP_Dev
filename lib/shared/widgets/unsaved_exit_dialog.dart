@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/localization/app_localizations.dart';
@@ -12,7 +13,7 @@ enum UnsavedExitAction { keep, discard, cancel }
 /// Returns [UnsavedExitAction.cancel] when dismissed by tapping outside.
 Future<UnsavedExitAction> showUnsavedExitDialog(BuildContext context) async {
   final l10n = AppLocalizations.of(context);
-  final res = await showDialog<UnsavedExitAction>(
+  final res = await showFyDialog<UnsavedExitAction>(
     context: context,
     builder: (ctx) => AlertDialog(
       backgroundColor: AppColors.surface,

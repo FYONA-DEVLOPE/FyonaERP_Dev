@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -35,7 +36,7 @@ Future<bool> confirmEmployeeUnlink(
   String t(String a, String e) => ar ? a : e;
   container.read(employeeUnlinkBusyProvider(employeeId).notifier).state = true;
   try {
-    final yes = await showDialog<bool>(
+    final yes = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,

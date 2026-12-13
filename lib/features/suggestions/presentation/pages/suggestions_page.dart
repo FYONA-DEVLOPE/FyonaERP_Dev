@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
@@ -155,7 +157,7 @@ class _SuggestionsPageState extends ConsumerState<SuggestionsPage> {
   }
 
   void _showMediaPicker() {
-    showModalBottomSheet<void>(
+    showFySheet<void>(
       context: context,
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(
@@ -377,7 +379,7 @@ class _SuggestionsPageState extends ConsumerState<SuggestionsPage> {
   }
 
   void _showNewSuggestionSheet() {
-    showModalBottomSheet<void>(
+    showFySheet<void>(
       context: context,
       backgroundColor: AppColors.surface,
       // Scroll-controlled + keyboard-aware: without these the two text
@@ -503,7 +505,7 @@ class _SuggestionsPageState extends ConsumerState<SuggestionsPage> {
         Positioned(
           top: 4,
           right: 4,
-          child: GestureDetector(
+          child: DeskTap(
             onTap: () => setState(() {
               _images.removeAt(i);
               _imageNames.removeAt(i);
@@ -534,7 +536,7 @@ class _SuggestionsPageState extends ConsumerState<SuggestionsPage> {
         Positioned(
           top: 4,
           right: 4,
-          child: GestureDetector(
+          child: DeskTap(
             onTap: () => setState(() {
               _videos.removeAt(i);
               _videoNames.removeAt(i);
@@ -586,7 +588,7 @@ class _SuggestionsPageState extends ConsumerState<SuggestionsPage> {
           Positioned(
             top: 4,
             right: 4,
-            child: GestureDetector(
+            child: DeskTap(
               onTap: () => setState(() {
                 _audios.removeAt(i);
                 _audioNames.removeAt(i);
@@ -680,7 +682,7 @@ class _SuggestionsPageState extends ConsumerState<SuggestionsPage> {
           ),
         ),
         SizedBox(width: 6),
-        GestureDetector(
+        DeskTap(
           onTap: _submitting ? null : _showMediaPicker,
           child: Container(
             width: btnSize,
@@ -695,7 +697,7 @@ class _SuggestionsPageState extends ConsumerState<SuggestionsPage> {
           ),
         ),
         SizedBox(width: 4),
-        GestureDetector(
+        DeskTap(
           onTap: _isRecording ? _stopRecording : _startRecording,
           child: Container(
             width: btnSize,
@@ -748,7 +750,7 @@ class _SuggestionsPageState extends ConsumerState<SuggestionsPage> {
           SizedBox(width: 10),
           Expanded(child: _buildLiveWaveform()),
           SizedBox(width: 8),
-          GestureDetector(
+          DeskTap(
             onTap: _stopRecording,
             child: Container(
               width: 36,
@@ -821,7 +823,7 @@ class _TicketListState extends ConsumerState<_TicketList> {
                 style: TextStyle(
                     fontFamily: 'Cairo', color: AppColors.textDisabled)),
             SizedBox(height: 10),
-            GestureDetector(
+            DeskTap(
               onTap: () => ref.invalidate(mySuggestionsProvider),
               child: Container(
                 padding:
@@ -906,7 +908,7 @@ class _TicketTile extends StatelessWidget {
         : (ticket.title.isNotEmpty
               ? AppLocalizations.of(context).translate('suggestionsAudioRecording')
               : ticket.title);
-    return GestureDetector(
+    return DeskTap(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Container(
@@ -1046,7 +1048,7 @@ class _EmptyTickets extends StatelessWidget {
                     color: AppColors.textDisabled,
                     height: 1.6)),
             SizedBox(height: 18),
-            GestureDetector(
+            DeskTap(
               onTap: onCreate,
               child: Container(
                 padding: EdgeInsets.symmetric(horizontal: 18, vertical: 11),
@@ -1242,7 +1244,7 @@ class _NewSuggestionSheetState extends ConsumerState<_NewSuggestionSheet> {
               ),
               SizedBox(width: 12),
               Expanded(
-                child: GestureDetector(
+                child: DeskTap(
                   onTap: _submitting ? null : () => _submit(context),
                   child: AnimatedContainer(
                     duration: Duration(milliseconds: 150),
@@ -1326,7 +1328,7 @@ class _ChatScaffoldState extends ConsumerState<_ChatScaffold> {
                   style: TextStyle(
                       fontFamily: 'Cairo', color: AppColors.textDisabled)),
               SizedBox(height: 10),
-              GestureDetector(
+              DeskTap(
                 onTap: () =>
                     ref.invalidate(suggestionTicketProvider(widget.suggestionId)),
                 child: Container(
@@ -1381,7 +1383,7 @@ final (statusLabelText, statusColor) =
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      leading: GestureDetector(
+      leading: DeskTap(
         onTap: widget.onBack,
         child: Container(
           width: 38,
@@ -1415,7 +1417,7 @@ final (statusLabelText, statusColor) =
         ],
       ),
       actions: [
-        GestureDetector(
+        DeskTap(
           onTap: () => _showStatusDialog(context, status),
           child: Container(
             padding: EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -1457,7 +1459,7 @@ final (statusLabelText, statusColor) =
   }
 
   void _showStatusDialog(BuildContext context, String current) {
-    showModalBottomSheet<void>(
+    showFySheet<void>(
       context: context,
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(
@@ -1534,7 +1536,7 @@ class _StatusRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (labelText, color) = statusLabel(status);
-    return GestureDetector(
+    return DeskTap(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Container(
@@ -1688,7 +1690,7 @@ class _ChatListState extends ConsumerState<_ChatList> {
                 style: TextStyle(
                     fontFamily: 'Cairo', color: AppColors.textDisabled)),
             SizedBox(height: 10),
-            GestureDetector(
+            DeskTap(
               onTap: () =>
                   ref.invalidate(suggestionTicketProvider(widget.suggestionId)),
               child: Container(
@@ -1788,7 +1790,7 @@ class _ChatListState extends ConsumerState<_ChatList> {
   /// through the backend API.
   Future<void> _showOwnMessageActions(SuggestionReply r) async {
     HapticFeedback.lightImpact();
-    await showModalBottomSheet<void>(
+    await showFySheet<void>(
       context: context,
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(
@@ -2110,7 +2112,7 @@ class _SuggestionImageThumb extends ConsumerWidget {
           child: Icon(Icons.broken_image_outlined,
               color: AppColors.textPlaceholder),
         ),
-        data: (bytes) => GestureDetector(
+        data: (bytes) => DeskTap(
           onTap: () => showSuggestionImageFullScreen(context, bytes),
           child: ConstrainedBox(
             constraints: BoxConstraints(

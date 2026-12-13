@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
@@ -334,7 +336,7 @@ class _ReturnCreatePageState extends ConsumerState<ReturnCreatePage> {
     final l10n = AppLocalizations.of(context);
     final ctrl = TextEditingController(
         text: (_rate ?? 0) > 0 ? _fmt(_rate!) : '');
-    final result = await showDialog<double>(
+    final result = await showFyDialog<double>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -425,7 +427,7 @@ class _ReturnCreatePageState extends ConsumerState<ReturnCreatePage> {
   Future<void> _showNoFunds() {
     final l10n = AppLocalizations.of(context);
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return showDialog<void>(
+    return showFyDialog<void>(
       context: context,
       barrierColor: Colors.black.withAlpha(dark ? 120 : 70),
       builder: (ctx) => Dialog(
@@ -506,7 +508,7 @@ class _ReturnCreatePageState extends ConsumerState<ReturnCreatePage> {
 
   Future<String?> _askOverdraft({bool canRemember = true}) {
     final l10n = AppLocalizations.of(context);
-    return showDialog<String>(
+    return showFyDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -647,7 +649,7 @@ class _ReturnCreatePageState extends ConsumerState<ReturnCreatePage> {
     final targetKind = isSaleInvoice ? 'sale_return' : 'purchase_return';
     final targetLabel =
         l10n.translate(isSaleInvoice ? 'retCustomerReturn' : 'retSupplierReturn');
-    final go = await showDialog<bool>(
+    final go = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -818,7 +820,7 @@ class _ReturnCreatePageState extends ConsumerState<ReturnCreatePage> {
       ref.invalidate(businessRecentProvider);
       ref.invalidate(businessAccountsProvider);
       ref.invalidate(returnAccountsProvider);
-      final choice = await showDialog<String>(
+      final choice = await showFyDialog<String>(
         context: context,
         barrierDismissible: false,
         builder: (_) => ReturnSuccessDialog(result: res, isSale: _isSale),
@@ -1347,7 +1349,7 @@ class _PickerField extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return DeskTap(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
@@ -1407,7 +1409,7 @@ class _Stepper extends StatelessWidget {
   }
 
   Widget _btn(IconData icon, VoidCallback? onTap) {
-    return GestureDetector(
+    return DeskTap(
       onTap: onTap,
       child: Container(
         width: 34,

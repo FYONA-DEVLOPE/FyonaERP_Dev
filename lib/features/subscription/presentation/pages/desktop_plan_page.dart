@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -233,7 +234,7 @@ class DeskGlassBack extends StatelessWidget {
         message: AppLocalizations.of(context).translate('back'),
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
-          child: GestureDetector(
+          child: DeskTap(
             key: const ValueKey('desk-glass-back'),
             onTap: onTap,
             child: Container(

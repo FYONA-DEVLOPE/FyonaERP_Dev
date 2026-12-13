@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -67,7 +69,7 @@ Future<({String name, String group})?> _promptCustomUnit(
   final isAr = Localizations.localeOf(context).languageCode == 'ar';
   final tc = TextEditingController(text: initial);
   String group = 'count';
-  final ok = await showDialog<bool>(
+  final ok = await showFyDialog<bool>(
     context: context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setSt) => AlertDialog(
@@ -277,7 +279,7 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
 
   Future<void> _chooseImage() async {
     final l10n = AppLocalizations.of(context);
-    await showModalBottomSheet(
+    await showFySheet(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) => Container(
@@ -529,7 +531,7 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
     final field = '${payload['field'] ?? 'barcode'}';
     if (conflictId.isEmpty || !mounted) return false;
     final l10n = AppLocalizations.of(context);
-    final move = await showDialog<bool>(
+    final move = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.translate('invCodeConflictTitle'),
@@ -748,7 +750,7 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
       child =
           Icon(Icons.add_a_photo_outlined, color: AppColors.textSecondary);
     }
-    return GestureDetector(
+    return DeskTap(
       onTap: _chooseImage,
       child: Column(
         children: [
@@ -781,7 +783,7 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
     for (final u in _unitsWith(ref.watch(customUnitsProvider))) {
       if (u.name == name) desc = _unitSubtitle(l10n, u);
     }
-    return GestureDetector(
+    return DeskTap(
       onTap: () => _pickUnit(ctrl),
       child: InputDecorator(
         decoration: InputDecoration(
@@ -852,7 +854,7 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
       inputFormatters: [AmountInputFormatter()],
       decoration: InputDecoration(
         labelText: label,
-        suffixIcon: GestureDetector(
+        suffixIcon: DeskTap(
           onTap: () async {
             final c = await _pickCurrency(currency);
             if (c != null) onCurrency(c);
@@ -1041,7 +1043,7 @@ class _UnitsSectionState extends ConsumerState<_UnitsSection> {
     final sale = TextEditingController();
     final bc = TextEditingController();
     String desc = '';
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSt) => AlertDialog(
@@ -1050,7 +1052,7 @@ class _UnitsSectionState extends ConsumerState<_UnitsSection> {
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               // Pick from a ready list; the meaning shows under the name.
-              GestureDetector(
+              DeskTap(
                 onTap: () async {
                   final baseGroup = _groupOf(ref, widget.baseUnit);
                   final picked =
@@ -1351,7 +1353,7 @@ class _PricesSectionState extends ConsumerState<_PricesSection> {
     if (available.isEmpty) return;
     String cur = available.first;
     final price = TextEditingController();
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSt) => AlertDialog(

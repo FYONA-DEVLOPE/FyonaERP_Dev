@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_sound.dart';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -61,6 +62,7 @@ class ScanSfx {
   /// Preloads both sounds. Call early (e.g. when the camera page opens) so
   /// the first beep fires exactly at the decode moment, not ~100ms later.
   static Future<void> warmUp() async {
+    if (DeskSound.on) return;
     if (_warmed) return;
     _warmed = true;
     try {
@@ -119,6 +121,7 @@ class ScanSfx {
   // The player is created only after the gate passes (static players are
   // lazy; a muted phone or a test never opens their platform streams).
   static Future<void> _cue(AudioPlayer Function() player, String src) async {
+    if (DeskSound.on) return DeskSound.play(src);
     if (!await _soundOn()) return;
     final p = player();
     if (_cueReady.add(src)) {
@@ -142,6 +145,7 @@ class ScanSfx {
   static Future<void> crystal() => _fire(_eq, _crystalSrc);
 
   static Future<void> _fire(AudioPlayer p, String src) async {
+    if (DeskSound.on) return DeskSound.play(src);
     await warmUp();
     try {
       await p.seek(Duration.zero);

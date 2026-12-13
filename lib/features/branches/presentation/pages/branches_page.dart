@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -491,7 +493,7 @@ class BranchesPage extends ConsumerWidget {
     WidgetRef ref,
     AppLocalizations l10n,
   ) async {
-    final result = await showDialog<_BranchEditResult>(
+    final result = await showFyDialog<_BranchEditResult>(
       context: context,
       builder: (_) => _BranchEditDialog(l10n: l10n),
     );
@@ -523,7 +525,7 @@ class BranchesPage extends ConsumerWidget {
     AppLocalizations l10n,
     Map<String, dynamic> b,
   ) async {
-    final result = await showDialog<_BranchEditResult>(
+    final result = await showFyDialog<_BranchEditResult>(
       context: context,
       builder: (_) => _BranchEditDialog(
         l10n: l10n,
@@ -580,7 +582,7 @@ class BranchesPage extends ConsumerWidget {
       }
       return;
     }
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
@@ -645,7 +647,7 @@ class BranchesPage extends ConsumerWidget {
     AppLocalizations l10n,
     Map<String, dynamic> b,
   ) async {
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
@@ -686,7 +688,7 @@ class BranchesPage extends ConsumerWidget {
       reason: l10n.translate('branchResetBio'),
     );
     if (!verified || !context.mounted) return;
-    showDialog(
+    showFyDialog(
       context: context,
       barrierDismissible: false,
       // The same motion and sound as the reset of the whole business
@@ -737,7 +739,7 @@ class BranchesPage extends ConsumerWidget {
       }
       return;
     }
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
@@ -905,7 +907,7 @@ class _BranchEditDialogState extends State<_BranchEditDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            GestureDetector(
+            DeskTap(
               onTap: _pick,
               child: Container(
                 width: 86,

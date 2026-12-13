@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -68,7 +70,7 @@ class _SaleItemsSectionState extends ConsumerState<SaleItemsSection> {
           break;
         }
       }
-      final picked = await showModalBottomSheet<Map<String, dynamic>>(
+      final picked = await showFySheet<Map<String, dynamic>>(
         context: context,
         backgroundColor: Colors.transparent,
         builder: (_) => _UnitPickerSheet(
@@ -219,7 +221,7 @@ class _SaleItemsSectionState extends ConsumerState<SaleItemsSection> {
   Future<String?> _promptUnitName(BuildContext context) async {
     final l10n = AppLocalizations.of(context);
     final ctrl = TextEditingController();
-    return showDialog<String>(
+    return showFyDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
@@ -329,7 +331,7 @@ class _SaleItemsSectionState extends ConsumerState<SaleItemsSection> {
           duration: const Duration(milliseconds: 350), alignment: 0.5);
     }
     final l10n = AppLocalizations.of(ctx);
-    showDialog(
+    showFyDialog(
       context: ctx,
       builder: (dctx) => AlertDialog(
         content: Text(l10n.translate('invCurrencyRequired'),
@@ -373,7 +375,7 @@ class _SaleItemsSectionState extends ConsumerState<SaleItemsSection> {
       } catch (_) {}
     }
     final l10n = AppLocalizations.of(context);
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDState) => QuickProductDialog(
@@ -535,7 +537,7 @@ class _SaleItemsSectionState extends ConsumerState<SaleItemsSection> {
                 ],
                 if (save && ws.expiry) ...[
                   const SizedBox(height: 8),
-                  GestureDetector(
+                  DeskTap(
                     onTap: () async {
                       final now = DateTime.now();
                       final picked = await showDatePicker(
@@ -1018,7 +1020,7 @@ class _LineRow extends ConsumerWidget {
           const SizedBox(height: 4),
           Row(
             children: [
-              GestureDetector(
+              DeskTap(
                 onTap: () => _changeUnit(context, ref),
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -1107,7 +1109,7 @@ class _LineRow extends ConsumerWidget {
         }
       }
       final invCur = ref.read(saleDraftProvider).currency;
-      final picked = await showModalBottomSheet<Map<String, dynamic>>(
+      final picked = await showFySheet<Map<String, dynamic>>(
         context: context,
         backgroundColor: Colors.transparent,
         builder: (_) => _UnitPickerSheet(

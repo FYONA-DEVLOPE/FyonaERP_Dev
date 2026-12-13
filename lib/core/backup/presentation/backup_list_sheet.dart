@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 
 import '../../localization/app_localizations.dart';
@@ -77,7 +78,7 @@ class BackupListSheet extends StatefulWidget {
       Widget? header,
       BackupListLoad? reload}) {
     numberBackupItems(items);
-    return showModalBottomSheet<BackupListItem>(
+    return showFySheet<BackupListItem>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.background,
@@ -202,7 +203,7 @@ class _BackupListSheetState extends State<BackupListSheet> {
   Future<void> _delete() async {
     final del = widget.onDelete;
     if (del == null || _picked.isEmpty) return;
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         icon: const Icon(Icons.delete_forever_rounded, color: AppColors.danger, size: 34),

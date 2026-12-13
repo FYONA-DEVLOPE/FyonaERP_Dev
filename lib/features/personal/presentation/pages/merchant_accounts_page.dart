@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import '../providers/peer_relay_provider.dart' show peerRevisionProvider;
 import 'package:flutter/material.dart';
 import '../../../../core/utils/currency_formatter.dart';
@@ -292,7 +293,7 @@ class _MerchantAccountsPageState extends ConsumerState<MerchantAccountsPage> {
   }
 
   void _showRequests(AppLocalizations l10n) {
-    showModalBottomSheet(
+    showFySheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -503,7 +504,7 @@ class _MerchantAccountsPageState extends ConsumerState<MerchantAccountsPage> {
     final name = _merchantDisplay(inv);
     final number = formatIntlPhone('${inv['merchant_phone'] ?? ''}');
     final isSupplier = '${inv['kind']}' == 'supplier';
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.translate('merchantConfirmLinkTitle'),
@@ -663,7 +664,7 @@ class _MerchantAccountsPageState extends ConsumerState<MerchantAccountsPage> {
       }
     }
     final name = '${m?['merchant_name'] ?? ''}'.trim();
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
@@ -789,7 +790,7 @@ class _MerchantPartnerPageState extends ConsumerState<MerchantPartnerPage> {
     final row = _debtRows.isNotEmpty ? _debtRows.first : null;
     final ccy = '${row?['currency'] ?? 'SAR'}';
     final ctrl = TextEditingController();
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(l10n.translate('merchantRecordPay'),

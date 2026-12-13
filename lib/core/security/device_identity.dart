@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Platform;
 
+import 'package:crypto/crypto.dart' show sha256;
+import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -18,11 +20,17 @@ class DeviceHardwareInfo {
   final String os;
   final String osVersion;
 
+  /// What the system gives this app to tell this machine from every other
+  /// one (Android: the app-scoped ANDROID_ID). Never shown, never sent as
+  /// it is: see [DeviceKeyIdentity.hardwareId].
+  final String machine;
+
   const DeviceHardwareInfo({
     required this.name,
     required this.model,
     required this.os,
     required this.osVersion,
+    this.machine = '',
   });
 
   factory DeviceHardwareInfo.fromMap(Map<dynamic, dynamic> map) =>
@@ -31,6 +39,7 @@ class DeviceHardwareInfo {
         model: (map['model'] ?? '').toString(),
         os: (map['os'] ?? '').toString(),
         osVersion: (map['os_version'] ?? '').toString(),
+        machine: (map['machine'] ?? '').toString().trim(),
       );
 }
 
@@ -44,6 +53,10 @@ class DeviceDescriptor {
   final String osVersion;
   final String appVersion;
 
+  /// The machine itself (not the install): see
+  /// [DeviceKeyIdentity.hardwareId]. Null when the system gives none.
+  final String? hardwareId;
+
   const DeviceDescriptor({
     required this.id,
     required this.publicKey,
@@ -52,9 +65,11 @@ class DeviceDescriptor {
     required this.os,
     required this.osVersion,
     required this.appVersion,
+    this.hardwareId,
   });
 
   Map<String, dynamic> toJson() => {
+        if (hardwareId != null) 'hardware_id': hardwareId,
         'id': id,
         'public_key': publicKey,
         'name': name,
@@ -97,6 +112,35 @@ abstract class DeviceKeyIdentity {
 
   Future<DeviceHardwareInfo> deviceInfo();
 
+  /// Last resolved [hardwareId], for the HTTP interceptor
+  /// (`X-Device-Hardware`).
+  static String? cachedHardwareId;
+
+  /// The machine's own identity (owner 13-12): the same after the app is
+  /// installed again — which [deviceId] and the key are not — so the server
+  /// knows the main phone as the main phone instead of asking it to verify
+  /// and listing it once more. A SHA-256 of an identifier the system gives
+  /// to this app on this machine; the identifier itself never leaves it.
+  Future<String?> hardwareId() async {
+    final known = cachedHardwareId;
+    if (known != null) return known;
+    try {
+      final raw = await machineIdentifier();
+      if (raw == null || raw.trim().length < 8) return null;
+      return cachedHardwareId = sha256
+          .convert(utf8.encode('fyona-machine-v1|${Platform.operatingSystem}|${raw.trim()}'))
+          .toString();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// The system's identifier of this machine for this app (null: none).
+  Future<String?> machineIdentifier() async {
+    final machine = (await deviceInfo()).machine;
+    return machine.isEmpty ? null : machine;
+  }
+
   /// Signs the contract proof string for [nonce]/[purpose].
   Future<String> signProof({required String nonce, required String purpose}) async {
     final id = await deviceId();
@@ -115,6 +159,7 @@ abstract class DeviceKeyIdentity {
       os: info.os,
       osVersion: info.osVersion,
       appVersion: DeviceIdentity.appVersion ?? '',
+      hardwareId: await hardwareId(),
     );
   }
 }
@@ -155,7 +200,30 @@ class NativeDeviceKeyIdentity extends DeviceKeyIdentity {
       await _storage.write(key: storageKey, value: id);
     }
     DeviceKeyIdentity.cachedDeviceId = id;
+    unawaited(hardwareId());
     return id;
+  }
+
+  static const _machineKey = 'fyona_machine_v1';
+
+  @override
+  Future<String?> machineIdentifier() async {
+    final reported = await super.machineIdentifier();
+    if (reported != null) return reported;
+    if (!Platform.isIOS) return null;
+    // iPhone: the Keychain outlives the app (an uninstall leaves it), so a
+    // value kept there names this phone for good; the vendor identifier is
+    // only its first value (it changes once every app of the vendor is gone).
+    var kept = await _storage.read(key: _machineKey);
+    if (kept == null || kept.isEmpty) {
+      String? vendor;
+      try {
+        vendor = (await DeviceInfoPlugin().iosInfo).identifierForVendor;
+      } catch (_) {}
+      kept = (vendor == null || vendor.trim().isEmpty) ? const Uuid().v4() : vendor.trim();
+      await _storage.write(key: _machineKey, value: kept);
+    }
+    return kept;
   }
 
   @override

@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -126,7 +127,7 @@ class _CustomFieldsPageState extends ConsumerState<CustomFieldsPage> {
   }
 
   void _showFieldDialog({bool edit = false}) {
-    showDialog(
+    showFyDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,

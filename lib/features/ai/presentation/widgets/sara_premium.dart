@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui';
@@ -256,7 +257,7 @@ class _SaraFirstEncounterState extends State<SaraFirstEncounter> with SingleTick
   void dispose() { _controller.dispose(); super.dispose(); }
   @override
   Widget build(BuildContext context) => Semantics(label: widget.arabic ? 'ترحيب سارة، المس للتخطي' : 'Sara welcome. Tap to skip',
-    child: GestureDetector(behavior: HitTestBehavior.opaque,
+    child: DeskTap(behavior: HitTestBehavior.opaque,
       onTap: () => _controller.animateTo(1, duration: const Duration(milliseconds: 180), curve: Curves.easeOutCubic),
       child: LayoutBuilder(builder: (context, box) => AnimatedBuilder(animation: _controller, builder: (context, _) {
         final t = _controller.value;

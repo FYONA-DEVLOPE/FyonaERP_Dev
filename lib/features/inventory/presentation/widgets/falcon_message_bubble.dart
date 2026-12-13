@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../providers/falcon_reply_controller.dart';
@@ -68,7 +69,7 @@ class FalconMessageBubbleState extends State<FalconMessageBubble> {
             child: widget.message.phase == FalconReplyPhase.completed
                 ? const FalconMark(26) : null),
           const SizedBox(width: 8),
-          Expanded(child: GestureDetector(
+          Expanded(child: DeskTap(
             onTap: () => widget.onCopy(widget.message.displayedText),
             child: DecoratedBox(
               decoration: BoxDecoration(

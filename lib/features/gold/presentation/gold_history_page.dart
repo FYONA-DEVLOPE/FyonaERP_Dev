@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' as intl;
@@ -80,7 +81,7 @@ class _Row extends ConsumerWidget {
         IconButton(
           icon: Icon(Icons.delete_outline_rounded, color: GoldTheme.muted(context)),
           onPressed: () async {
-            final ok = await showDialog<bool>(
+            final ok = await showFyDialog<bool>(
               context: context,
               builder: (c) => AlertDialog(
                 backgroundColor: GoldTheme.surface(c),

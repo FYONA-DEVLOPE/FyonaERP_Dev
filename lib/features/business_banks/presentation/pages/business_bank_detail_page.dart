@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import '../../../employees/presentation/providers/employee_providers.dart';
@@ -54,7 +55,7 @@ class _BusinessBankDetailPageState
         .map((a) => a.id)
         .toList();
     if (ids.isEmpty) return;
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
@@ -211,7 +212,7 @@ class _BusinessBankDetailPageState
         (!source.isLocal || ref.read(employeeCanProvider('banks.details')));
     if (!canExport()) return;
 
-    showDialog(
+    showFyDialog(
       context: context,
       barrierDismissible: false,
       builder: (_) => const Center(child: DotsLoader()),

@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -489,7 +490,7 @@ class _BudgetDetailPageState extends ConsumerState<BudgetDetailPage> {
   Future<void> _showBudgetPdf(BuildContext context) async {
     final l10n = AppLocalizations.of(context);
     final nav = Navigator.of(context);
-    showDialog(
+    showFyDialog(
       context: context,
       barrierDismissible: false,
       builder: (_) => Center(child: DotsLoader()),
@@ -518,7 +519,7 @@ class _BudgetDetailPageState extends ConsumerState<BudgetDetailPage> {
   void _showCategoryInvoice(BuildContext context, BudgetCategory cat, List<PersonalTransaction> txs) {
     final color = _colorForCategory(cat.name, cat.type);
     final convertedSpent = _convertedCatSpent[cat.name] ?? 0;
-    showModalBottomSheet(
+    showFySheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -1294,7 +1295,7 @@ class _CategoryInvoiceSheet extends StatelessWidget {
   Future<void> _previewCategoryPdf(BuildContext context) async {
     final l10n = AppLocalizations.of(context);
     final nav = Navigator.of(context);
-    showDialog(
+    showFyDialog(
       context: context,
       barrierDismissible: false,
       builder: (_) => Center(child: DotsLoader()),

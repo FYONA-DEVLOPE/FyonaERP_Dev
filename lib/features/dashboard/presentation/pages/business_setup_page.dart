@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import '../../../branches/data/branch_api.dart' show branchApiProvider;
 import '../../../branches/data/branch_epoch.dart';
 import 'package:flutter/material.dart';
@@ -123,7 +124,7 @@ class _BusinessSetupPageState extends ConsumerState<BusinessSetupPage> {
 
   /// ✕: leave the questions → every feature.
   Future<void> _exit() async {
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,

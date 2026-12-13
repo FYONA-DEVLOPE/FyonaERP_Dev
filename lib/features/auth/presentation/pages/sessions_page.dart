@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -292,7 +293,7 @@ class _SessionsPageState extends ConsumerState<SessionsPage> {
     if (!await _requireOnline()) return;
     if (!mounted) return;
     final controller = TextEditingController(text: session.customName ?? '');
-    final name = await showDialog<String>(
+    final name = await showFyDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,

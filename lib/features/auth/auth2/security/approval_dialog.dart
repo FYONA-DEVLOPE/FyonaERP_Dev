@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -18,7 +19,7 @@ String formatApprovalTime(DateTime t) {
 /// Shows the primary-device approval popup. Returns true when the attempt
 /// was denied.
 Future<bool?> showApprovalDialog(BuildContext context, PendingApproval approval) {
-  return showDialog<bool>(
+  return showFyDialog<bool>(
     context: context,
     barrierDismissible: false,
     builder: (_) => ApprovalDialog(approval: approval),

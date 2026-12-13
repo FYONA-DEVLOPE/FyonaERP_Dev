@@ -97,6 +97,8 @@ class _MediaImageState extends ConsumerState<MediaImage> {
     if (old.mediaRef != widget.mediaRef) {
       _file = null;
       _tried = false;
+      _attempt = 0;
+      _retry?.cancel();
     }
   }
 
@@ -110,7 +112,38 @@ class _MediaImageState extends ConsumerState<MediaImage> {
       file = await sync.ensureLocal(widget.mediaRef, widget.section,
           linkId: widget.linkId, mime: 'image/jpeg');
     }
-    if (mounted && file != null) setState(() => _file = file);
+    if (!mounted) return;
+    if (file != null) {
+      setState(() => _file = file);
+      return;
+    }
+    // Not there yet: the device that added the picture may still be sending
+    // it. Ask again by itself (owner 13-12: a product picture set on the
+    // phone stayed an icon on the computer until the page was reopened).
+    if (_attempt >= _retryAfter.length) return;
+    _retry?.cancel();
+    _retry = Timer(_retryAfter[_attempt++], () {
+      if (!mounted) return;
+      _tried = false;
+      unawaited(_load());
+    });
+  }
+
+  static const _retryAfter = [
+    Duration(seconds: 3),
+    Duration(seconds: 8),
+    Duration(seconds: 20),
+    Duration(seconds: 45),
+    Duration(minutes: 2),
+    Duration(minutes: 5),
+  ];
+  int _attempt = 0;
+  Timer? _retry;
+
+  @override
+  void dispose() {
+    _retry?.cancel();
+    super.dispose();
   }
 
   @override

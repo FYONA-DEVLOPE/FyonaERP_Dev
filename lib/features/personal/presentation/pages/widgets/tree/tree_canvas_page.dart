@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -214,7 +215,7 @@ class _TreeCanvasPageState extends ConsumerState<TreeCanvasPage> {
   }
 
   void _showMoveDialog(FinancialTreeNode node) {
-    showDialog(
+    showFyDialog(
       context: context,
       builder: (_) => TreeMoveDialog(node: node),
     );
@@ -222,7 +223,7 @@ class _TreeCanvasPageState extends ConsumerState<TreeCanvasPage> {
 
   Future<void> _confirmDelete(FinancialTreeNode node) async {
     final hasChildren = ref.read(financialTreeProvider).nodes.any((c) => c.parentId == node.id);
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
@@ -281,7 +282,7 @@ class _TreeCanvasPageState extends ConsumerState<TreeCanvasPage> {
     if (!mounted) return;
     final translations = _buildTranslations();
     try {
-      showDialog<void>(context: context, barrierDismissible: false, builder: (_) => const _ExportLoading());
+      showFyDialog<void>(context: context, barrierDismissible: false, builder: (_) => const _ExportLoading());
       final snapshot = ref.read(financialTreeProvider.notifier).buildSnapshot();
       final bytes = await FinancialTreeReportPdfGenerator.generate(
         snapshot: snapshot, preset: preset, translations: translations,
@@ -361,7 +362,7 @@ class _TreeCanvasPageState extends ConsumerState<TreeCanvasPage> {
           IconButton(
             tooltip: _tr('treeSettings'),
             icon:  Icon(Icons.settings_outlined, color: AppColors.textSecondary, size: 22),
-            onPressed: () => showModalBottomSheet<void>(
+            onPressed: () => showFySheet<void>(
               context: context,
               isScrollControlled: true,
               backgroundColor: Colors.transparent,

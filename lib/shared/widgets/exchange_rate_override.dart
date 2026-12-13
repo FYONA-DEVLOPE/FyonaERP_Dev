@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -186,7 +187,7 @@ class ExchangeRateOverrideLine extends StatelessWidget {
     final current = _rate;
     final initial =
         current == null ? '' : fmtRate(inverted ? 1 / current : current);
-    final result = await showModalBottomSheet<_RateEdit>(
+    final result = await showFySheet<_RateEdit>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,

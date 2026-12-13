@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 import '../../../../shared/widgets/link_lookup_result.dart';
 import 'package:flutter/material.dart';
@@ -258,7 +259,7 @@ class _EmployeeLinkSettingsState extends ConsumerState<EmployeeLinkSettings> {
         return;
       }
       setState(() => _warning = null);
-      final accepted = await showDialog<bool>(
+      final accepted = await showFyDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           backgroundColor: AppColors.surface,

@@ -90,6 +90,9 @@ class AuthDevice(Base):
     # Computer edition (owner 11-12): this computer proved the account's
     # number by a code before entering a workspace.
     desktop_verified_at = Column(DateTime(timezone=True), nullable=True)
+    # The machine itself (owner 13-12): the same value after the app is
+    # installed again, so the machine keeps its place, trust and «main».
+    hardware_id = Column(String(64), nullable=True, index=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
 

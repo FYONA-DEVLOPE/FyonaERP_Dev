@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -182,7 +183,7 @@ class _NotificationListPageState extends ConsumerState<NotificationListPage>
     Widget tab(String label, int count, int index, IconData icon) {
       final active = _tab == index;
       return Expanded(
-        child: GestureDetector(
+        child: DeskTap(
           onTap: () => setState(() => _tab = index),
           child: Container(
             padding: EdgeInsets.symmetric(vertical: 10),
@@ -283,7 +284,7 @@ class _NotificationListPageState extends ConsumerState<NotificationListPage>
 
     final isHighlighted = widget.notifId != null && notif.id == widget.notifId;
 
-    return GestureDetector(
+    return DeskTap(
       onTap: () => _onNotifTap(notif),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 500),

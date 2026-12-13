@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -22,7 +23,7 @@ Future<String?> showBankEditSheet(
   Future<void> Function(String newName)? onRename,
   Iterable<String> currencies = const [],
 }) {
-  return showModalBottomSheet<String>(
+  return showFySheet<String>(
     context: context,
     isScrollControlled: true,
     backgroundColor: AppColors.surface,

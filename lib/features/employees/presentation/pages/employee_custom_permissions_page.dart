@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../data/employee_permissions.dart';
@@ -29,7 +30,7 @@ class _State extends State<EmployeeCustomPermissionsPage> {
     super.dispose();
   }
 
-  Future<bool?> _confirm() => showDialog<bool>(
+  Future<bool?> _confirm() => showFyDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       backgroundColor: AppColors.surface,

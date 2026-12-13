@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -395,7 +396,7 @@ class _ReceiptDesignEditorPageState extends ConsumerState<ReceiptDesignEditorPag
   Widget _colorChip(String label, Color color, ValueChanged<Color> onChanged) {
     return GestureDetector(
       onTap: () async {
-        final picked = await showDialog<Color>(
+        final picked = await showFyDialog<Color>(
           context: context,
           builder: (ctx) => _ColorPickerDialog(initial: color, label: label),
         );

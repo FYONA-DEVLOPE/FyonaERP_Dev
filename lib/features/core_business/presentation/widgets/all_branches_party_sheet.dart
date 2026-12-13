@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../core/localization/app_localizations.dart';
@@ -9,7 +10,7 @@ import 'debt_widgets.dart';
 Future<void> showAllBranchesPartySheet(
   BuildContext context,
   Map<String, dynamic> party,
-) => showModalBottomSheet<void>(
+) => showFySheet<void>(
   context: context,
   showDragHandle: true,
   backgroundColor: AppColors.surface,

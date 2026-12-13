@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -228,7 +229,7 @@ class _PersonalRecurringPageState extends ConsumerState<PersonalRecurringPage> w
   }
 
   void _showActions(RecurringTransaction rt) {
-    showModalBottomSheet(
+    showFySheet(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) => _ActionSheet(
@@ -273,7 +274,7 @@ class _PersonalRecurringPageState extends ConsumerState<PersonalRecurringPage> w
   }
 
   void _showPostponeDialog(RecurringTransaction rt) {
-    showModalBottomSheet(
+    showFySheet(
       context: context,
       backgroundColor: Colors.transparent,
       builder: (ctx) => Container(
@@ -320,7 +321,7 @@ class _PersonalRecurringPageState extends ConsumerState<PersonalRecurringPage> w
   }
 
   void _confirmDelete(RecurringTransaction rt) {
-    showDialog(
+    showFyDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(AppLocalizations.of(context).translate('deleteRecurringTitle'), style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.bold)),

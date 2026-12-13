@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -466,7 +467,7 @@ class _Tab extends StatelessWidget {
       selected: active,
       button: true,
       label: item.label,
-      child: GestureDetector(
+      child: DeskTap(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Center(

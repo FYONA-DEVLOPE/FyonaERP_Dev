@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -46,7 +47,7 @@ class _BranchInvitationsPageState extends ConsumerState<BranchInvitationsPage>
       if (match.isEmpty) return;
       final inv = match.first;
       final l10n = AppLocalizations.of(context);
-      final accept = await showDialog<bool>(
+      final accept = await showFyDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           backgroundColor: AppColors.surface,
@@ -400,7 +401,7 @@ class _BranchInvitationsPageState extends ConsumerState<BranchInvitationsPage>
       String? phone;
       String? code;
       bool canTransfer = false;
-      final result = await showModalBottomSheet<bool>(
+      final result = await showFySheet<bool>(
         context: context,
         isScrollControlled: true,
         backgroundColor: AppColors.surface,

@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1689,7 +1690,7 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
                       Positioned(
                         top: 4,
                         left: 4,
-                        child: GestureDetector(
+                        child: DeskTap(
                           onTap: () => setState(() => _proofFiles.removeAt(i)),
                           child: Container(
                             width: 22,

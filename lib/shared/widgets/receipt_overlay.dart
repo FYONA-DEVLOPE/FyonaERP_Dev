@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,7 +19,7 @@ class ReceiptOverlay extends ConsumerStatefulWidget {
   const ReceiptOverlay({super.key, required this.data, this.config});
 
   static Future<void> show(BuildContext context, ReceiptData data, {DocumentConfig? config}) {
-    return showModalBottomSheet(
+    return showFySheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,

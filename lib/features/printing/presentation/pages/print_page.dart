@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -238,7 +240,7 @@ class _InvoicePrintPageState extends ConsumerState<InvoicePrintPage> {
 
   Future<void> _confirmDuplicate({required bool test}) async {
     final l10n = AppLocalizations.of(context);
-    final again = await showDialog<bool>(
+    final again = await showFyDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         backgroundColor: AppColors.surface,
@@ -269,7 +271,7 @@ class _InvoicePrintPageState extends ConsumerState<InvoicePrintPage> {
     final user = TextEditingController();
     final pass = TextEditingController();
     var ipp = false;
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
         builder: (c, set) => AlertDialog(
@@ -509,7 +511,7 @@ class _InvoicePrintPageState extends ConsumerState<InvoicePrintPage> {
       child: Row(children: [
         for (final p in PrintPaper.values) ...[
           Expanded(
-            child: GestureDetector(
+            child: DeskTap(
               onTap: _busy
                   ? null
                   : () {
@@ -548,7 +550,7 @@ class _InvoicePrintPageState extends ConsumerState<InvoicePrintPage> {
     Widget option(bool color) {
       final on = _color == color;
       return Expanded(
-        child: GestureDetector(
+        child: DeskTap(
           key: Key(color ? 'print-color' : 'print-mono'),
           onTap: _busy
               ? null
@@ -620,7 +622,7 @@ class _InvoicePrintPageState extends ConsumerState<InvoicePrintPage> {
                   _persist();
                 })
             : null),
-        GestureDetector(
+        DeskTap(
           onTap: _busy ? null : _editCopies,
           child: Container(
             width: 64,
@@ -674,7 +676,7 @@ class _InvoicePrintPageState extends ConsumerState<InvoicePrintPage> {
   Future<void> _editCopies() async {
     final l10n = AppLocalizations.of(context);
     final ctrl = TextEditingController(text: '$_copies');
-    final result = await showDialog<int>(
+    final result = await showFyDialog<int>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: AppColors.surface,
@@ -708,7 +710,7 @@ class _InvoicePrintPageState extends ConsumerState<InvoicePrintPage> {
     _persist();
   }
 
-  Widget _stepBtn(IconData icon, VoidCallback? onTap) => GestureDetector(
+  Widget _stepBtn(IconData icon, VoidCallback? onTap) => DeskTap(
         onTap: onTap,
         child: Container(
           width: 38,
@@ -804,7 +806,7 @@ class _InvoicePrintPageState extends ConsumerState<InvoicePrintPage> {
   }
 
   Future<void> _forgetPrompt(PrinterDevice d, AppLocalizations l10n) async {
-    final ok = await showDialog<bool>(
+    final ok = await showFyDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
         backgroundColor: AppColors.surface,

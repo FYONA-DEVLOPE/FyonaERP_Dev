@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,7 +32,7 @@ class _PersonalBudgetPageState extends ConsumerState<PersonalBudgetPage> {
   void _confirmDelete(PersonalBudget b) {
     HapticFeedback.lightImpact();
     final l10n = AppLocalizations.of(context);
-    showDialog(context: context, builder: (ctx) => AlertDialog(
+    showFyDialog(context: context, builder: (ctx) => AlertDialog(
       backgroundColor: AppColors.surface,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       title: Text(l10n.translate('deleteBudgetTitle'), style: TextStyle(fontFamily: 'Cairo', color: AppColors.textPrimary, fontWeight: FontWeight.w700)),

@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fyona_flutter/core/utils/document_number.dart';
@@ -265,7 +266,7 @@ class _InvoicesListPageState extends ConsumerState<InvoicesListPage> {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
             child: Row(children: [
               Expanded(
-                child: GestureDetector(
+                child: DeskTap(
                   onTap: _pickDate,
                   child: Container(
                     padding: const EdgeInsets.symmetric(
@@ -302,7 +303,7 @@ class _InvoicesListPageState extends ConsumerState<InvoicesListPage> {
                         ),
                       ),
                       if (_date != null)
-                        GestureDetector(
+                        DeskTap(
                           onTap: () => setState(() => _date = null),
                           child: Icon(Icons.close,
                               size: 16, color: AppColors.textSecondary),
@@ -357,7 +358,7 @@ class _InvoicesListPageState extends ConsumerState<InvoicesListPage> {
 
   Widget _typeChip(String label, String type, IconData icon) {
     final active = _type == type;
-    return GestureDetector(
+    return DeskTap(
       onTap: () {
         setState(() => _type = type);
         _load();

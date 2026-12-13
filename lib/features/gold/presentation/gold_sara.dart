@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -96,7 +97,7 @@ class GoldSaraCard extends ConsumerWidget {
               backgroundColor: GoldTheme.gold.withValues(alpha: .08),
               onPressed: () {
                 HapticFeedback.selectionClick();
-                showModalBottomSheet<void>(
+                showFySheet<void>(
                   context: context,
                   backgroundColor: GoldTheme.surface(context),
                   showDragHandle: true,

@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:fyona_flutter/core/localization/app_localizations.dart';
 import '../../core/theme/app_colors.dart';
@@ -16,7 +17,7 @@ Future<bool?> showConfirmDialog(
   List<MapEntry<IconData, String>>? details,
 }) {
   final l10n = AppLocalizations.of(context);
-  return showDialog<bool>(
+  return showFyDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       backgroundColor: AppColors.surface,

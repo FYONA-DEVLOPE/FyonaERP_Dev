@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:fyona_flutter/core/desktop/desk_flags.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -41,7 +43,7 @@ String _flagOf(String iso) {
 Future<PhoneCountry?> showPhoneCountryPicker(
   BuildContext context, {
   String initial = 'YE',
-}) => showModalBottomSheet<PhoneCountry>(
+}) => showFySheet<PhoneCountry>(
   context: context,
   backgroundColor: Colors.transparent,
   isScrollControlled: true,
@@ -74,7 +76,7 @@ class _PhoneEntryPageState extends ConsumerState<PhoneEntryPage> {
       _countries.firstWhere((c) => c.iso == _iso, orElse: () => _countries.first);
 
   Future<void> _pickCountry() async {
-    final picked = await showModalBottomSheet<_Country>(
+    final picked = await showFySheet<_Country>(
       context: context,
       backgroundColor: Colors.transparent,
       isScrollControlled: true,
@@ -371,7 +373,7 @@ class _PhoneEntryPageState extends ConsumerState<PhoneEntryPage> {
   }
 
   Widget _buildCountryCodeButton() {
-    return GestureDetector(
+    return DeskTap(
       onTap: _pickCountry,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),

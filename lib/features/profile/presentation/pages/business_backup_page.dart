@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
@@ -284,7 +285,7 @@ class _BusinessBackupPageState extends ConsumerState<BusinessBackupPage> {
       _same(selection);
 
   Future<bool> _showRecoveryCode(BusinessBackupCode code) async =>
-      await showDialog<bool>(
+      await showFyDialog<bool>(
         context: context,
         barrierDismissible: false,
         builder: (ctx) => AlertDialog(
@@ -320,7 +321,7 @@ class _BusinessBackupPageState extends ConsumerState<BusinessBackupPage> {
       true;
 
   Future<BusinessBackupCode?> _enterRecoveryCode() =>
-      showDialog<BusinessBackupCode>(
+      showFyDialog<BusinessBackupCode>(
         context: context,
         builder: (_) => const _BusinessRecoveryCodeDialog(),
       );

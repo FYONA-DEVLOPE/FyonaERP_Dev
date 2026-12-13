@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import '../../../core_business/presentation/widgets/business_number_field.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -178,7 +179,7 @@ class _WarehouseSettingsPageState extends ConsumerState<WarehouseSettingsPage> {
                                   final c = TextEditingController(
                                     text: '${s.expiryWarnDays}',
                                   );
-                                  final v = await showDialog<int>(
+                                  final v = await showFyDialog<int>(
                                     context: context,
                                     builder: (ctx) => AlertDialog(
                                       title: Text(

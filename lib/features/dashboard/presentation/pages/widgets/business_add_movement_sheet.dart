@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -52,7 +54,7 @@ void showBusinessAddMovementSheet(
     listen: false,
   ).read(employeeCanProvider(initialType == 'income' ? 'income' : 'expenses')))
     return;
-  showModalBottomSheet(
+  showFySheet(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
@@ -545,7 +547,7 @@ class _BusinessAddMovementSheetState
   /// Step 1 (bank): pick a bank — bank NAME only, no currency shown.
   Widget _buildBankDropdown(List<PersonalBankAccount> accounts) {
     final l10n = AppLocalizations.of(context);
-    return GestureDetector(
+    return DeskTap(
       onTap: () => _pickBankAccount(accounts),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -596,7 +598,7 @@ class _BusinessAddMovementSheetState
       if (isCashAccount(a.bankName)) continue;
       if (seen.add(a.bankName)) bankAccounts.add(a);
     }
-    final chosen = await showModalBottomSheet<String>(
+    final chosen = await showFySheet<String>(
       context: context,
       backgroundColor: AppColors.background,
       shape: const RoundedRectangleBorder(
@@ -765,7 +767,7 @@ class _BusinessAddMovementSheetState
   /// chosen bank (with balance beside each).
   Widget _buildBankCurrencyButton(List<PersonalBankAccount> accounts) {
     final l10n = AppLocalizations.of(context);
-    return GestureDetector(
+    return DeskTap(
       onTap: () => _pickBankCurrency(accounts, _selBankName!),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -822,7 +824,7 @@ class _BusinessAddMovementSheetState
     for (final a in accs) {
       if (seen.add('${a.currency}|${a.accountType}')) rows.add(a);
     }
-    final chosen = await showModalBottomSheet<String>(
+    final chosen = await showFySheet<String>(
       context: context,
       backgroundColor: AppColors.background,
       shape: const RoundedRectangleBorder(
@@ -962,7 +964,7 @@ class _BusinessAddMovementSheetState
         ),
       );
     }
-    return GestureDetector(
+    return DeskTap(
       onTap: () => _pickCashCurrency(cashCurrencies, balances),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -1008,7 +1010,7 @@ class _BusinessAddMovementSheetState
     Map<String, double> balances,
   ) async {
     final l10n = AppLocalizations.of(context);
-    final chosen = await showModalBottomSheet<String>(
+    final chosen = await showFySheet<String>(
       context: context,
       backgroundColor: AppColors.background,
       shape: const RoundedRectangleBorder(
@@ -1124,7 +1126,7 @@ class _BusinessAddMovementSheetState
       children: categories.map((c) {
         final selected = _selCategory == c;
         final label = c;
-        return GestureDetector(
+        return DeskTap(
           onTap: () => setState(() {
             _selCategory = c;
             if (c != _otherOption) _otherCtrl.clear();
@@ -1259,7 +1261,7 @@ class _ActionChip extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return DeskTap(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 14),

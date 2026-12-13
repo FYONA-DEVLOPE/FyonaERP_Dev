@@ -115,6 +115,7 @@ flutter:
     - assets/images/payment/
     - assets/images/connect/
     - assets/l10n/
+    - assets/audio/sound_1.wav
     - assets/audio/sound_2.wav
     - assets/audio/barcode_capture.wav
     - assets/audio/maintenance_lock.wav

@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fyona_flutter/core/localization/app_localizations.dart';
@@ -315,7 +316,7 @@ class _AiSuggestionsPageState extends ConsumerState<AiSuggestionsPage> {
     final isActive = type == _filterType;
     return Padding(
       padding: EdgeInsets.only(left: R.spacing(context, AppSpacing.xs)),
-      child: GestureDetector(
+      child: DeskTap(
         onTap: () => _setFilter(type),
         child: Container(
           padding: EdgeInsets.symmetric(

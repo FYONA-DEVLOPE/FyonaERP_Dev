@@ -165,6 +165,12 @@ class AuthInterceptor extends Interceptor {
     if (deviceId != null && deviceId.isNotEmpty) {
       options.headers['X-Device-Id'] = deviceId;
     }
+    // The machine itself, so it keeps its place when the app is installed
+    // again (the server folds its earlier installs into this one).
+    final hardware = DeviceKeyIdentity.cachedHardwareId;
+    if (hardware != null && hardware.isNotEmpty) {
+      options.headers['X-Device-Hardware'] = hardware;
+    }
     // Device-only Personal builds say so: the server answers older builds
     // «update the app» instead of letting them sync Personal data.
     if (PersonalLocalMode.active) {

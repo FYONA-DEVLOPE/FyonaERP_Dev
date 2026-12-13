@@ -19,7 +19,7 @@ void main() {
   test('business confirm uses signed token without biometric and retains scope guards', () {
     final confirm = source.split('Future<void> _sendBusiness(')[1]
         .split('Future<void> _send({')[0];
-    expect(confirm, contains('showDialog<bool>'));
+    expect(confirm, contains('showFyDialog<bool>'));
     expect(confirm, contains('approved != true'));
     expect(confirm, contains('BranchScope.token != scope || BranchScope.readOnly'));
     expect(confirm, contains("network.post('/business-sara/execute', data: {'token': params['token']})"));

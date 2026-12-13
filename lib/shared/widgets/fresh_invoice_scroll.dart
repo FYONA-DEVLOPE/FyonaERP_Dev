@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 
 /// Post-issue flow of the sale / purchase invoice pages («بيع جديد» /
@@ -20,7 +21,7 @@ Future<T?> showIssueResultDialog<T>({
   required WidgetBuilder builder,
 }) {
   FocusManager.instance.primaryFocus?.unfocus();
-  return showDialog<T>(
+  return showFyDialog<T>(
     context: context,
     barrierDismissible: false,
     builder: builder,

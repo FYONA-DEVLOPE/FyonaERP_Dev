@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -444,7 +445,7 @@ Future<bool> showEqualizeSummary(
 }) async {
   final l10n = AppLocalizations.of(context);
   final isAr = Localizations.localeOf(context).languageCode != 'en';
-  final ok = await showModalBottomSheet<bool>(
+  final ok = await showFySheet<bool>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,

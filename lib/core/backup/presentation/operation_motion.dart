@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_sound.dart';
 import 'dart:async';
 import 'dart:math';
 
@@ -395,6 +396,8 @@ abstract final class _Sfx {
   }
 
   static Future<void> _play(String src, double volume) async {
+    // Computer: its own ready, clear players (see DeskSound).
+    if (DeskSound.on) return DeskSound.play(src, phone: volume);
     if (!await _canPlay()) return;
     try {
       final p = _player ??= AudioPlayer(playerId: 'fyona_operation_motion');
