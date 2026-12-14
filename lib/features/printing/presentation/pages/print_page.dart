@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:fyona_flutter/shared/widgets/fyona_text_field.dart';
 
+import '../../../../core/desktop/desktop_edition.dart';
 import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/responsive/r_api.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -397,22 +398,17 @@ class _InvoicePrintPageState extends ConsumerState<InvoicePrintPage> {
       ),
       body: _loadingPrefs
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              controller: _scroll,
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
-              children: [
-                RepaintBoundary(
-                  child: PrinterScene(
-                    key: const Key('printer_scene'),
-                    state: _scene,
-                    progress: _progress,
-                    paperWidth: _paper == PrintPaper.thermal58 ? 120 : (_paper == PrintPaper.a4 ? 170 : 150),
-                    paper: _paperContent(),
-                  ),
+          : LayoutBuilder(builder: (context, box) {
+              final scene = RepaintBoundary(
+                child: PrinterScene(
+                  key: const Key('printer_scene'),
+                  state: _scene,
+                  progress: _progress,
+                  paperWidth: _paper == PrintPaper.thermal58 ? 120 : (_paper == PrintPaper.a4 ? 170 : 150),
+                  paper: _paperContent(),
                 ),
-                const SizedBox(height: 6),
-                _statusCard(l10n),
-                const SizedBox(height: 14),
+              );
+              final settings = <Widget>[
                 _printersSection(l10n),
                 const SizedBox(height: 12),
                 _paperSection(l10n),
@@ -422,11 +418,59 @@ class _InvoicePrintPageState extends ConsumerState<InvoicePrintPage> {
                 ],
                 const SizedBox(height: 12),
                 _copiesSection(l10n),
-                const SizedBox(height: 12),
-                _previewSection(l10n),
-                const SizedBox(height: 80),
-              ],
-            ),
+              ];
+              // Computer (owner 14-12): two halves — the choices on the
+              // first, the printer, its result and the preview on the
+              // other — so everything is in view the moment it opens.
+              if (DesktopEdition.enabled && box.maxWidth >= 860) {
+                return Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 1280),
+                    child: Row(
+                      key: const Key('print_two_panes'),
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          flex: 11,
+                          child: ListView(
+                            controller: _scroll,
+                            padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 10, 20),
+                            children: settings,
+                          ),
+                        ),
+                        Expanded(
+                          flex: 9,
+                          child: ListView(
+                            padding: const EdgeInsetsDirectional.fromSTEB(10, 8, 20, 20),
+                            children: [
+                              scene,
+                              const SizedBox(height: 6),
+                              _statusCard(l10n),
+                              const SizedBox(height: 12),
+                              _previewSection(l10n),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              }
+              return ListView(
+                controller: _scroll,
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+                children: [
+                  scene,
+                  const SizedBox(height: 6),
+                  _statusCard(l10n),
+                  const SizedBox(height: 14),
+                  ...settings,
+                  const SizedBox(height: 12),
+                  _previewSection(l10n),
+                  const SizedBox(height: 80),
+                ],
+              );
+            }),
       bottomNavigationBar: _loadingPrefs ? null : _bottomBar(l10n),
     );
   }
@@ -549,7 +593,8 @@ class _InvoicePrintPageState extends ConsumerState<InvoicePrintPage> {
   Widget _colorSection(AppLocalizations l10n) {
     Widget option(bool color) {
       final on = _color == color;
-      return Expanded(
+      return SizedBox(
+        width: 132,
         child: DeskTap(
           key: Key(color ? 'print-color' : 'print-mono'),
           onTap: _busy
@@ -602,7 +647,9 @@ class _InvoicePrintPageState extends ConsumerState<InvoicePrintPage> {
     return _card(
       title: l10n.translate('printColorTitle'),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [option(true), const SizedBox(width: 10), option(false)]),
+        // Each choice is a small sheet (owner 14-12: it was stretched across
+        // the page), side by side at the start.
+        Wrap(spacing: 12, runSpacing: 10, children: [option(true), option(false)]),
         if (!_color) ...[
           const SizedBox(height: 8),
           Text(l10n.translate('printMonoNote'),
@@ -868,7 +915,9 @@ class _InvoicePrintPageState extends ConsumerState<InvoicePrintPage> {
       padding: EdgeInsets.fromLTRB(16, 12, 16, 12 + MediaQuery.of(context).padding.bottom),
       decoration: BoxDecoration(
           color: AppColors.surface, border: Border(top: BorderSide(color: AppColors.border))),
-      child: Row(children: [
+      child: Center(heightFactor: 1, child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: DesktopEdition.enabled ? 640 : double.infinity),
+        child: Row(children: [
         Expanded(
           flex: 2,
           child: SizedBox(
@@ -914,7 +963,7 @@ class _InvoicePrintPageState extends ConsumerState<InvoicePrintPage> {
             ),
           ),
         ),
-      ]),
+      ]))),
     );
   }
 }
@@ -929,8 +978,9 @@ class _MiniInvoice extends StatelessWidget {
         width: w, height: h, margin: const EdgeInsets.only(bottom: 4),
         decoration: BoxDecoration(color: c, borderRadius: BorderRadius.circular(3)));
     return Container(
-      height: 76,
-      padding: const EdgeInsets.all(8),
+      // A sheet of paper: taller than wide.
+      height: 150,
+      padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(8),
@@ -945,6 +995,15 @@ class _MiniInvoice extends StatelessWidget {
         const SizedBox(height: 6),
         bar(double.infinity, const Color(0xFF1E5AA8).withAlpha(90)),
         bar(double.infinity, const Color(0xFFDDDDE4)),
+        bar(double.infinity, const Color(0xFFDDDDE4)),
+        Align(alignment: AlignmentDirectional.centerStart, child: bar(60, const Color(0xFFDDDDE4))),
+        const Spacer(),
+        Container(
+          height: 18,
+          margin: const EdgeInsets.only(bottom: 6),
+          decoration: BoxDecoration(
+              color: AppColors.primary.withAlpha(36), borderRadius: BorderRadius.circular(4)),
+        ),
         Align(alignment: AlignmentDirectional.centerEnd, child: bar(44, const Color(0xFF2E7D32), 7)),
       ]),
     );

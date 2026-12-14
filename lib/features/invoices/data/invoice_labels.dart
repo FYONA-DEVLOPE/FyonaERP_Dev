@@ -53,6 +53,16 @@ class InvoiceLabels {
   String get notes => ar ? 'ملاحظات' : 'Notes';
   String get signature => ar ? 'التوقيع' : 'Signature';
   String get stamp => ar ? 'الختم' : 'Stamp';
+  // Receipt (58 / 80 mm).
+  String get colPrice => ar ? 'السعر' : 'Price';
+  String get customer => ar ? 'العميل' : 'Customer';
+  String get supplier => ar ? 'المورد' : 'Supplier';
+  String get subtotal => ar ? 'المجموع الفرعي' : 'Subtotal';
+  String get discountShort => ar ? 'الخصم' : 'Discount';
+  String get paidShort => ar ? 'المدفوع' : 'Paid';
+  String get invoiceDetails => ar ? 'تفاصيل الفاتورة' : 'Invoice details';
+  String get itemsCount => ar ? 'عدد الأصناف' : 'Items';
+
   String get thanks => ar
       ? 'شكراً لتعاملك معنا. يمكن تخصيص سياسة الاسترجاع أو أي ملاحظة خاصة بالفاتورة.'
       : 'Thank you for your business. You can customise the return policy or any note here.';

@@ -21,6 +21,12 @@ class PrinterStore {
   static String _kSaved(String scope) => 'print_saved_printers_v3:$scope';
   static String _kDefault(String scope) => 'print_default_v2:$scope';
 
+  /// The settings last used on this device, whatever the branch (owner
+  /// 14-12: «the settings stay as I last printed until I change them»): a
+  /// branch that has none of its own yet starts from them. The printer
+  /// itself stays per branch.
+  static const _kLastUsed = 'print_last_settings_v1';
+
   // Older single-printer keys (one printer for the whole device).
   static const _kOldPrinter = 'biz_print_printer';
   static const _kOldPaper = 'biz_print_paper';
@@ -101,6 +107,20 @@ class PrinterStore {
         );
       } catch (_) {}
     }
+    final last = p.getString(_kLastUsed);
+    if (last != null && last.isNotEmpty) {
+      try {
+        final j = Map<String, dynamic>.from(jsonDecode(last) as Map);
+        return PrintPrefs(
+          printer: _legacy(p).printer,
+          paper: PrintPaper.values.firstWhere((x) => x.name == j['paper'],
+              orElse: () => PrintPaper.thermal80),
+          copies: (j['copies'] as num?)?.toInt().clamp(1, 999) ?? 1,
+          autoCut: j['autoCut'] != false,
+          color: j['color'] != false,
+        );
+      } catch (_) {}
+    }
     return _legacy(p);
   }
 
@@ -110,6 +130,14 @@ class PrinterStore {
         _kDefault(_scope()),
         jsonEncode({
           if (prefs.printer != null) 'printer': prefs.printer!.toJson(),
+          'paper': prefs.paper.name,
+          'copies': prefs.copies,
+          'autoCut': prefs.autoCut,
+          'color': prefs.color,
+        }));
+    await p.setString(
+        _kLastUsed,
+        jsonEncode({
           'paper': prefs.paper.name,
           'copies': prefs.copies,
           'autoCut': prefs.autoCut,

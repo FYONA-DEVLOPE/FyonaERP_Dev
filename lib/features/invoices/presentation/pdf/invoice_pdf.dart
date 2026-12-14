@@ -66,6 +66,7 @@ Future<Uint8List> buildInvoicePdf(
       textDirection: _dir,
       theme: theme,
       margin: const pw.EdgeInsets.fromLTRB(24, 16, 24, 14),
+      footer: (ctx) => _paperFooter(ctx, d),
       build: (ctx) => [
         ..._paperHeader(doc, d),
         _paperTable(doc, d, images),
@@ -116,6 +117,12 @@ pw.Widget _tx(String t,
 
 PdfColor _c(int argb) => PdfColor.fromInt(argb);
 
+/// A light shade of [c] as a real, solid colour. (A transparent colour
+/// prints as the full colour on many printers — the invoice number used to
+/// come out as a dark empty box.)
+PdfColor _tint(PdfColor c, double a) => PdfColor(
+    1 - (1 - c.red) * a, 1 - (1 - c.green) * a, 1 - (1 - c.blue) * a);
+
 String _date(DateTime? dt, String raw) {
   if (dt == null) return raw;
   String two(int n) => n.toString().padLeft(2, '0');
@@ -165,8 +172,7 @@ List<pw.Widget> _paperHeader(InvoiceDoc doc, InvoiceDesignPreset d) {
   final panel = _c(d.panelColor);
   final title = doc.titleFor(d);
 
-  pw.Widget box(String label, List<pw.Widget> lines) => pw.Expanded(
-        child: pw.Container(
+  pw.Widget box(String label, List<pw.Widget> lines) => pw.Container(
           padding: const pw.EdgeInsets.all(10),
           decoration: pw.BoxDecoration(
             color: panel,
@@ -183,7 +189,6 @@ List<pw.Widget> _paperHeader(InvoiceDoc doc, InvoiceDesignPreset d) {
               ...lines,
             ],
           ),
-        ),
       );
 
   pw.Widget kv(String k, String v) => pw.Padding(
@@ -225,16 +230,19 @@ List<pw.Widget> _paperHeader(InvoiceDoc doc, InvoiceDesignPreset d) {
                 style: pw.TextStyle(
                     color: text, fontWeight: pw.FontWeight.bold, fontSize: 22)),
             pw.SizedBox(height: 4),
-            pw.Container(
-              padding:
-                  const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: pw.BoxDecoration(
-                  color: primary.withAlpha(0.10),
-                  borderRadius: pw.BorderRadius.circular(5)),
-              child: _tx(doc.number,
-                  style: pw.TextStyle(
-                      color: primary, fontWeight: pw.FontWeight.bold, fontSize: 10)),
-            ),
+            if (doc.number.isNotEmpty)
+              pw.Container(
+                padding:
+                    const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: pw.BoxDecoration(
+                    color: _tint(primary, .10),
+                    border: pw.Border.all(color: _tint(primary, .45), width: 0.6),
+                    borderRadius: pw.BorderRadius.circular(5)),
+                child: _tx(doc.number,
+                    textDirection: pw.TextDirection.ltr,
+                    style: pw.TextStyle(
+                        color: primary, fontWeight: pw.FontWeight.bold, fontSize: 11)),
+              ),
           ],
         ),
       ],
@@ -242,9 +250,10 @@ List<pw.Widget> _paperHeader(InvoiceDoc doc, InvoiceDesignPreset d) {
     pw.SizedBox(height: 10),
     pw.Container(height: 1.2, color: primary),
     pw.SizedBox(height: 12),
-    pw.Row(
-      crossAxisAlignment: pw.CrossAxisAlignment.start,
-      children: [
+    // One row of boxes of the SAME width and height (owner 14-12), whatever
+    // each one holds.
+    () {
+      final boxes = <pw.Widget>[
         if (d.showCustomer)
           box(doc.isPurchase ? L.supplierInfo : L.customerInfo, [
             _tx(doc.partyName.isEmpty ? '-' : doc.partyName,
@@ -252,19 +261,19 @@ List<pw.Widget> _paperHeader(InvoiceDoc doc, InvoiceDesignPreset d) {
                     color: text, fontWeight: pw.FontWeight.bold, fontSize: 10)),
             if (doc.partyPhone.isNotEmpty)
               _tx(doc.partyPhone,
+                  textDirection: pw.TextDirection.ltr,
+                  textAlign: _rtl ? pw.TextAlign.right : pw.TextAlign.left,
                   style: pw.TextStyle(color: secondary, fontSize: 9)),
           ]),
-        if (d.showCustomer) pw.SizedBox(width: 10),
         box(L.invoiceInfo, [
           kv(L.date, _date(doc.date, doc.dateRaw)),
-          kv(L.time, _time(doc.date)),
+          if (_time(doc.date).isNotEmpty) kv(L.time, _time(doc.date)),
           if (doc.branch.isNotEmpty) kv(L.branch, doc.branch),
           if (doc.cashier.isNotEmpty) kv(L.cashierFor(doc.cashierRole), doc.cashier),
           if (doc.isReturn && doc.originalInvoice.isNotEmpty)
             kv(L.originalInvoice, doc.originalInvoice),
         ]),
-        if (d.showCompanyInfo) ...[
-          pw.SizedBox(width: 10),
+        if (d.showCompanyInfo)
           box(L.storeInfo, [
             _tx(d.companyName,
                 style: pw.TextStyle(
@@ -273,11 +282,27 @@ List<pw.Widget> _paperHeader(InvoiceDoc doc, InvoiceDesignPreset d) {
                 style: pw.TextStyle(color: secondary, fontSize: 9)),
             if (d.companyPhone.isNotEmpty)
               _tx(d.companyPhone,
+                  textDirection: pw.TextDirection.ltr,
+                  textAlign: _rtl ? pw.TextAlign.right : pw.TextAlign.left,
                   style: pw.TextStyle(color: secondary, fontSize: 9)),
           ]),
-        ],
-      ],
-    ),
+      ];
+      final cells = <pw.Widget>[];
+      final widths = <int, pw.TableColumnWidth>{};
+      for (final b in _cols(boxes)) {
+        if (cells.isNotEmpty) {
+          widths[cells.length] = const pw.FixedColumnWidth(10);
+          cells.add(pw.SizedBox(width: 10));
+        }
+        widths[cells.length] = const pw.FlexColumnWidth(1);
+        cells.add(b);
+      }
+      return pw.Table(
+        columnWidths: widths,
+        defaultVerticalAlignment: pw.TableCellVerticalAlignment.full,
+        children: [pw.TableRow(children: cells)],
+      );
+    }(),
     pw.SizedBox(height: 12),
   ];
 }
@@ -455,14 +480,6 @@ pw.Widget _paperTotalsAndSignature(InvoiceDoc doc, InvoiceDesignPreset d) {
                         p.currency.isEmpty ? doc.currencyName : cf.currencyName(p.currency)),
             ]),
           ),
-          if (d.showFooter) ...[
-            pw.SizedBox(height: 14),
-            pw.Container(height: 1.2, color: primary),
-            pw.SizedBox(height: 5),
-            pw.Center(
-                child: _tx(d.footerText,
-                    style: pw.TextStyle(color: secondary, fontSize: 8.5))),
-          ],
         ]),
       ),
       pw.SizedBox(width: 12),
@@ -473,72 +490,37 @@ pw.Widget _paperTotalsAndSignature(InvoiceDoc doc, InvoiceDesignPreset d) {
           children: [
             if (d.showQR)
               pw.Container(
+                height: _sideBoxHeight,
                 padding: const pw.EdgeInsets.all(10),
                 decoration: pw.BoxDecoration(
                     border: pw.Border.all(color: _c(0xFFE3DADD), width: 0.6),
                     borderRadius: pw.BorderRadius.circular(6)),
                 child: pw.Row(children: [
-                  pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      _tx(L.viewInvoice,
-                          style: pw.TextStyle(
-                              color: primary, fontWeight: pw.FontWeight.bold, fontSize: 10)),
-                      pw.SizedBox(height: 4),
-                      _tx(L.scanHint,
-                          style:
-                              pw.TextStyle(color: secondary, fontSize: 8.5)),
-                    ],
+                  pw.Expanded(
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.start,
+                      mainAxisAlignment: pw.MainAxisAlignment.center,
+                      children: [
+                        _tx(L.viewInvoice,
+                            style: pw.TextStyle(
+                                color: primary, fontWeight: pw.FontWeight.bold, fontSize: 10)),
+                        pw.SizedBox(height: 4),
+                        _tx(L.scanHint,
+                            style:
+                                pw.TextStyle(color: secondary, fontSize: 8.5)),
+                      ],
+                    ),
                   ),
-                  pw.Spacer(),
+                  pw.SizedBox(width: 8),
                   _qr(d, doc, 62),
                 ]),
               ),
-            if (d.showSignature || d.showStamp) ...[
-              pw.SizedBox(height: 8),
-              pw.Container(
-                height: 96,
-                padding: const pw.EdgeInsets.all(8),
-                decoration: pw.BoxDecoration(
-                    border: pw.Border.all(color: _c(0xFFE3DADD), width: 0.6),
-                    borderRadius: pw.BorderRadius.circular(6)),
-                child: pw.Column(children: [
-                  pw.Row(
-                    mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                    children: [
-                      _tx(L.signature,
-                          style: pw.TextStyle(
-                              color: text, fontWeight: pw.FontWeight.bold, fontSize: 9)),
-                      _tx(L.stamp,
-                          style: pw.TextStyle(color: secondary, fontSize: 8)),
-                    ],
-                  ),
-                  pw.SizedBox(height: 2),
-                  pw.Expanded(
-                    child: pw.Stack(children: [
-                      if (d.showStamp && d.stampBytes != null)
-                        pw.Positioned(
-                          left: 180 * d.stampX,
-                          top: 42 * d.stampY,
-                          child: pw.Image(pw.MemoryImage(d.stampBytes!),
-                              width: 180 * d.stampW),
-                        ),
-                      if (d.showSignature && d.signatureBytes != null)
-                        pw.Positioned(
-                          left: 180 * d.sigX,
-                          top: 42 * d.sigY,
-                          child: pw.Image(pw.MemoryImage(d.signatureBytes!),
-                              width: 180 * d.sigW),
-                        ),
-                    ]),
-                  ),
-                ]),
-              ),
-            ],
+            // Notes: right under the QR box, the same size (owner 14-12).
             if (d.showNotes) ...[
-              pw.SizedBox(height: 8),
+              if (d.showQR) pw.SizedBox(height: 8),
               pw.Container(
                 width: double.infinity,
+                constraints: const pw.BoxConstraints(minHeight: _sideBoxHeight),
                 padding: const pw.EdgeInsets.all(10),
                 decoration: pw.BoxDecoration(
                     border: pw.Border.all(color: _c(0xFFE3DADD), width: 0.6),
@@ -560,6 +542,122 @@ pw.Widget _paperTotalsAndSignature(InvoiceDoc doc, InvoiceDesignPreset d) {
         ),
       ),
     ],
+  );
+}
+
+/// Height shared by the QR box and the notes box under it.
+const double _sideBoxHeight = 82;
+
+/// Bottom of the sheet, like a real voucher: the footer line and, under it
+/// on the last page, the signature box and the stamp box — each its own
+/// box (owner 14-12). The space is kept on every page so the table breaks
+/// at the same place on all of them.
+pw.Widget _paperFooter(pw.Context ctx, InvoiceDesignPreset d) {
+  final boxes = d.showSignature || d.showStamp;
+  if (!d.showFooter && !boxes) return pw.SizedBox();
+  final L = InvoiceLabels.current();
+  final primary = _c(d.primaryColor);
+  final secondary = _c(d.secondaryTextColor);
+  final panel = _c(d.panelColor);
+  final line = _c(0xFFE3DADD);
+  final last = ctx.pageNumber == ctx.pagesCount;
+  const gap = 12.0;
+  const bodyH = 58.0;
+  final boxW = (PdfPageFormat.a4.width - 48 - gap) / 2;
+
+  pw.Widget voucher(String label, Uint8List? bytes, double rx, double ry,
+      double rw,
+      {bool signLine = false}) {
+    final imgW = (boxW * 0.5 * rw).clamp(10.0, boxW - 8).toDouble();
+    final left = (boxW * rx).clamp(4.0, boxW - imgW - 4).toDouble();
+    final top = (bodyH * ry).clamp(2.0, bodyH - 16).toDouble();
+    return pw.Container(
+      width: boxW,
+      decoration: pw.BoxDecoration(
+          border: pw.Border.all(color: line, width: 0.6),
+          borderRadius: pw.BorderRadius.circular(6)),
+      child: pw.Column(
+        crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+        children: [
+          pw.Container(
+            margin: const pw.EdgeInsets.all(0.6),
+            decoration: pw.BoxDecoration(
+                color: panel,
+                borderRadius: const pw.BorderRadius.vertical(
+                    top: pw.Radius.circular(5.4))),
+            padding: const pw.EdgeInsets.symmetric(vertical: 4, horizontal: 10),
+            child: _tx(label,
+                style: pw.TextStyle(
+                    color: primary, fontWeight: pw.FontWeight.bold, fontSize: 9.5)),
+          ),
+          pw.SizedBox(
+            height: bodyH,
+            child: pw.Stack(children: [
+              if (signLine)
+                pw.Positioned(
+                  left: 22,
+                  right: 22,
+                  bottom: 11,
+                  child: pw.Container(height: 0.6, color: _c(0xFFB9AEB2)),
+                ),
+              if (bytes != null)
+                pw.Positioned(
+                  left: left,
+                  top: top,
+                  child: pw.Image(pw.MemoryImage(bytes),
+                      width: imgW,
+                      height: bodyH - top - 2,
+                      fit: pw.BoxFit.contain,
+                      alignment: pw.Alignment.topLeft),
+                ),
+            ]),
+          ),
+        ],
+      ),
+    );
+  }
+
+  final height = (d.showFooter ? 28.0 : 0.0) + (boxes ? bodyH + 30 : 0.0) + 4;
+  return pw.SizedBox(
+    height: height,
+    child: pw.Column(
+      mainAxisAlignment: pw.MainAxisAlignment.end,
+      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+      children: [
+        if (d.showFooter) ...[
+          pw.Container(height: 1.2, color: primary),
+          pw.SizedBox(height: 4),
+          pw.SizedBox(
+            height: 14,
+            child: pw.Center(
+              child: d.footerText.trim().isEmpty
+                  ? pw.SizedBox()
+                  : pw.FittedBox(
+                      fit: pw.BoxFit.scaleDown,
+                      child: _tx(d.footerText,
+                          style: pw.TextStyle(color: secondary, fontSize: 8.5)),
+                    ),
+            ),
+          ),
+        ],
+        if (boxes && last) ...[
+          pw.SizedBox(height: 6),
+          pw.Row(
+            mainAxisAlignment: d.showSignature && d.showStamp
+                ? pw.MainAxisAlignment.spaceBetween
+                : pw.MainAxisAlignment.end,
+            children: [
+              if (d.showSignature)
+                voucher(L.signature, d.signatureBytes, d.sigX, d.sigY, d.sigW,
+                    signLine: true),
+              if (d.showStamp)
+                voucher(L.stamp, d.stampBytes, d.stampX, d.stampY, d.stampW),
+            ],
+          ),
+        ] else if (boxes)
+          pw.SizedBox(height: bodyH + 26),
+      ],
+    ),
   );
 }
 
@@ -588,10 +686,10 @@ double _thermalHeight(
   h += 14; // divider
   h += 18; // items header
   for (final it in doc.items) {
-    h += (lines(it.description) * 14) + 14 + 10; // name, qty × price, padding
+    h += 18 + (lines(it.description) - 1) * 12; // one table row
   }
   h += 12;
-  h += 130; // totals block (with payments)
+  h += 150 + doc.payments.length * 15; // totals + payment boxes
   if (d.showQR) h += 80;
   h += 14; // bottom bar
   h += 40; // safety
@@ -614,38 +712,123 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
   final secondary = _c(d.secondaryTextColor);
   final title = doc.titleFor(d);
   final baseFont = narrow ? 8.0 : 8.5;
+  final L = InvoiceLabels.current();
+  final line = _c(0xFFD9D0D3);
+
+  // ── Items: a real table — المنتج · الكمية · السعر · الإجمالي — in the
+  // direction of the language. Every value stays on ONE line inside its
+  // cell: when it is too wide the writing gets smaller until it fits
+  // (owner 14-12). Only a very long product name, which would become too
+  // small to read, goes to a second line at the smallest readable size.
+  final flex = narrow ? const [4.3, 1.7, 2.6, 2.8] : const [4.7, 1.7, 2.7, 3.0];
+  final nameLimit = narrow ? 22 : 30;
+  final startAlign = _rtl ? pw.Alignment.centerRight : pw.Alignment.centerLeft;
+
+  pw.Widget fit(String t,
+          {bool head = false,
+          bool bold = false,
+          pw.Alignment align = pw.Alignment.center,
+          pw.TextDirection? dir}) =>
+      pw.Container(
+        alignment: align,
+        padding: pw.EdgeInsets.symmetric(vertical: head ? 4 : 3.5, horizontal: 2.5),
+        child: pw.FittedBox(
+          fit: pw.BoxFit.scaleDown,
+          child: _tx(t.trim().isEmpty ? '-' : t,
+              textDirection: dir,
+              style: pw.TextStyle(
+                  color: head ? PdfColors.white : text,
+                  fontWeight:
+                      head || bold ? pw.FontWeight.bold : pw.FontWeight.normal,
+                  fontSize: baseFont)),
+        ),
+      );
+
+  pw.Widget name(String t) => t.length <= nameLimit
+      ? fit(t, bold: true, align: startAlign)
+      : pw.Container(
+          alignment: startAlign,
+          padding: const pw.EdgeInsets.symmetric(vertical: 3, horizontal: 2.5),
+          child: _tx(t,
+              style: pw.TextStyle(
+                  color: text,
+                  fontWeight: pw.FontWeight.bold,
+                  fontSize: baseFont * .72)),
+        );
+
+  final itemsTable = pw.Table(
+    border: pw.TableBorder.all(color: line, width: 0.5),
+    defaultVerticalAlignment: pw.TableCellVerticalAlignment.full,
+    columnWidths: {
+      for (final e in _cols(flex).asMap().entries)
+        e.key: pw.FlexColumnWidth(e.value),
+    },
+    children: [
+      pw.TableRow(
+        decoration: pw.BoxDecoration(color: primary),
+        children: _cols([
+          fit(L.colProduct, head: true),
+          fit(L.colQty, head: true),
+          fit(L.colPrice, head: true),
+          fit(L.colTotal, head: true),
+        ]),
+      ),
+      for (final it in doc.items)
+        pw.TableRow(
+          children: _cols([
+            name(it.description),
+            fit(it.quantityText, dir: pw.TextDirection.ltr),
+            fit(_money(it.unitPrice), dir: pw.TextDirection.ltr),
+            fit(_money(it.total), bold: true, dir: pw.TextDirection.ltr),
+          ]),
+        ),
+    ],
+  );
+
+  pw.Widget hair() => pw.Container(height: 0.5, color: line);
+  final hasAdjust = doc.discount.abs() > 0.0001 || doc.tax.abs() > 0.0001;
 
   pw.Widget row(String label, String value,
-      {bool strong = false, int color = 0, String currency = ''}) {
+      {bool strong = false,
+      int color = 0,
+      String currency = '',
+      double pad = 0,
+      bool wrap = false}) {
     final size = strong ? baseFont + 1.5 : baseFont;
     final col = color == 0 ? text : PdfColor.fromInt(color);
     final weight = strong ? pw.FontWeight.bold : pw.FontWeight.normal;
+    final shown = pw.RichText(
+      textAlign: _endAlign,
+      textDirection: _dirOf('$value$currency'),
+      text: pw.TextSpan(
+        text: value,
+        style: pw.TextStyle(color: col, fontWeight: weight, fontSize: size),
+        children: [
+          if (currency.isNotEmpty)
+            pw.TextSpan(
+                text: ' $currency',
+                style: pw.TextStyle(
+                    color: col,
+                    fontWeight: pw.FontWeight.normal,
+                    fontSize: size - 2)),
+        ],
+      ),
+    );
     return pw.Padding(
-      padding: const pw.EdgeInsets.symmetric(vertical: 3),
+      padding: pw.EdgeInsets.symmetric(vertical: 3, horizontal: pad),
       child: pw.Row(
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
           _tx(label,
               style: pw.TextStyle(color: secondary, fontSize: baseFont)),
+          pw.SizedBox(width: 6),
+          // One line: an amount too wide for the paper gets smaller, it
+          // never drops to a second line. Free writing (a reason) wraps.
           pw.Flexible(
-            child: pw.RichText(
-              textAlign: _endAlign,
-              textDirection: _dirOf('$value$currency'),
-              text: pw.TextSpan(
-                text: value,
-                style: pw.TextStyle(
-                    color: col, fontWeight: weight, fontSize: size),
-                children: [
-                  if (currency.isNotEmpty)
-                    pw.TextSpan(
-                        text: ' $currency',
-                        style: pw.TextStyle(
-                            color: col,
-                            fontWeight: pw.FontWeight.normal,
-                            fontSize: size - 2)),
-                ],
-              ),
-            ),
+            // (Nothing to fit when there is nothing written.)
+            child: wrap || '$value$currency'.trim().isEmpty
+                ? shown
+                : pw.FittedBox(fit: pw.BoxFit.scaleDown, child: shown),
           ),
         ],
       ),
@@ -690,133 +873,132 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
         ],
       ),
       divider(),
-      row('التاريخ', _date(doc.date, doc.dateRaw)),
-      row('الوقت', _time(doc.date)),
-      if (doc.branch.isNotEmpty) row('الفرع', doc.branch),
+      row(L.date, _date(doc.date, doc.dateRaw)),
+      if (_time(doc.date).isNotEmpty) row(L.time, _time(doc.date)),
+      if (doc.branch.isNotEmpty) row(L.branch, doc.branch),
       if (doc.cashier.isNotEmpty)
-        row(const InvoiceLabels(true).cashierFor(doc.cashierRole), doc.cashier),
+        row(L.cashierFor(doc.cashierRole), doc.cashier),
       if (d.showCustomer && doc.partyName.isNotEmpty)
-        row('العميل', doc.partyName),
+        row(doc.isPurchase ? L.supplier : L.customer, doc.partyName, wrap: true),
       if (doc.isReturn && doc.originalInvoice.isNotEmpty)
-        row('الفاتورة الأصلية', doc.originalInvoice),
+        row(L.originalInvoice, doc.originalInvoice),
       divider(),
-      // Receipt layout (owner, 02-12: nothing cut on 58/80 mm): two header
-      // words, then each product on its own full line with «الكمية × السعر»
-      // and the line total under it.
-      pw.Container(
-        color: primary,
-        padding: const pw.EdgeInsets.symmetric(vertical: 4, horizontal: 5),
-        child: pw.Row(
-          mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-          children: [
-            _tx('المنتج',
-                style: pw.TextStyle(
-                    color: PdfColors.white,
-                    fontWeight: pw.FontWeight.bold,
-                    fontSize: baseFont)),
-            _tx('الإجمالي',
-                style: pw.TextStyle(
-                    color: PdfColors.white,
-                    fontWeight: pw.FontWeight.bold,
-                    fontSize: baseFont)),
-          ],
-        ),
-      ),
-      for (final it in doc.items)
-        pw.Container(
-          padding: const pw.EdgeInsets.symmetric(vertical: 4, horizontal: 5),
-          decoration: pw.BoxDecoration(
-              border: pw.Border(
-                  bottom:
-                      pw.BorderSide(color: _c(0xFFE3DADD), width: 0.5))),
-          child: pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
-            children: [
-              _tx(it.description,
-                  style: pw.TextStyle(
-                      color: text,
-                      fontWeight: pw.FontWeight.bold,
-                      fontSize: baseFont)),
-              pw.SizedBox(height: 1.5),
-              pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                children: [
-                  _tx('${it.quantityText} × ${_money(it.unitPrice)}',
-                      textDirection: pw.TextDirection.ltr,
-                      style: pw.TextStyle(color: secondary, fontSize: baseFont - .5)),
-                  _tx(_money(it.total),
-                      textDirection: pw.TextDirection.ltr,
-                      style: pw.TextStyle(
-                          color: text,
-                          fontWeight: pw.FontWeight.bold,
-                          fontSize: baseFont)),
-                ],
-              ),
-            ],
-          ),
-        ),
+      itemsTable,
       pw.SizedBox(height: 6),
+      // Totals: what was added up, then the amount to pay in one band.
       pw.Container(
         decoration: pw.BoxDecoration(
-            border: pw.Border.all(color: _c(0xFFE3DADD), width: 0.6),
-            borderRadius: pw.BorderRadius.circular(5)),
-        padding: const pw.EdgeInsets.all(8),
-        child: pw.Column(children: [
-          if (!doc.isReturn) ...[
-            row('المجموع الفرعي', _money(doc.subtotal),
-                currency: doc.currencyName),
-            row('الخصم', _money(doc.discount), currency: doc.currencyName),
-            row('الضريبة', _money(doc.tax), currency: doc.currencyName),
-          ],
-          pw.Container(
-            color: primary,
-            padding: const pw.EdgeInsets.symmetric(vertical: 6, horizontal: 8),
-            child: pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              children: [
-                _tx(doc.isReturn ? 'قيمة المرتجع' : 'الإجمالي',
-                    style: pw.TextStyle(
-                        color: PdfColors.white,
-                        fontWeight: pw.FontWeight.bold,
-                        fontSize: baseFont + 2)),
-                pw.Flexible(
-                  child: pw.RichText(
-                    textAlign: _endAlign,
-                    textDirection: _dirOf(doc.currencyName),
-                    text: pw.TextSpan(
-                      text: _money(doc.total),
+            border: pw.Border.all(color: line, width: 0.6)),
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            if (!doc.isReturn && hasAdjust) ...[
+              row(L.subtotal, _money(doc.subtotal),
+                  currency: doc.currencyName, pad: 7),
+              if (doc.discount.abs() > 0.0001) ...[
+                hair(),
+                row(L.discountShort, _money(doc.discount),
+                    currency: doc.currencyName, pad: 7),
+              ],
+              if (doc.tax.abs() > 0.0001) ...[
+                hair(),
+                row(L.tax, _money(doc.tax),
+                    currency: doc.currencyName, pad: 7),
+              ],
+            ],
+            pw.Container(
+              color: primary,
+              padding:
+                  const pw.EdgeInsets.symmetric(vertical: 6, horizontal: 7),
+              child: pw.Row(
+                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+                children: [
+                  _tx(doc.isReturn ? L.returnValue : L.grandTotal,
                       style: pw.TextStyle(
                           color: PdfColors.white,
                           fontWeight: pw.FontWeight.bold,
-                          fontSize: baseFont + 2),
-                      children: [
-                        if (doc.currencyName.isNotEmpty)
-                          pw.TextSpan(
-                              text: ' ${doc.currencyName}',
-                              style: pw.TextStyle(
-                                  color: PdfColors.white,
-                                  fontWeight: pw.FontWeight.normal,
-                                  fontSize: baseFont)),
-                      ],
+                          fontSize: baseFont + 2)),
+                  pw.SizedBox(width: 6),
+                  pw.Flexible(
+                    child: pw.FittedBox(
+                      fit: pw.BoxFit.scaleDown,
+                      child: pw.RichText(
+                        textDirection: _dirOf(doc.currencyName),
+                        text: pw.TextSpan(
+                          text: _money(doc.total),
+                          style: pw.TextStyle(
+                              color: PdfColors.white,
+                              fontWeight: pw.FontWeight.bold,
+                              fontSize: baseFont + 3.5),
+                          children: [
+                            if (doc.currencyName.isNotEmpty)
+                              pw.TextSpan(
+                                  text: ' ${doc.currencyName}',
+                                  style: pw.TextStyle(
+                                      color: PdfColors.white,
+                                      fontWeight: pw.FontWeight.normal,
+                                      fontSize: baseFont)),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          if (!doc.isReturn) ...[
-            row('المدفوع', _money(doc.paid), currency: doc.currencyName),
-            row('المتبقي', _money(doc.balance),
-                currency: doc.currencyName, strong: doc.balance > 0, color: d.primaryColor),
-          ] else if (doc.notes.isNotEmpty)
-            row('السبب', doc.notes),
-          for (final p in doc.payments)
-            row(
-                p.accountName.isNotEmpty ? p.accountName : 'دفعة',
-                _money(p.amount),
-                currency:
-                    p.currency.isEmpty ? doc.currencyName : cf.currencyName(p.currency)),
-        ]),
+          ],
+        ),
+      ),
+      pw.SizedBox(height: 5),
+      // Payment: its own box with a title line, one line per fact.
+      pw.Container(
+        decoration: pw.BoxDecoration(
+            border: pw.Border.all(color: line, width: 0.6)),
+        child: pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+          children: [
+            pw.Container(
+              decoration: pw.BoxDecoration(
+                  border: pw.Border(
+                      bottom: pw.BorderSide(color: primary, width: 1))),
+              padding:
+                  const pw.EdgeInsets.symmetric(vertical: 3.5, horizontal: 7),
+              child: pw.Center(
+                child: _tx(doc.isReturn ? L.returnDetails : L.paymentMethod,
+                    style: pw.TextStyle(
+                        color: primary,
+                        fontWeight: pw.FontWeight.bold,
+                        fontSize: baseFont + .5)),
+              ),
+            ),
+            if (!doc.isReturn) ...[
+              row(L.paidShort, _money(doc.paid),
+                  currency: doc.currencyName, pad: 7),
+              hair(),
+              row(L.remaining, _money(doc.balance),
+                  currency: doc.currencyName,
+                  strong: doc.balance > 0,
+                  color: d.primaryColor,
+                  pad: 7),
+            ] else ...[
+              if (doc.originalInvoice.isNotEmpty)
+                row(L.originalInvoice, doc.originalInvoice, pad: 7),
+              if (doc.notes.isNotEmpty) ...[
+                if (doc.originalInvoice.isNotEmpty) hair(),
+                row(L.reason, doc.notes, pad: 7, wrap: true),
+              ],
+            ],
+            for (final p in doc.payments) ...[
+              hair(),
+              row(p.accountName.isNotEmpty ? p.accountName : L.payment,
+                  _money(p.amount),
+                  currency: p.currency.isEmpty
+                      ? doc.currencyName
+                      : cf.currencyName(p.currency),
+                  pad: 7),
+            ],
+          ],
+        ),
       ),
       if (d.showQR) ...[
         pw.SizedBox(height: 8),
@@ -829,11 +1011,11 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
               child: pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
-                  _tx('تفاصيل الفاتورة',
+                  _tx(L.invoiceDetails,
                       style: pw.TextStyle(
                           color: primary, fontWeight: pw.FontWeight.bold, fontSize: 9)),
                   pw.SizedBox(height: 3),
-                  _tx('امسح الرمز لفتح الفاتورة.',
+                  _tx(L.scanHint,
                       style: pw.TextStyle(color: secondary, fontSize: 7.5)),
                 ],
               ),

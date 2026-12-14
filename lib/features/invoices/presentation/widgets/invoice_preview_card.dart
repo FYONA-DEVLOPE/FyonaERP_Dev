@@ -217,8 +217,9 @@ class InvoicePreviewCard extends StatelessWidget {
         const SizedBox(height: 10),
         Container(height: 1.4, color: _primary),
         const SizedBox(height: 12),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        // The same width AND height for the three boxes (owner 14-12).
+        IntrinsicHeight(child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (design.showCustomer)
               infoBox(doc.isPurchase ? L.supplierInfo : L.customerInfo, [
@@ -246,7 +247,7 @@ class InvoicePreviewCard extends StatelessWidget {
               ]),
             ],
           ],
-        ),
+        )),
         const SizedBox(height: 12),
         _paperTable(doc),
         const SizedBox(height: 12),
@@ -325,10 +326,12 @@ class InvoicePreviewCard extends StatelessWidget {
                 children: [
                   if (design.showQR)
                     _boxed(
+                      height: _sideBox,
                       Row(children: [
                          Expanded(
                            child: Column(
                              crossAxisAlignment: CrossAxisAlignment.start,
+                             mainAxisAlignment: MainAxisAlignment.center,
                              children: [
                                Text(L.viewInvoice,
                                    style: _t(11,
@@ -344,13 +347,11 @@ class InvoicePreviewCard extends StatelessWidget {
                         _qr(60),
                       ]),
                     ),
-                  if (design.showSignature || design.showStamp) ...[
-                    const SizedBox(height: 8),
-                    _signatureArea(),
-                  ],
+                  // Notes: right under the QR box, the same size.
                   if (design.showNotes) ...[
-                    const SizedBox(height: 8),
+                    if (design.showQR) const SizedBox(height: 8),
                     _boxed(
+                      minHeight: _sideBox,
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -378,9 +379,17 @@ class InvoicePreviewCard extends StatelessWidget {
           const SizedBox(height: 6),
           Center(child: Text(design.footerText, style: _t(9, color: _secondary))),
         ],
+        // Bottom of the sheet, under the footer: the signature box and the
+        // stamp box, each on its own — like a real voucher (owner 14-12).
+        if (design.showSignature || design.showStamp) ...[
+          const SizedBox(height: 10),
+          _signatureArea(),
+        ],
       ],
     );
   }
+
+  static const double _sideBox = 84;
 
   // ── Thermal (80 / 58) ──────────────────────────────────────────────
 
@@ -389,35 +398,121 @@ class InvoicePreviewCard extends StatelessWidget {
     final title = doc.titleFor(design);
     final base = _narrow ? 8.0 : 9.0;
 
+    const line = Color(0xFFD9D0D3);
     Widget row(String l, String v,
-            {bool strong = false, Color? c, String currency = ''}) =>
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 3),
-          child: Row(children: [
-            Text(l, style: _t(base, color: _secondary)),
-            const SizedBox(width: 8),
-            // Full value, wrapping if long — never shrunk or cut.
-            Expanded(
-              child: Text.rich(
-                TextSpan(
-                  text: v,
-                  children: [
-                    if (currency.isNotEmpty)
-                      TextSpan(
-                          text: ' $currency',
-                          style: _t((strong ? base + 2 : base) - 2,
-                              color: (c ?? _text).withAlpha(200),
-                              weight: FontWeight.w600)),
-                  ],
+        {bool strong = false,
+        Color? c,
+        String currency = '',
+        double pad = 0,
+        bool wrap = false}) {
+      final shown = Text.rich(
+        TextSpan(
+          text: v,
+          children: [
+            if (currency.isNotEmpty)
+              TextSpan(
+                  text: ' $currency',
+                  style: _t((strong ? base + 2 : base) - 2,
+                      color: (c ?? _text).withAlpha(200),
+                      weight: FontWeight.w600)),
+          ],
+        ),
+        textAlign: TextAlign.end,
+        style: _t(strong ? base + 2 : base,
+            color: c ?? _text,
+            weight: strong ? FontWeight.w800 : FontWeight.w500),
+      );
+      return Padding(
+        padding: EdgeInsets.symmetric(vertical: 3, horizontal: pad),
+        child: Row(children: [
+          Text(l, style: _t(base, color: _secondary)),
+          const SizedBox(width: 8),
+          // One line: an amount too wide gets smaller, it never drops to a
+          // second line (same as the printed receipt). Free writing wraps.
+          Expanded(
+            child: wrap
+                ? shown
+                : FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: shown),
+          ),
+        ]),
+      );
+    }
+
+    Widget hair() => Container(height: 0.5, color: line);
+    final hasAdjust = doc.discount.abs() > 0.0001 || doc.tax.abs() > 0.0001;
+
+    // Items table: المنتج · الكمية · السعر · الإجمالي, in the direction of
+    // the language; every value on one line inside its cell, shrinking to
+    // fit (the twin of the printed receipt in invoice_pdf.dart).
+    final nameLimit = _narrow ? 22 : 30;
+    Widget fit(String t,
+            {bool head = false,
+            bool bold = false,
+            AlignmentGeometry align = Alignment.center,
+            TextDirection? dir}) =>
+        Container(
+          alignment: align,
+          padding:
+              EdgeInsets.symmetric(vertical: head ? 4 : 3.5, horizontal: 2.5),
+          // A number is an [InvoiceAmount] (kept whole, shrunk to fit).
+          child: dir == TextDirection.ltr
+              ? InvoiceAmount(t,
+                  style: _t(base,
+                      weight: bold ? FontWeight.w800 : FontWeight.w500))
+              : FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(t,
+                      maxLines: 1,
+                      style: _t(base,
+                          color: head ? Colors.white : _text,
+                          weight: head || bold
+                              ? FontWeight.w800
+                              : FontWeight.w500)),
                 ),
-                textAlign: TextAlign.end,
-                style: _t(strong ? base + 2 : base,
-                    color: c ?? _text,
-                    weight: strong ? FontWeight.w800 : FontWeight.w500),
-              ),
-            ),
-          ]),
         );
+    Widget name(String t) => t.length <= nameLimit
+        ? fit(t, bold: true, align: AlignmentDirectional.centerStart)
+        : Container(
+            alignment: AlignmentDirectional.centerStart,
+            padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 2.5),
+            child: Text(t, style: _t(base * .72, weight: FontWeight.w800)),
+          );
+    final itemsTable = Table(
+      key: const Key('receipt-items-table'),
+      border: TableBorder.all(color: line, width: 0.5),
+      defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+      columnWidths: _narrow
+          ? const {
+              0: FlexColumnWidth(4.3),
+              1: FlexColumnWidth(1.7),
+              2: FlexColumnWidth(2.6),
+              3: FlexColumnWidth(2.8),
+            }
+          : const {
+              0: FlexColumnWidth(4.7),
+              1: FlexColumnWidth(1.7),
+              2: FlexColumnWidth(2.7),
+              3: FlexColumnWidth(3.0),
+            },
+      children: [
+        TableRow(decoration: BoxDecoration(color: _primary), children: [
+          fit(L.colProduct, head: true),
+          fit(L.colQty, head: true),
+          fit(L.colPrice, head: true),
+          fit(L.colTotal, head: true),
+        ]),
+        for (final it in doc.items)
+          TableRow(children: [
+            name(it.description),
+            fit(it.quantityText, dir: TextDirection.ltr),
+            fit(_money(it.unitPrice), dir: TextDirection.ltr),
+            fit(_money(it.total), bold: true, dir: TextDirection.ltr),
+          ]),
+      ],
+    );
 
     Widget divider() => Container(
         height: 0.6,
@@ -451,120 +546,107 @@ class InvoicePreviewCard extends StatelessWidget {
           Text(title, style: _t(13, color: _primary, weight: FontWeight.w900)),
         ]),
         divider(),
-        row('التاريخ', _date(doc)),
-        row('الوقت',
-            doc.date == null ? ':' : formatClock(doc.date!, locale: 'ar')),
-        if (doc.branch.isNotEmpty) row('الفرع', doc.branch),
+        row(L.date, _date(doc)),
+        if (doc.date != null) row(L.time, formatClock(doc.date!)),
+        if (doc.branch.isNotEmpty) row(L.branch, doc.branch),
         if (doc.cashier.isNotEmpty)
-          row(const InvoiceLabels(true).cashierFor(doc.cashierRole), doc.cashier),
+          row(L.cashierFor(doc.cashierRole), doc.cashier),
         if (design.showCustomer && doc.partyName.isNotEmpty)
-          row('العميل', doc.partyName),
+          row(doc.isPurchase ? L.supplier : L.customer, doc.partyName, wrap: true),
         if (doc.isReturn && doc.originalInvoice.isNotEmpty)
-          row('الفاتورة الأصلية', doc.originalInvoice),
+          row(L.originalInvoice, doc.originalInvoice),
         divider(),
-        // Receipt layout: nothing cut on 58/80 mm (same as the PDF).
-        Container(
-          color: _primary,
-          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 5),
-          child: Row(children: [
-            Text('المنتج', style: _t(base, color: Colors.white, weight: FontWeight.w700)),
-            const Spacer(),
-            Text('الإجمالي', style: _t(base, color: Colors.white, weight: FontWeight.w700)),
-          ]),
-        ),
-        for (final it in doc.items)
-          Container(
-            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 5),
-            decoration: const BoxDecoration(
-                border: Border(
-                    bottom: BorderSide(color: Color(0xFFE3DADD), width: 0.5))),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(it.description, style: _t(base, weight: FontWeight.w700)),
-              const SizedBox(height: 1.5),
-              // «الكمية × السعر» … الإجمالي — huge amounts shrink to fit,
-              // never spill or get cut.
-              Row(children: [
-                Flexible(
-                  flex: 2,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    textDirection: TextDirection.ltr,
-                    children: [
-                      Text('${it.quantityText} × ',
-                          style: _t(base - .5, color: _secondary)),
-                      Flexible(
-                        child: InvoiceAmount(_money(it.unitPrice),
-                            style: _t(base - .5, color: _secondary)),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                const Spacer(),
-                Flexible(
-                  flex: 2,
-                  child: InvoiceAmount(_money(it.total),
-                      alignment: AlignmentDirectional.centerEnd,
-                      style: _t(base, weight: FontWeight.w800)),
-                ),
-              ]),
-            ]),
-          ),
+        itemsTable,
         const SizedBox(height: 6),
+        // Totals: what was added up, then the amount to pay in one band.
         Container(
-          decoration: BoxDecoration(
-              border: Border.all(color: const Color(0xFFE3DADD)),
-              borderRadius: BorderRadius.circular(6)),
-          padding: const EdgeInsets.all(8),
-          child: Column(children: [
-            if (!doc.isReturn) ...[
-              row('المجموع الفرعي', _money(doc.subtotal),
-                  currency: doc.currencyName),
-              row('الخصم', _money(doc.discount), currency: doc.currencyName),
-              row('الضريبة', _money(doc.tax), currency: doc.currencyName),
+          decoration: BoxDecoration(border: Border.all(color: line, width: .6)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (!doc.isReturn && hasAdjust) ...[
+              row(L.subtotal, _money(doc.subtotal),
+                  currency: doc.currencyName, pad: 7),
+              if (doc.discount.abs() > 0.0001) ...[
+                hair(),
+                row(L.discountShort, _money(doc.discount),
+                    currency: doc.currencyName, pad: 7),
+              ],
+              if (doc.tax.abs() > 0.0001) ...[
+                hair(),
+                row(L.tax, _money(doc.tax), currency: doc.currencyName, pad: 7),
+              ],
             ],
             Container(
               color: _primary,
-              padding:
-                  const EdgeInsets.symmetric(vertical: 6, horizontal: 8),
+              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 7),
               child: Row(children: [
-                Text(doc.isReturn ? 'قيمة المرتجع' : 'الإجمالي',
-                    style:
-                        _t(base + 2, color: Colors.white, weight: FontWeight.w800)),
-                const Spacer(),
-                Expanded(
-                  child: FittedBox(fit: BoxFit.scaleDown, alignment: Alignment.center, child: Text.rich(
-                    TextSpan(
-                      text: _money(doc.total),
-                      children: [
-                        if (doc.currencyName.isNotEmpty)
-                          TextSpan(
-                              text: ' ${doc.currencyName}',
-                              style: _t(base,
-                                  color: Colors.white.withAlpha(200),
-                                  weight: FontWeight.w600)),
-                      ],
-                    ),
-                    textAlign: TextAlign.center,
-                    textDirection: TextDirection.ltr,
+                Text(doc.isReturn ? L.returnValue : L.grandTotal,
                     style: _t(base + 2,
-                        color: Colors.white, weight: FontWeight.w800),
-                  )),
+                        color: Colors.white, weight: FontWeight.w800)),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerEnd,
+                    child: Text.rich(
+                      TextSpan(
+                        text: _money(doc.total),
+                        children: [
+                          if (doc.currencyName.isNotEmpty)
+                            TextSpan(
+                                text: ' ${doc.currencyName}',
+                                style: _t(base,
+                                    color: Colors.white.withAlpha(215),
+                                    weight: FontWeight.w600)),
+                        ],
+                      ),
+                      style: _t(base + 3.5,
+                          color: Colors.white, weight: FontWeight.w800),
+                    ),
+                  ),
                 ),
               ]),
             ),
+          ]),
+        ),
+        const SizedBox(height: 5),
+        // Payment: its own box with a title line, one line per fact.
+        Container(
+          decoration: BoxDecoration(border: Border.all(color: line, width: .6)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Container(
+              decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: _primary, width: 1))),
+              padding: const EdgeInsets.symmetric(vertical: 3.5, horizontal: 7),
+              alignment: Alignment.center,
+              child: Text(doc.isReturn ? L.returnDetails : L.paymentMethod,
+                  style: _t(base + .5, color: _primary, weight: FontWeight.w800)),
+            ),
             if (!doc.isReturn) ...[
-              row('المدفوع', _money(doc.paid), currency: doc.currencyName),
-              row('المتبقي', _money(doc.balance),
-                  currency: doc.currencyName, strong: doc.balance > 0, c: _primary),
-            ] else if (doc.notes.isNotEmpty)
-              row('السبب', doc.notes),
-            for (final p in doc.payments)
-              row(
-                  p.accountName.isNotEmpty ? p.accountName : L.payment,
+              row(L.paidShort, _money(doc.paid),
+                  currency: doc.currencyName, pad: 7),
+              hair(),
+              row(L.remaining, _money(doc.balance),
+                  currency: doc.currencyName,
+                  strong: doc.balance > 0,
+                  c: _primary,
+                  pad: 7),
+            ] else ...[
+              if (doc.originalInvoice.isNotEmpty)
+                row(L.originalInvoice, doc.originalInvoice, pad: 7),
+              if (doc.notes.isNotEmpty) ...[
+                if (doc.originalInvoice.isNotEmpty) hair(),
+                row(L.reason, doc.notes, pad: 7, wrap: true),
+              ],
+            ],
+            for (final p in doc.payments) ...[
+              hair(),
+              row(p.accountName.isNotEmpty ? p.accountName : L.payment,
                   _money(p.amount),
-                  currency:
-                      p.currency.isEmpty ? doc.currencyName : cf.currencyName(p.currency)),
+                  currency: p.currency.isEmpty
+                      ? doc.currencyName
+                      : cf.currencyName(p.currency),
+                  pad: 7),
+            ],
           ]),
         ),
         if (design.showQR) ...[
@@ -578,7 +660,7 @@ class InvoicePreviewCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('تفاصيل الفاتورة',
+                    Text(L.invoiceDetails,
                         style:
                             _t(10, color: _primary, weight: FontWeight.w800)),
                     const SizedBox(height: 3),
@@ -664,8 +746,10 @@ class InvoicePreviewCard extends StatelessWidget {
     );
   }
 
-  Widget _boxed(Widget child) => Container(
+  Widget _boxed(Widget child, {double? height, double minHeight = 0}) => Container(
         width: double.infinity,
+        height: height,
+        constraints: BoxConstraints(minHeight: minHeight),
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
             border: Border.all(color: const Color(0xFFE3DADD)),
@@ -675,60 +759,95 @@ class InvoicePreviewCard extends StatelessWidget {
 
   Widget _signatureArea() {
     final L = InvoiceLabels.current();
-    return LayoutBuilder(builder: (context, constraints) {
-      final w = constraints.maxWidth;
-      const h = 96.0;
+    const h = 62.0;
 
-      Widget item(Uint8List? bytes, double rx, double ry, double rw,
-          void Function(double, double, double)? change, Key key) {
-        if (bytes == null) return const SizedBox.shrink();
-        final posW = w * 0.5;
-        final img = Image.memory(bytes, width: posW * rw);
-        if (!interactive || change == null) {
-          return Positioned(
-              key: key, left: w * rx, top: h * ry, child: img);
-        }
-        return Positioned(
-          key: key,
-          left: w * rx,
-          top: h * ry,
-          child: _SigGesture(
-            frameW: w,
-            frameH: h,
-            baseX: rx,
-            baseY: ry,
-            baseW: rw,
-            onChanged: change,
-            detailColor: _primary,
-            child: img,
+    Widget voucher(String label, Uint8List? bytes, double rx, double ry,
+        double rw, void Function(double, double, double)? change, Key key,
+        {bool signLine = false}) {
+      return Expanded(
+        child: Container(
+          decoration: BoxDecoration(
+              border: Border.all(color: const Color(0xFFE3DADD)),
+              borderRadius: BorderRadius.circular(8)),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                color: _panel,
+                padding:
+                    const EdgeInsets.symmetric(vertical: 4, horizontal: 10),
+                child: Text(label,
+                    style: _t(10, color: _primary, weight: FontWeight.w800)),
+              ),
+              SizedBox(
+                height: h,
+                child: LayoutBuilder(builder: (context, c) {
+                  final w = c.maxWidth;
+                  Widget? picture;
+                  if (bytes != null) {
+                    final imgW = (w * 0.5 * rw).clamp(10.0, w - 8).toDouble();
+                    final left = (w * rx).clamp(4.0, w - imgW - 4).toDouble();
+                    final top = (h * ry).clamp(2.0, h - 16).toDouble();
+                    final img = Image.memory(bytes,
+                        width: imgW,
+                        height: h - top - 2,
+                        fit: BoxFit.contain,
+                        alignment: Alignment.topLeft);
+                    picture = Positioned(
+                      key: key,
+                      left: left,
+                      top: top,
+                      child: !interactive || change == null
+                          ? img
+                          : _SigGesture(
+                              frameW: w,
+                              frameH: h,
+                              baseX: rx,
+                              baseY: ry,
+                              baseW: rw,
+                              onChanged: change,
+                              detailColor: _primary,
+                              child: img,
+                            ),
+                    );
+                  }
+                  return Stack(children: [
+                    if (signLine)
+                      Positioned(
+                        left: 22,
+                        right: 22,
+                        bottom: 11,
+                        child: Container(
+                            height: 0.8, color: const Color(0xFFB9AEB2)),
+                      ),
+                    if (picture != null) picture,
+                  ]);
+                }),
+              ),
+            ],
           ),
-        );
-      }
-
-      return Container(
-        height: h,
-        width: double.infinity,
-        decoration: BoxDecoration(
-            border: Border.all(color: const Color(0xFFE3DADD)),
-            borderRadius: BorderRadius.circular(8)),
-        child: Stack(children: [
-          Positioned(
-              left: 8,
-              top: 6,
-              child: Text(L.signature, style: _t(10, weight: FontWeight.w700))),
-          Positioned(
-              right: 8,
-              top: 6,
-              child: Text(L.stamp, style: _t(8.5, color: _secondary))),
-          if (design.showStamp)
-            item(design.stampBytes, design.stampX, design.stampY, design.stampW,
-                onStampChange, const ValueKey('stamp')),
-          if (design.showSignature)
-            item(design.signatureBytes, design.sigX, design.sigY, design.sigW,
-                onSignatureChange, const ValueKey('signature')),
-        ]),
+        ),
       );
-    });
+    }
+
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (design.showSignature)
+          voucher(L.signature, design.signatureBytes, design.sigX, design.sigY,
+              design.sigW, onSignatureChange, const ValueKey('signature'),
+              signLine: true)
+        else
+          const Spacer(),
+        const SizedBox(width: 12),
+        if (design.showStamp)
+          voucher(L.stamp, design.stampBytes, design.stampX, design.stampY,
+              design.stampW, onStampChange, const ValueKey('stamp'))
+        else
+          const Spacer(),
+      ],
+    );
   }
 }
 
