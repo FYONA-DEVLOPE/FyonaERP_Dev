@@ -262,8 +262,39 @@ class _SaleItemsSectionState extends ConsumerState<SaleItemsSection> {
         }
       }
     }
-    return l10n.translate('salePricePerUnit', params: {'unit': unit});
+    return l10n.translate('quickUnitPriceAsk', params: {'unit': unit});
   }
+
+  /// «الإجمالي: 4 × 100 = 400» under the price of a quick product, live.
+  Widget _quickTotal(AppLocalizations l10n, TextEditingController qty,
+          TextEditingController price) =>
+      ListenableBuilder(
+        listenable: Listenable.merge([qty, price]),
+        builder: (context, _) {
+          final q = double.tryParse(qty.text.trim()) ?? 0;
+          final p = parseFormattedAmount(price.text) ?? 0;
+          if (q <= 0 || p <= 0) return const SizedBox.shrink();
+          return Padding(
+            padding: const EdgeInsetsDirectional.only(top: 6, start: 4),
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                l10n.translate('quickLineTotal', params: {
+                  'qty': fmtNum(q),
+                  'price': fmtNum(p),
+                  'total': fmtNum(q * p),
+                }),
+                key: const Key('quick-line-total'),
+                style: TextStyle(
+                    fontFamily: 'Cairo',
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primary),
+              ),
+            ),
+          );
+        },
+      );
 
   /// Standalone currency box (separate from the price field so the full
   /// amount always fits when «save to inventory» is ON). When [showError]
@@ -394,6 +425,31 @@ class _SaleItemsSectionState extends ConsumerState<SaleItemsSection> {
                     style: const TextStyle(fontFamily: 'Cairo')),
                 const SizedBox(height: 12),
                 if (!save) ...[
+                  // The unit first: the price asked next is the price of ONE
+                  // of that unit («كم سعر القطعة؟»), owner 14-12.
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final picked =
+                            await _pickQuickUnit(ctx, unitName);
+                        if (picked != null) {
+                          setDState(() {
+                            unitName = picked['name'] as String;
+                            unitFactor =
+                                (picked['factor'] as num).toDouble();
+                          });
+                        }
+                      },
+                      icon: const Icon(Icons.straighten_outlined,
+                          size: 18),
+                      label: Text(
+                          '${l10n.translate('saleChooseUnit')}: $unitName',
+                          style:
+                              const TextStyle(fontFamily: 'Cairo')),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   // One field per line: nothing squeezed, no label cut.
                   Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     (
@@ -419,30 +475,8 @@ class _SaleItemsSectionState extends ConsumerState<SaleItemsSection> {
                                     _priceLabel(l10n, unitName)),
                             style:
                                 const TextStyle(fontFamily: 'Cairo'))),
+                    _quickTotal(l10n, qtyCtrl, priceCtrl),
                   ]),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () async {
-                        final picked =
-                            await _pickQuickUnit(ctx, unitName);
-                        if (picked != null) {
-                          setDState(() {
-                            unitName = picked['name'] as String;
-                            unitFactor =
-                                (picked['factor'] as num).toDouble();
-                          });
-                        }
-                      },
-                      icon: const Icon(Icons.straighten_outlined,
-                          size: 18),
-                      label: Text(
-                          '${l10n.translate('saleChooseUnit')}: $unitName',
-                          style:
-                              const TextStyle(fontFamily: 'Cairo')),
-                    ),
-                  ),
                 ] else ...[
                   Row(children: [
                     Expanded(
@@ -497,6 +531,7 @@ class _SaleItemsSectionState extends ConsumerState<SaleItemsSection> {
                                     _priceLabel(l10n, unitName)),
                             style:
                                 const TextStyle(fontFamily: 'Cairo'))),
+                    _quickTotal(l10n, qtyCtrl, priceCtrl),
                     const SizedBox(height: 12),
                     _ccyBox(ctx, setDState, sellCurrency,
                         (v) {
@@ -624,13 +659,11 @@ class _SaleItemsSectionState extends ConsumerState<SaleItemsSection> {
     );
     if (ok == true && mounted) {
       final desc = descCtrl.text.trim();
-      final total = parseFormattedAmount(priceCtrl.text) ?? 0;
       final qty = double.tryParse(qtyCtrl.text.trim()) ?? 1;
       if (desc.isEmpty || qty <= 0) return;
-      // The entered price is the FULL line total: distribute per unit so the
-      // backend (qty × unit_price) stores exactly what the merchant sees.
-      final unitPrice =
-          double.parse((total / qty).toStringAsFixed(2));
+      // The entered price is the price of ONE unit (owner 14-12: 4 pieces
+      // at 100 each → the line is 400).
+      final unitPrice = parseFormattedAmount(priceCtrl.text) ?? 0;
       final barcode = barcodeCtrl.text.trim();
       ref.read(saleDraftProvider.notifier).addItem(SaleItem(
             description: desc,

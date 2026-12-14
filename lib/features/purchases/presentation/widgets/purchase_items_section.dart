@@ -434,7 +434,42 @@ class PurchaseItemsSection extends ConsumerWidget {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSt) {
-          final buyLabel = l10n.translate('purBuyPrice');
+          // «كم سعر شراء القطعة؟» — the price of ONE of the chosen unit.
+          var unitShown = unitName;
+          if (l10n.locale.languageCode == 'en') {
+            for (final u in defaultUnits) {
+              if (u.name == unitName) unitShown = u.en;
+            }
+          }
+          final buyLabel =
+              l10n.translate('quickUnitCostAsk', params: {'unit': unitShown});
+          Widget lineTotal() => ListenableBuilder(
+                listenable: Listenable.merge([qtyCtrl, costCtrl]),
+                builder: (context, _) {
+                  final q = double.tryParse(qtyCtrl.text.trim()) ?? 0;
+                  final c = parseFormattedAmount(costCtrl.text) ?? 0;
+                  if (q <= 0 || c <= 0) return const SizedBox.shrink();
+                  return Padding(
+                    padding: const EdgeInsetsDirectional.only(top: 6, start: 4),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        l10n.translate('quickLineTotal', params: {
+                          'qty': fmtNum(q),
+                          'price': fmtNum(c),
+                          'total': fmtNum(q * c),
+                        }),
+                        key: const Key('quick-line-total'),
+                        style: TextStyle(
+                            fontFamily: 'Cairo',
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.primary),
+                      ),
+                    ),
+                  );
+                },
+              );
           Future<void> pickUnit() async {
             final picked = await showBusinessSelectionSheet<String>(
               context: ctx,
@@ -543,17 +578,8 @@ class PurchaseItemsSection extends ConsumerWidget {
                     style: const TextStyle(fontFamily: 'Cairo')),
                 const SizedBox(height: 12),
                 if (!save) ...[
-                  // One field per line: nothing squeezed, no label cut.
-                  qtyBox(),
-                  const SizedBox(height: 12),
-                  BusinessNumberField(
-                      controller: costCtrl,
-                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters: [AmountInputFormatter()],
-                      decoration: InputDecoration(
-                          labelText: buyLabel),
-                      style: const TextStyle(fontFamily: 'Cairo')),
-                  const SizedBox(height: 12),
+                  // The unit first: the price asked next is the price of ONE
+                  // of that unit (owner 14-12).
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
@@ -563,6 +589,17 @@ class PurchaseItemsSection extends ConsumerWidget {
                           style: const TextStyle(fontFamily: 'Cairo')),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  qtyBox(),
+                  const SizedBox(height: 12),
+                  BusinessNumberField(
+                      controller: costCtrl,
+                      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                      inputFormatters: [AmountInputFormatter()],
+                      decoration: InputDecoration(
+                          labelText: buyLabel),
+                      style: const TextStyle(fontFamily: 'Cairo')),
+                  lineTotal(),
                 ] else ...[
                   Row(children: [
                     Expanded(flex: 3, child: qtyBox()),
@@ -588,6 +625,7 @@ class PurchaseItemsSection extends ConsumerWidget {
                         decoration: InputDecoration(
                             labelText: buyLabel),
                         style: const TextStyle(fontFamily: 'Cairo')),
+                    lineTotal(),
                     const SizedBox(height: 12),
                     _ccyBox(ref, ctx, setSt, buyCurrency, (v) {
                       buyCurrency = v;
