@@ -60,6 +60,11 @@ class NetworkQualityConfig {
   /// Hard cap on one probe.
   final Duration probeTimeout;
 
+  /// One bad probe never takes the app offline (owner 14-12: «it says no
+  /// internet while there is»): a second probe after this delay must be bad
+  /// too.
+  final Duration suspectConfirmDelay;
+
   /// Minimum spacing between two "is it really that bad?" probes while
   /// online, so a burst of failures does not trigger a probe storm.
   final Duration suspectProbeSpacing;
@@ -88,9 +93,10 @@ class NetworkQualityConfig {
     this.slowMedianSuspect = const Duration(seconds: 6),
     this.minLatencySamples = 4,
     this.weakLatency = const Duration(milliseconds: 2500),
-    this.probeBadLatency = const Duration(seconds: 4),
-    this.probeGoodLatency = const Duration(milliseconds: 2500),
-    this.probeTimeout = const Duration(seconds: 5),
+    this.probeBadLatency = const Duration(seconds: 6),
+    this.probeGoodLatency = const Duration(seconds: 4),
+    this.probeTimeout = const Duration(seconds: 8),
+    this.suspectConfirmDelay = const Duration(milliseconds: 1500),
     this.suspectProbeSpacing = const Duration(seconds: 10),
     this.poorProbeBackoff = const [
       Duration(seconds: 5),
@@ -146,6 +152,7 @@ class NetworkQualityMonitor {
   NetworkQuality _quality = NetworkQuality.good;
   int _failureStreak = 0;
   bool _probing = false;
+  bool _confirming = false;
   DateTime? _lastSuspectProbe;
   DateTime? _lastRecovery;
   int _flaps = 0;
@@ -211,6 +218,7 @@ class NetworkQualityMonitor {
     _probeTimer?.cancel();
     _probeTimer = null;
     _probing = false;
+    _confirming = false;
     _samples.clear();
     _failureStreak = 0;
     _goodProbes = 0;
@@ -295,7 +303,7 @@ class NetworkQualityMonitor {
   }
 
   void _confirmSuspect() {
-    if (_probing) return;
+    if (_probing || _confirming) return;
     final now = _clock();
     final last = _lastSuspectProbe;
     if (last != null && now.difference(last) < config.suspectProbeSpacing) {
@@ -308,17 +316,47 @@ class NetworkQualityMonitor {
     }
     _lastSuspectProbe = now;
     final generation = _generation;
+    _confirming = true;
     _runProbe().then((latency) {
-      if (_disposed || generation != _generation || isPoor) return;
-      if (latency == null || latency > config.probeBadLatency) {
-        _enterPoor();
-      } else {
-        // The server answers quickly: a slow endpoint, not a bad network.
-        _samples.clear();
-        _failureStreak = 0;
-        _evaluate();
+      if (_disposed || generation != _generation || isPoor) {
+        _confirming = false;
+        return;
       }
+      if (!_bad(latency)) return _suspectCleared();
+      // A single lost or slow probe is common on a mobile link that works:
+      // only a second bad one, a moment later, means the link is unusable.
+      _probeTimer?.cancel();
+      _probeTimer = _timer(config.suspectConfirmDelay, () {
+        _probeTimer = null;
+        if (_disposed || generation != _generation || isPoor) {
+          _confirming = false;
+          return;
+        }
+        _runProbe().then((second) {
+          if (_disposed || generation != _generation || isPoor) {
+            _confirming = false;
+            return;
+          }
+          _confirming = false;
+          if (_bad(second)) {
+            _enterPoor();
+          } else {
+            _suspectCleared();
+          }
+        });
+      });
     });
+  }
+
+  bool _bad(Duration? latency) =>
+      latency == null || latency > config.probeBadLatency;
+
+  /// The server answers: a slow endpoint, not a bad network.
+  void _suspectCleared() {
+    _confirming = false;
+    _samples.clear();
+    _failureStreak = 0;
+    _evaluate();
   }
 
   Future<Duration?> _runProbe() async {

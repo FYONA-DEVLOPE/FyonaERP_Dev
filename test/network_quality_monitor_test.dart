@@ -106,6 +106,9 @@ void main() {
   Future<void> goPoor() async {
     probe.next = null;
     await fail(3);
+    // One bad probe is not enough: the confirming one follows shortly.
+    expect(monitor.isPoor, isFalse);
+    await time.advance(const Duration(seconds: 2));
     expect(monitor.isPoor, isTrue);
   }
 
@@ -129,6 +132,9 @@ void main() {
     expect(service.isOnline, isTrue, reason: 'two failures are not enough');
     await fail(1);
     expect(probe.calls, 1);
+    expect(service.isOnline, isTrue, reason: 'one bad probe is not enough');
+    await time.advance(const Duration(seconds: 2));
+    expect(probe.calls, 2);
     expect(monitor.isPoor, isTrue);
     expect(service.isOnline, isFalse);
     expect(service.isNetworkPoor, isTrue);
@@ -136,14 +142,26 @@ void main() {
   });
 
   test('a very slow median confirmed by a slow probe goes offline', () async {
-    probe.next = const Duration(seconds: 5);
+    probe.next = const Duration(seconds: 7);
     for (var i = 0; i < 4; i++) {
       monitor.recordSuccess(const Duration(seconds: 7));
       time.now = time.now.add(const Duration(seconds: 3));
       await _flush();
     }
+    await time.advance(const Duration(seconds: 2));
     expect(monitor.isPoor, isTrue);
     expect(service.isOnline, isFalse);
+  });
+
+  test('one lost probe on a working link never takes the app offline',
+      () async {
+    probe.sequence = (n) => n == 1 ? null : const Duration(milliseconds: 400);
+    await fail(3);
+    await time.advance(const Duration(seconds: 2));
+    expect(probe.calls, 2);
+    expect(monitor.isPoor, isFalse);
+    expect(service.isOnline, isTrue);
+    expect(reported, isEmpty);
   });
 
   test('failures with a fast probe (slow endpoint) stay online', () async {
@@ -160,7 +178,8 @@ void main() {
   test('recovers after sustained good probes, with back-off while poor',
       () async {
     await goPoor();
-    expect(probe.calls, 1);
+    expect(probe.calls, 2); // the suspect probe and its confirmation
+    probe.calls = 1;
     // Back-off: 5s, 10s, 20s, 30s, 30s… while still bad.
     await time.advance(const Duration(seconds: 5));
     expect(probe.calls, 2);
@@ -207,7 +226,7 @@ void main() {
   test('probes between the good and bad thresholds do not recover',
       () async {
     await goPoor();
-    probe.next = const Duration(seconds: 3); // > 2.5s good threshold
+    probe.next = const Duration(seconds: 5); // > 4s good threshold
     await time.advance(const Duration(minutes: 3));
     expect(service.isOnline, isFalse);
   });
