@@ -1611,6 +1611,7 @@ class _DebtOperationDetailPageState
                                     child: FilledButton.icon(
                                       style: FilledButton.styleFrom(
                                         backgroundColor: DebtStyle.red,
+                                        foregroundColor: Colors.white,
                                         minimumSize: const Size(0, 54),
                                         padding: const EdgeInsets.symmetric(
                                             horizontal: 8, vertical: 12),
@@ -1649,12 +1650,12 @@ class _DebtOperationDetailPageState
                                   child: OutlinedButton.icon(
                                     onPressed: () => _showPayments(l10n, d),
                                     style: OutlinedButton.styleFrom(
-                                      foregroundColor: DebtStyle.red,
+                                      foregroundColor: DebtStyle.readableRed(context),
                                       minimumSize: const Size(0, 54),
                                       padding: const EdgeInsets.symmetric(
                                           horizontal: 12, vertical: 14),
                                       side: BorderSide(
-                                          color: DebtStyle.red.withAlpha(120)),
+                                          color: DebtStyle.readableRed(context).withAlpha(150)),
                                       shape: RoundedRectangleBorder(
                                           borderRadius:
                                               BorderRadius.circular(12)),
@@ -1678,12 +1679,12 @@ class _DebtOperationDetailPageState
                                     child: OutlinedButton.icon(
                                       onPressed: () => _showPayments(l10n, d),
                                       style: OutlinedButton.styleFrom(
-                                        foregroundColor: DebtStyle.red,
+                                        foregroundColor: DebtStyle.readableRed(context),
                                         padding: const EdgeInsets.symmetric(
                                             horizontal: 6),
                                         side: BorderSide(
                                             color:
-                                                DebtStyle.red.withAlpha(120)),
+                                                DebtStyle.readableRed(context).withAlpha(150)),
                                         shape: RoundedRectangleBorder(
                                             borderRadius:
                                                 BorderRadius.circular(12)),
@@ -1709,6 +1710,7 @@ class _DebtOperationDetailPageState
                                     child: FilledButton.icon(
                                       style: FilledButton.styleFrom(
                                         backgroundColor: DebtStyle.red,
+                                        foregroundColor: Colors.white,
                                         padding: const EdgeInsets.symmetric(
                                             horizontal: 6),
                                         shape: RoundedRectangleBorder(
@@ -2009,7 +2011,7 @@ class _DebtOperationDetailPageState
                       maxLines: 1,
                       textDirection: TextDirection.ltr,
                       style: DebtStyle.text(context,
-                          size: 14, bold: true, color: DebtStyle.red)),
+                          size: 14, bold: true, color: DebtStyle.readableRed(context))),
                 ),
               ),
             ]),
@@ -2484,9 +2486,9 @@ class _DebtOperationDetailPageState
   Widget _tableHeader(AppLocalizations l10n) {
     final style = TextStyle(
         fontFamily: 'Cairo',
-        fontSize: 11.5,
+        fontSize: 12,
         fontWeight: FontWeight.w800,
-        color: AppColors.textSecondary);
+        color: AppColors.textPrimary);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
       decoration: BoxDecoration(
@@ -2561,18 +2563,24 @@ class _DebtOperationDetailPageState
           Expanded(
             flex: 2,
             child: InvoiceAmount(debtPlainNum(qty),
+                // Owner 14-12: quantity and price read as clearly as the
+                // product's name, on the light and the dark theme.
                 style: TextStyle(
                     fontFamily: 'Cairo',
-                    fontSize: 12.5,
-                    color: AppColors.textSecondary)),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary)),
           ),
           Expanded(
             flex: 2,
             child: InvoiceAmount(debtAmount(price),
+                // Owner 14-12: quantity and price read as clearly as the
+                // product's name, on the light and the dark theme.
                 style: TextStyle(
                     fontFamily: 'Cairo',
-                    fontSize: 12.5,
-                    color: AppColors.textSecondary)),
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.textPrimary)),
           ),
           Expanded(
             flex: 2,
@@ -2685,7 +2693,7 @@ class _DebtOperationDetailPageState
                               shape: BoxShape.circle),
                           child: Text('${i + 1}',
                               style: DebtStyle.text(context,
-                                  size: 12, bold: true, color: DebtStyle.red)),
+                                  size: 12, bold: true, color: DebtStyle.readableRed(context))),
                         ),
                         const SizedBox(width: 10),
                         Expanded(

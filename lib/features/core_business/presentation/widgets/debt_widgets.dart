@@ -60,6 +60,10 @@ class DebtStyle {
   static const wine = Color(0xFF8E1029);
   static const pink = Color(0xFFF8E7EB);
   static bool dark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
+  /// The brand red as TEXT or an outline on the page itself: the deep red
+  /// is hard to read on the dark theme (owner 14-12), so it is lightened
+  /// there. Filled red buttons keep [red] with white text.
+  static Color readableRed(BuildContext c) => dark(c) ? const Color(0xFFFF8FA3) : red;
   static Color background(BuildContext c) => dark(c) ? const Color(0xFF131418) : const Color(0xFFF2F3F6);
   static Color surface(BuildContext c) => dark(c) ? const Color(0xFF242128) : const Color(0xFFFCFAFC);
   static Color border(BuildContext c) => dark(c) ? const Color(0xFF53323C) : const Color(0xFFEAD4DA);
@@ -281,7 +285,7 @@ class DebtOperationTile extends StatelessWidget {
                       Text(debtAmount(operation['remaining']),
                           textDirection: TextDirection.ltr,
                           style: DebtStyle.text(c,
-                              size: 17, bold: true, color: DebtStyle.red)),
+                              size: 17, bold: true, color: DebtStyle.readableRed(c))),
                     ]),
                     Text(debtCurrencyLabel('${operation['currency'] ?? ''}'),
                         maxLines: 1,
@@ -318,7 +322,7 @@ class DebtGroupTile extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.all(4),
               child: Icon(Icons.edit_outlined, size: 17,
-                  color: DebtStyle.red),
+                  color: DebtStyle.readableRed(c)),
             ),
           ),
       ]),
