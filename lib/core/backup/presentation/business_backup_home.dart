@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/features/core_business/presentation/providers/business_sync_provider.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -417,6 +418,7 @@ class _BusinessBackupHomeState extends ConsumerState<BusinessBackupHome> {
 
         if (item.legacy) {
           await _restoreLegacyFile(item.device!, (s, d) => m.stage(_t('bkStage_${s.name}'), d));
+          if (!_personal && scope != null) await announceBusinessRestore(scope.workspace.storageId);
           return;
         }
         final copy = item.device != null
@@ -462,6 +464,9 @@ class _BusinessBackupHomeState extends ConsumerState<BusinessBackupHome> {
           onProgress: stage,
         );
         await _restoreSara(copy.extras?['sara_business']);
+        // The account's other devices (phones, computers, employees) take
+        // the restored data as a fresh full copy.
+        await announceBusinessRestore(scope.workspace.storageId);
         skipped = Map.of(BackupBridges.lastRestoreSkipped);
         _box.invalidate(branchesProvider);
         _box.read(branchEpochProvider.notifier).state++;

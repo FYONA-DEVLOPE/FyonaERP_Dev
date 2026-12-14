@@ -7379,5 +7379,7 @@
   "deskPlanOwnHint": "The computer subscription is separate from the phone subscription: one ending never stops the other, and renewing it extends the computer period only.",
   "quickUnitPriceAsk": "Price of one {unit}?",
   "quickUnitCostAsk": "Purchase price of one {unit}?",
-  "quickLineTotal": "Total: {qty} × {price} = {total}"
+  "quickLineTotal": "Total: {qty} × {price} = {total}",
+  "deskJobRequestNotice": "You have a new job request from a merchant",
+  "deskJobRequestOpen": "Open request"
 }

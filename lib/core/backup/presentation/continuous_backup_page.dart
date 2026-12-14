@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/features/core_business/presentation/providers/business_sync_provider.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:io';
 import 'backup_message.dart';
@@ -331,6 +332,7 @@ class _ContinuousBackupPageState extends ConsumerState<ContinuousBackupPage> {
         allowed: () => backupBusinessAllowed(ref.read, scope),
         onProgress: _onProgress,
       );
+      await announceBusinessRestore(scope.workspace.storageId);
       if (mounted) {
         showBackupMessage(context, r.alreadyRestored ? _t('bk2AlreadyRestored') : _t('bk2Restored'),
             kind: r.alreadyRestored ? BackupMessageKind.info : BackupMessageKind.success);

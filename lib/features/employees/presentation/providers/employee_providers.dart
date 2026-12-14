@@ -152,6 +152,23 @@ final employeesProvider =
       ref.watch(branchEpochProvider);
       return ref.watch(employeeApiProvider).list();
     });
+/// How many job requests wait for this account, asked again every minute
+/// (the computer gets no push): the side menu shows «التوظيف» only while
+/// there is one, and says so when a new one arrives (owner 14-12).
+final deskPendingJobRequestsProvider = StreamProvider.autoDispose<int>((ref) async* {
+  final api = ref.watch(employeeApiProvider);
+  var last = 0;
+  while (true) {
+    try {
+      final rows = await api.myInvitations();
+      last = rows.where((i) => i['status'] == 'pending').length;
+    } catch (_) {
+      // Offline: what was known stays.
+    }
+    yield last;
+    await Future<void>.delayed(const Duration(seconds: 60));
+  }
+});
 final myInvitationsProvider =
     FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
       final api = ref.watch(employeeApiProvider);

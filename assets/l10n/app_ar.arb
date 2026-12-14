@@ -7482,5 +7482,7 @@
   "deskPlanOwnHint": "اشتراك الكمبيوتر مستقل عن اشتراك الجوال: انتهاء أحدهما لا يوقف الآخر، وتجديده يمدّد مدة الكمبيوتر فقط.",
   "quickUnitPriceAsk": "كم سعر ال{unit}؟",
   "quickUnitCostAsk": "كم سعر شراء ال{unit}؟",
-  "quickLineTotal": "الإجمالي: {qty} × {price} = {total}"
+  "quickLineTotal": "الإجمالي: {qty} × {price} = {total}",
+  "deskJobRequestNotice": "لديك طلب توظيف جديد من تاجر",
+  "deskJobRequestOpen": "فتح الطلب"
 }

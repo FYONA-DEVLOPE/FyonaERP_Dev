@@ -416,3 +416,38 @@ async def test_an_incomplete_device_still_never_serves_while_a_complete_one_live
                                               target=staff, payload={"rows": ["partial"]})
         assert await relay.serve_snapshot(conn, org=org, user=owner, replica_id=whole,
                                           target=staff, payload={"rows": []})
+
+
+@pytest.mark.asyncio
+async def test_a_restored_backup_gives_every_other_device_a_fresh_full_copy(engine):
+    """Owner 14-12: after a reset and a restore on the phone the computer
+    stayed empty — a restore writes outside the relayed operations."""
+    org, owner, branch, _ = await _seed(engine, f"relay-rst-{uuid4().hex[:14]}@example.test")
+    _, stranger, _, _ = await _seed(engine, f"relay-rs2-{uuid4().hex[:14]}@example.test")
+    await _ready(engine)
+    phone, computer = uuid4(), uuid4()
+    async with engine.begin() as conn:
+        for rid in (phone, computer):
+            await relay.register(conn, org=org, user=owner, session=None, replica_id=rid)
+        await relay.reset_organization(conn, org=org, user=owner, replica_id=phone)
+        got = await relay.pull(conn, org=org, user=owner, replica_id=computer)
+        await relay.ack(conn, org=org, user=owner, replica_id=computer,
+                        op_ids=[UUID(got["items"][0]["id"])])
+        # Somebody outside the organization cannot announce anything.
+        with pytest.raises(relay.RelayAccessDenied):
+            await relay.announce_restore(conn, org=org, user=stranger, replica_id=phone)
+        # The phone restores a backup and says so.
+        assert await relay.announce_restore(conn, org=org, user=owner, replica_id=phone) == 1
+        assert (await relay.pull(conn, org=org, user=owner, replica_id=phone))["resync_required"] is False
+        assert (await relay.pull(conn, org=org, user=owner, replica_id=computer))["resync_required"] is True
+        # The computer asks; the phone is asked and serves; the copy arrives.
+        asked = await relay.request_snapshot(conn, org=org, user=owner, replica_id=computer)
+        assert asked["requested"] is True
+        request = (await relay.pull(conn, org=org, user=owner, replica_id=phone))["items"]
+        assert [i["kind"] for i in request] == ["snapshot_request"]
+        assert await relay.serve_snapshot(conn, org=org, user=owner, replica_id=phone,
+                                          target=computer, payload={"tables": {}})
+        copy = (await relay.pull(conn, org=org, user=owner, replica_id=computer))["items"]
+        assert [i["kind"] for i in copy] == ["snapshot"]
+        await relay.snapshot_applied(conn, org=org, user=owner, replica_id=computer)
+        assert (await relay.pull(conn, org=org, user=owner, replica_id=computer))["resync_required"] is False

@@ -1,3 +1,4 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/diagnostics/client_diagnostics.dart';
 import '../../../../core/background/background_sync.dart';
 import 'dart:async';
@@ -15,6 +16,7 @@ import '../../../../core/services/connectivity_service.dart';
 import '../../../../core/utils/document_number.dart';
 import '../../../../shared/providers/current_user_provider.dart';
 import '../../../ai/domain/agent/chat_persistence.dart';
+import '../../../branches/data/branch_api.dart' show branchesProvider;
 import '../../../branches/data/branch_scope.dart';
 import 'remote_business_reset.dart';
 import '../../data/local_directory/directory_database.dart';
@@ -27,6 +29,20 @@ import 'business_relay_http_provider.dart';
 /// Bumped whenever operations from other devices were stored here, so open
 /// screens re-read the local database (no network wait, no spinner).
 final businessSyncRevisionProvider = StateProvider<int>((ref) => 0);
+
+/// A backup was restored on this device (owner 14-12: the phone showed the
+/// restored data, the computer stayed empty): the restore writes straight
+/// into the store, outside the operations the relay carries, so the relay is
+/// told — every other device of the account then takes a fresh full copy.
+/// The mark is kept on the device until the relay has heard it (a restore
+/// made offline is announced when the connection is back).
+Future<void> announceBusinessRestore(String storageId) async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setBool('$_restoreAnnounce$storageId', true);
+  businessSyncLocalWrites.add('restore');
+}
+
+const _restoreAnnounce = 'biz_restore_announce_';
 
 /// Whether this device is still waiting for the store's full copy from
 /// another device (owner 13-12: a new computer showed only what was done on
@@ -252,6 +268,22 @@ final _businessSyncRuntimeProvider = Provider.autoDispose<void>((ref) {
     } catch (_) {
       // Retried on the next round; nothing is lost on either side.
     }
+    // A backup restored here: the other devices are told to take a full
+    // copy (see announceBusinessRestore). Only the account's own devices
+    // announce; a refusal is final, a network failure is tried again.
+    final prefs = await SharedPreferences.getInstance();
+    final mark = '$_restoreAnnounce${scope.workspace.storageId}';
+    if (prefs.getBool(mark) == true) {
+      try {
+        if (!scope.member) await send('/restored', {'replica_id': id});
+        await prefs.remove(mark);
+      } on DioException catch (e) {
+        final status = e.response?.statusCode ?? 0;
+        if (status >= 400 && status < 500 && status != 408 && status != 429) {
+          await prefs.remove(mark);
+        }
+      }
+    }
     while (current()) {
       final out = await local((db) => db.syncOutbox(limit: 100));
       if (out.isEmpty) break;
@@ -406,7 +438,13 @@ final _businessSyncRuntimeProvider = Provider.autoDispose<void>((ref) {
           await send('/snapshot/applied', {'replica_id': id});
           ack.add(item['id'] as String);
           stored = true;
-          if (current()) ref.read(businessSyncWaitingCopyProvider.notifier).state = false;
+          if (current()) {
+            ref.read(businessSyncWaitingCopyProvider.notifier).state = false;
+            // A copy after a restore brings branches back: the list is
+            // read again and the numbering starts from the new records.
+            ref.invalidate(branchesProvider);
+            DocumentSerials.put(const {});
+          }
         default:
           // Red team 06-12: WHO wrote an operation is what the server saw
           // (the signed-in account that pushed it), never what the sending

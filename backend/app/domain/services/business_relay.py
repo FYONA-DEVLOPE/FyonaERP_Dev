@@ -657,6 +657,38 @@ async def _retire(conn: AsyncConnection, org: UUID, rid: UUID) -> None:
         await _forget_if_delivered(conn, org, op_id)
 
 
+async def announce_restore(conn: AsyncConnection, *, org: UUID, user: UUID,
+                           replica_id: UUID) -> int:
+    """The owner brought a backup back on one device (owner 14-12: «رجعت في
+    الجوال طبيعي ولما دخلت للكمبيوتر البيانات ما ظهرت ولا يزال الحساب
+    مصفر»). A restore writes the records straight into that device's store,
+    outside the operations the relay carries, so no other device heard of
+    it. That device now holds the complete copy; every other device of the
+    organization — the owner's other phones and computers, and each
+    employee's copy — is marked as waiting for a full copy, which it asks
+    for on its next round and receives from a device that may serve it.
+
+    Only the organization's own accounts may announce it. Returns how many
+    devices were marked."""
+    if not await _owner_side(conn, org, user):
+        raise RelayAccessDenied
+    source = await _replica(conn, org, user, replica_id, lock=True)
+    await conn.execute(update(replicas).where(replicas.c.id == source["id"])
+                       .values(resync_required=False))
+    targets = (await conn.execute(select(replicas.c.id).where(
+        replicas.c.organization_id == org, replicas.c.retired.is_(False),
+        replicas.c.id != source["id"]))).scalars().all()
+    if not targets:
+        return 0
+    # A full copy made before the restore and still on its way is old.
+    stale = select(ops.c.id).where(ops.c.organization_id == org, ops.c.kind == "snapshot")
+    await conn.execute(delete(inbox).where(inbox.c.op_id.in_(stale),
+                                           inbox.c.replica_id.in_(targets)))
+    await conn.execute(update(replicas).where(replicas.c.id.in_(targets))
+                       .values(resync_required=True))
+    return len(targets)
+
+
 async def reset_organization(conn: AsyncConnection, *, org: UUID, user: UUID,
                              replica_id: UUID | None,
                              now: datetime | None = None,

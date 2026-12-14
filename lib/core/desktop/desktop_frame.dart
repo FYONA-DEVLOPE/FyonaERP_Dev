@@ -1,3 +1,4 @@
+import '../../features/subscription/presentation/pages/desktop_plan_page.dart' show DeskHiringPage;
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 import 'dart:ui' as ui;
@@ -852,6 +853,34 @@ class _SideMenu extends ConsumerWidget {
             (user?.isPlatformAdmin ?? false)) &&
         ref.watch(employeeWorkspaceCompanyProvider) == null;
 
+    final jobRequests =
+        ref.watch(deskPendingJobRequestsProvider).valueOrNull ?? 0;
+    void openHiring() => Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute(builder: (_) => const DeskHiringPage()),
+    );
+    // A new request while the app is open: a notice that opens it directly.
+    ref.listen(deskPendingJobRequestsProvider, (before, now) {
+      if ((now.valueOrNull ?? 0) <= (before?.valueOrNull ?? 0)) return;
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      if (messenger == null) return;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 12),
+            behavior: SnackBarBehavior.floating,
+            content: Text(
+              l10n.translate('deskJobRequestNotice'),
+              style: const TextStyle(fontFamily: 'Cairo'),
+            ),
+            action: SnackBarAction(
+              label: l10n.translate('deskJobRequestOpen'),
+              onPressed: openHiring,
+            ),
+          ),
+        );
+    });
+
     Widget item({
       required String label,
       required Widget icon,
@@ -1010,6 +1039,20 @@ class _SideMenu extends ConsumerWidget {
                         active: location.startsWith(RouteNames.subscription),
                         onTap: () => onPush(RouteNames.subscription),
                       ),
+                      // Owner 14-12: inside the workspace «التوظيف» shows
+                      // only while a merchant's job request is waiting.
+                      if (jobRequests > 0)
+                        item(
+                          label:
+                              '${l10n.translate('deskEmploymentTitle')} ($jobRequests)',
+                          icon: const Icon(
+                            Icons.badge_outlined,
+                            size: 21,
+                            color: Colors.white,
+                          ),
+                          active: false,
+                          onTap: openHiring,
+                        ),
                     ],
                   ),
                 )),

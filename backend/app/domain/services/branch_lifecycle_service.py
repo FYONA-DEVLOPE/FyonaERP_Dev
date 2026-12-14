@@ -177,6 +177,61 @@ async def _purge(
                         BranchMember.id == member.id))
 
 
+async def _release_references(db: AsyncSession, table: str, column: str,
+                              value: UUID, depth: int = 0) -> None:
+    """Clears what still points at one row and would block its deletion.
+
+    Side tables added after the purge was written (employee finance
+    publishers, 14-12: «فشل تصفير الحساب» — the branch could not be deleted
+    while one of them still named it) reference the branch without a
+    cascade. Whatever references the row through such a key is detached: a
+    nullable column is emptied, a required one loses the row (after its own
+    dependents). Keys that cascade or set null by themselves are left to
+    the database."""
+    from sqlalchemy import text
+    if depth > 3 or db.get_bind().dialect.name != "postgresql":
+        return
+    rows = (await db.execute(text("""
+        SELECT c.conrelid::regclass::text AS child, a.attname AS col,
+               a.attnotnull AS required, c.conrelid = c.confrelid AS own
+          FROM pg_constraint c
+          JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+          JOIN pg_attribute f ON f.attrelid = c.confrelid AND f.attnum = c.confkey[1]
+         WHERE c.contype = 'f' AND c.confrelid = CAST(:t AS regclass)
+           AND f.attname = :c AND c.confdeltype IN ('a', 'r')
+           AND array_length(c.conkey, 1) = 1
+    """), {"t": table, "c": column})).all()
+    for row in rows:
+        child, col = row.child, '"' + row.col.replace('"', '""') + '"'
+        if not row.required:
+            await db.execute(text(f"UPDATE {child} SET {col} = NULL WHERE {col} = :v"), {"v": value})
+            continue
+        if not row.own:
+            # The child's own rows may be referenced the same way (snapshots
+            # of a publisher): only by the same single-column key.
+            keys = (await db.execute(text("""
+                SELECT DISTINCT f.attname AS col
+                  FROM pg_constraint c
+                  JOIN pg_attribute f ON f.attrelid = c.confrelid AND f.attnum = c.confkey[1]
+                 WHERE c.contype = 'f' AND c.confrelid = CAST(:t AS regclass)
+                   AND c.confdeltype IN ('a', 'r') AND array_length(c.conkey, 1) = 1
+            """), {"t": child})).all()
+            for key in keys:
+                kc = '"' + key.col.replace('"', '""') + '"'
+                values = (await db.execute(text(
+                    f"SELECT {kc} FROM {child} WHERE {col} = :v"), {"v": value})).all()
+                for (inner,) in values:
+                    if inner is not None:
+                        await _release_references(db, child, key.col, inner, depth + 1)
+        await db.execute(text(f"DELETE FROM {child} WHERE {col} = :v"), {"v": value})
+
+
+async def _delete_branch_row(db: AsyncSession, branch_id: UUID) -> None:
+    await db.flush()
+    await _release_references(db, "public.branches", "id", branch_id)
+    await db.execute(delete(Branch).where(Branch.id == branch_id))
+
+
 async def reset_branch_data(db: AsyncSession, org_id: UUID,
                             branch: Branch) -> None:
     await _purge(db, org_id, branch, keep_memberships=True,
@@ -189,7 +244,7 @@ async def delete_branch_permanently(db: AsyncSession, org_id: UUID,
     if branch.is_default:
         raise ValueError("الفرع الرئيسي لا يمكن حذفه نهائيًا")
     await _purge(db, org_id, branch, keep_memberships=False)
-    await db.execute(delete(Branch).where(Branch.id == branch.id))
+    await _delete_branch_row(db, branch.id)
     await db.flush()
 
 
@@ -206,7 +261,7 @@ async def reset_whole_business(db: AsyncSession, org_id: UUID,
             Branch.is_default.asc()))).scalars().all())
     for branch in branches:
         await _purge(db, org_id, branch, keep_memberships=False)
-        await db.execute(delete(Branch).where(Branch.id == branch.id))
+        await _delete_branch_row(db, branch.id)
     await db.execute(delete(BranchMember).where(
         BranchMember.organization_id == org_id))
     await db.execute(delete(BranchInvitation).where(
@@ -243,7 +298,7 @@ async def reset_business_around_device_ledgers(db: AsyncSession, org_id: UUID,
         if branch.is_default:
             main = branch
         else:
-            await db.execute(delete(Branch).where(Branch.id == branch.id))
+            await _delete_branch_row(db, branch.id)
     await db.execute(delete(BranchInvitation).where(
         BranchInvitation.organization_id == org_id))
     await db.execute(delete(OrgInvoiceDesign).where(
