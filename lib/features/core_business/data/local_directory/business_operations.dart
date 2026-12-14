@@ -18,7 +18,18 @@ extension BusinessOperations on BusinessLedger {
   /// sequential number people see (OPEN-208). Deleted ones keep their place
   /// so the numbers never shift.
   Future<Map<String, int>> documentSerials(BusinessLedgerAccess access) {
-    final branch = _branch(access, BusinessLedgerAction.readDebt);
+    // The order of the documents is not a secret of the debts screen: any
+    // right to read documents may number them.
+    final branch = _branch(
+      access,
+      const [
+        BusinessLedgerAction.readDebt,
+        BusinessLedgerAction.readSaleInvoice,
+        BusinessLedgerAction.readPurchaseInvoice,
+        BusinessLedgerAction.readReturns,
+      ].firstWhere(access._actions.contains,
+          orElse: () => BusinessLedgerAction.readDebt),
+    );
     return _directory._read((db) async {
       final rows = await db.rawQuery('''
         WITH docs(number, created_us) AS (

@@ -328,7 +328,20 @@ final class LocalCommerceBridge {
 
   /// The connected issue body, saved through the local document engine and
   /// answered in the connected response shape.
+  /// The new document takes its place in the branch's numbering at once:
+  /// what is printed right after issuing carries the same short number
+  /// (INV-3) every screen shows later (owner 14-12: the print said
+  /// INV-1C1EFE20 while the invoices list said INV-3).
   Future<Map<String, dynamic>> issueDocument(
+    Map<String, dynamic> body, {
+    required bool purchase,
+  }) async {
+    final result = await _issueDocument(body, purchase: purchase);
+    await documentSerials();
+    return result;
+  }
+
+  Future<Map<String, dynamic>> _issueDocument(
     Map<String, dynamic> body, {
     required bool purchase,
   }) async {
@@ -475,11 +488,11 @@ final class LocalCommerceBridge {
 
   /// The connected document shape, read from the device. Null when the id is
   /// not an ordinary document of this branch; opening debts stay separate.
-  Future<Map<String, dynamic>?> document(String id, {required bool purchase}) {
+  Future<Map<String, dynamic>?> document(String id, {required bool purchase}) async {
     final kind = purchase
         ? BusinessInvoiceKind.purchase
         : BusinessInvoiceKind.sale;
-    return _read(
+    final row = await _read<Map<String, dynamic>?>(
       {
         purchase
             ? BusinessLedgerAction.readPurchaseInvoice
@@ -491,6 +504,8 @@ final class LocalCommerceBridge {
       (ledger, grant) => ledger.commerceInvoice(grant, kind, id),
       privateFieldsPermission: 'inventory_profit.read',
     );
+    if (row != null) await documentSerials([row['invoice_number']]);
+    return row;
   }
 
   Future<List<dynamic>> documents({
@@ -962,12 +977,24 @@ final class LocalCommerceBridge {
           ledger.commerceReturnsList(grant, kind: parsed, returnId: id),
     );
     _require(permissions);
-    return rows.singleOrNull ?? (throw const DirectoryAccessDenied());
+    final row = rows.singleOrNull ?? (throw const DirectoryAccessDenied());
+    await documentSerials(
+        [row['return_number'], row['invoice_number'], row['original_invoice_number']]);
+    return row;
   }
 
   /// Confirm a return through the local return engine and answer with the
   /// refreshed document plus its return receipt, like the connected call.
   Future<Map<String, dynamic>> createReturn(
+    String invoiceId,
+    Map<String, dynamic> body,
+  ) async {
+    final result = await _createReturn(invoiceId, body);
+    await documentSerials();
+    return result;
+  }
+
+  Future<Map<String, dynamic>> _createReturn(
     String invoiceId,
     Map<String, dynamic> body,
   ) async {
@@ -1191,13 +1218,23 @@ final class LocalCommerceBridge {
   /// holds one not known yet (a new or synced document).
   Future<void> documentSerials([Iterable<Object?>? numbers]) async {
     if (numbers != null && !numbers.any(DocumentSerials.missing)) return;
-    try {
-      DocumentSerials.put(await _read(
-        {BusinessLedgerAction.readDebt}, const [],
-        (ledger, grant) => ledger.documentSerials(grant),
-      ));
-    } catch (_) {
-      // Without the right to read operations the long short-code stays.
+    // Any right to read documents is enough for their numbering: a cashier
+    // who may only sell prints the same number the merchant sees.
+    for (final action in const [
+      BusinessLedgerAction.readDebt,
+      BusinessLedgerAction.readSaleInvoice,
+      BusinessLedgerAction.readPurchaseInvoice,
+      BusinessLedgerAction.readReturns,
+    ]) {
+      try {
+        DocumentSerials.put(await _read(
+          {action}, const [],
+          (ledger, grant) => ledger.documentSerials(grant),
+        ));
+        return;
+      } catch (_) {
+        // Try the next right; with none the long short-code stays.
+      }
     }
   }
 
