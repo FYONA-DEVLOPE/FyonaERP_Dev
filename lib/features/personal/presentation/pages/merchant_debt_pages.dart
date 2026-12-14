@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desk_split.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import '../../../../shared/widgets/display_currency_picker.dart';
 import '../providers/peer_relay_provider.dart' show peerRevisionProvider;
@@ -1520,41 +1521,13 @@ class _DebtOperationDetailPageState
               ? const SizedBox.shrink()
               : FyonaRefresh(
                   onRefresh: () => _load(quiet: true),
-                  child: CustomScrollView(slivers: [
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                      sliver: SliverToBoxAdapter(
-                        child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                          // ── Modified + settled badges ──
-                          Row(children: [
-                            _badge(l10n, modified),
-                            if (settled) ...[
-                              const SizedBox(width: 8),
-                              _settledBadge(l10n),
-                            ],
-                            const Spacer(),
-                             if (widget.isBusiness && canEdit) ...[
-                              IconButton(
-                                tooltip: l10n.translate('debtEditInvoice'),
-                                 onPressed: () => _runBusinessAction(_editInvoice),
-                                icon: const Icon(Icons.edit_outlined,
-                                    size: 20),
-                              ),
-                              IconButton(
-                                tooltip:
-                                    l10n.translate('debtDeleteInvoice'),
-                                 onPressed: () => _runBusinessAction(_deleteInvoice),
-                                icon: const Icon(Icons.delete_outline,
-                                    size: 20, color: AppColors.danger),
-                              ),
-                            ],
-                          ]),
-                          if (modified) _editsPanel(l10n, changes, items),
-                          const SizedBox(height: 10),
-                          // ── Summary rectangle ──
-                          DebtPanel(
+                  // Computer: the products table fills the wide panel; the
+                  // totals and the buttons sit beside it at a steady size
+                  // (owner 14-12: «the total is very long and wide, split
+                  // the screen in two»). Phones: one list as before.
+                  child: LayoutBuilder(builder: (context, box) {
+                    final split = DeskSplit.active(context, box.maxWidth);
+                    final Widget summary = DebtPanel(
                             red: true,
                             decorated: true,
                             child: Row(children: [
@@ -1578,27 +1551,8 @@ class _DebtOperationDetailPageState
                                     color: const Color(0xFFFFC1C1)),
                               ),
                             ]),
-                          ),
-                          const SizedBox(height: 16),
-                          // ── Products table header ──
-                          _tableHeader(l10n),
-                        ]),
-                      ),
-                    ),
-                    // Lazy rows: handles thousands of products without lag.
-                    SliverPadding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      sliver: SliverList.builder(
-                        itemCount: items.length,
-                        itemBuilder: (_, i) => _productRow(
-                            l10n, items[i], _changesFor(changes, items[i])),
-                      ),
-                    ),
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(16, 14, 16,
-                          40 + MediaQuery.of(context).padding.bottom),
-                      sliver: SliverToBoxAdapter(
-                        child: widget.isBusiness
+                          );
+                    final Widget actions = widget.isBusiness
                             ? Column(children: [
                                 Row(children: [
                                   Expanded(
@@ -1780,10 +1734,93 @@ class _DebtOperationDetailPageState
                                     ),
                                   ),
                                 ),
-                              ]),
+                              ]);
+                    final Widget scroll = CustomScrollView(slivers: [
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                      sliver: SliverToBoxAdapter(
+                        child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                          // ── Modified + settled badges ──
+                          Row(children: [
+                            _badge(l10n, modified),
+                            if (settled) ...[
+                              const SizedBox(width: 8),
+                              _settledBadge(l10n),
+                            ],
+                            const Spacer(),
+                             if (widget.isBusiness && canEdit) ...[
+                              IconButton(
+                                tooltip: l10n.translate('debtEditInvoice'),
+                                 onPressed: () => _runBusinessAction(_editInvoice),
+                                icon: const Icon(Icons.edit_outlined,
+                                    size: 20),
+                              ),
+                              IconButton(
+                                tooltip:
+                                    l10n.translate('debtDeleteInvoice'),
+                                 onPressed: () => _runBusinessAction(_deleteInvoice),
+                                icon: const Icon(Icons.delete_outline,
+                                    size: 20, color: AppColors.danger),
+                              ),
+                            ],
+                          ]),
+                          if (modified) _editsPanel(l10n, changes, items),
+                          const SizedBox(height: 10),
+                          // ── Summary rectangle ──
+                          if (!split) summary,
+                          const SizedBox(height: 16),
+                          // ── Products table header ──
+                          _tableHeader(l10n),
+                        ]),
                       ),
                     ),
-                  ]),
+                    // Lazy rows: handles thousands of products without lag.
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      sliver: SliverList.builder(
+                        itemCount: items.length,
+                        itemBuilder: (_, i) => _productRow(
+                            l10n, items[i], _changesFor(changes, items[i])),
+                      ),
+                    ),
+                    if (!split)
+                    SliverPadding(
+                      padding: EdgeInsets.fromLTRB(16, 14, 16,
+                          40 + MediaQuery.of(context).padding.bottom),
+                      sliver: SliverToBoxAdapter(child: actions),
+                    )
+                    else
+                      const SliverPadding(padding: EdgeInsets.only(bottom: 24)),
+                  ]);
+                    if (!split) return scroll;
+                    return Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1180),
+                        child: Row(
+                          key: const Key('desk-split'),
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(child: scroll),
+                            SizedBox(
+                              width: (box.maxWidth * .36).clamp(250.0, 340.0),
+                              child: ListView(
+                                primary: false,
+                                padding: const EdgeInsetsDirectional.fromSTEB(
+                                    0, 12, 16, 16),
+                                children: [
+                                  summary,
+                                  const SizedBox(height: 12),
+                                  actions,
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
                 ),
     );
   }

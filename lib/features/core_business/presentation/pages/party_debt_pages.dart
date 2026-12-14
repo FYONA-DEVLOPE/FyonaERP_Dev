@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
+import 'package:fyona_flutter/core/desktop/desk_split.dart';
 import '../../../../shared/widgets/display_currency_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -377,7 +379,10 @@ class _PartyDebtsPageState extends ConsumerState<PartyDebtsPage>
             )
           : FyonaRefresh(
               onRefresh: _load,
-              child: ListView(
+              // Computer: totals, filter and actions in a narrow panel,
+              // the records beside it (DeskSplit); phones: one list.
+              child: DeskSplit(
+                side: debtPanelChild,
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                 children: [
                   DebtPeriodFilter(
@@ -916,7 +921,17 @@ class _PartySectionsPageState extends ConsumerState<PartySectionsPage> {
                       ],
                     )
                   : GridView(
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      // Computer: cards of a steady size, as many as fit
+                      // (two stretched cards filled the whole laptop).
+                      gridDelegate: DesktopEdition.enabled
+                          ? SliverGridDelegateWithMaxCrossAxisExtent(
+                              maxCrossAxisExtent: 240,
+                              mainAxisSpacing: 10,
+                              crossAxisSpacing: 10,
+                              mainAxisExtent: 140 *
+                                  MediaQuery.textScalerOf(context).scale(1),
+                            )
+                          : SliverGridDelegateWithFixedCrossAxisCount(
                         crossAxisCount: 2,
                         mainAxisSpacing: 10,
                         crossAxisSpacing: 10,
@@ -1181,7 +1196,10 @@ class _PartySectionPageState extends ConsumerState<PartySectionPage>
             )
           : FyonaRefresh(
               onRefresh: _load,
-              child: ListView(
+              // Computer: totals, filter and actions in a narrow panel,
+              // the records beside it (DeskSplit); phones: one list.
+              child: DeskSplit(
+                side: debtPanelChild,
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                 children: [
                   DebtPeriodFilter(
@@ -1381,3 +1399,10 @@ class _PartySectionPageState extends ConsumerState<PartySectionPage>
     );
   }
 }
+
+/// The parts of a debts page that sit in the narrow panel on the computer:
+/// the period filter, the totals card and the full-width action buttons.
+bool debtPanelChild(Widget w) =>
+    w is DebtPeriodFilter ||
+    w is DebtTotalHeroCard ||
+    (w is SizedBox && w.width == double.infinity && w.child != null);

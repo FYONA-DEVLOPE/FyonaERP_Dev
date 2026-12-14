@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -779,11 +780,19 @@ class _FalconPageState extends ConsumerState<FalconPage>
                 Expanded(
                   child: FyonaRefresh(
                     onRefresh: () => _analyze(keepOld: _report.isNotEmpty),
-                    child: ListView(
-                      controller: _scroll,
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-                      children: _content(context, l10n, enabled),
-                    ),
+                    child: LayoutBuilder(builder: (context, box) {
+                      // Computer: the report keeps a readable width in the
+                      // middle of a very wide window.
+                      final side = _deskWide(context)
+                          ? ((box.maxWidth - 1180) / 2).clamp(0.0, 4000.0)
+                          : 0.0;
+                      return ListView(
+                        controller: _scroll,
+                        padding:
+                            EdgeInsets.fromLTRB(16 + side, 4, 16 + side, 8),
+                        children: _content(context, l10n, enabled),
+                      );
+                    }),
                   ),
                 ),
                 _chatBar(context, l10n),
@@ -1109,39 +1118,7 @@ class _FalconPageState extends ConsumerState<FalconPage>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (stats.isEmpty) _emptyState(context, l10n) else ...[
-                _statusCard(context, l10n),
-                const SizedBox(height: 10),
-                _keyNumbersCard(context, l10n, stats),
-                if ((stats['branch_summaries'] as List? ?? const []).length > 1) ...[
-                  const SizedBox(height: 10), _branchBreakdown(context, l10n, stats)],
-                if ((stats['unified'] == true)) ...[
-                  const SizedBox(height: 8),
-                  _unifiedNote(context, l10n),
-                ],
-                if (_report['type_guide'] is Map) ...[
-                  const SizedBox(height: 10),
-                  _typeGuideCard(context, l10n),
-                ],
-                if (_topSellers.length >= 2) ...[
-                  const SizedBox(height: 10),
-                  _chartCard(context, l10n),
-                ],
-                if (_ls('attention').isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  _bulletsCard(context, l10n.translate('falconAttention'),
-                      _ls('attention'), AppColors.warning, Icons.error_outline),
-                ],
-                if (_ls('recommendations').isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  _bulletsCard(context, l10n.translate('falconActions'),
-                      _ls('recommendations'), AppColors.primary, Icons.check_circle_outline),
-                ],
-                if ((_report['opportunity'] ?? '').toString().isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  _bulletsCard(context, l10n.translate('falconOpportunity'),
-                      [(_report['opportunity'] ?? '').toString()],
-                      AppColors.success, Icons.trending_up),
-                ],
+                ..._reportCards(context, l10n, stats),
               ],
               // ── Chat history lives in the same scrollable area ──
               // The falcon's thinking row renders INLINE below the user's
@@ -1158,6 +1135,72 @@ class _FalconPageState extends ConsumerState<FalconPage>
       ],
     ];
   }
+
+  /// The report's cards. Phones: one column. Computer (owner 14-12: «the
+  /// statistics squares are huge, the plan fits a phone only — I want to
+  /// see every statistic in one look on entering»): the four numbers in one
+  /// slim row, then the cards side by side in two columns.
+  List<Widget> _reportCards(
+      BuildContext context, AppLocalizations l10n, Map<String, dynamic> stats) {
+    const gap = SizedBox(height: 10);
+    final status = _statusCard(context, l10n);
+    final numbers = _keyNumbersCard(context, l10n, stats);
+    final rest = <Widget>[
+      if ((stats['branch_summaries'] as List? ?? const []).length > 1)
+        _branchBreakdown(context, l10n, stats),
+      if ((stats['unified'] == true)) _unifiedNote(context, l10n),
+      if (_report['type_guide'] is Map) _typeGuideCard(context, l10n),
+      if (_topSellers.length >= 2) _chartCard(context, l10n),
+      if (_ls('attention').isNotEmpty)
+        _bulletsCard(context, l10n.translate('falconAttention'),
+            _ls('attention'), AppColors.warning, Icons.error_outline),
+      if (_ls('recommendations').isNotEmpty)
+        _bulletsCard(context, l10n.translate('falconActions'),
+            _ls('recommendations'), AppColors.primary, Icons.check_circle_outline),
+      if ((_report['opportunity'] ?? '').toString().isNotEmpty)
+        _bulletsCard(context, l10n.translate('falconOpportunity'),
+            [(_report['opportunity'] ?? '').toString()],
+            AppColors.success, Icons.trending_up),
+    ];
+    if (!_deskWide(context)) {
+      return [
+        status, gap, numbers,
+        for (final w in rest) ...[gap, w],
+      ];
+    }
+    // The status card opens the first column; the others alternate, so the
+    // two columns stay close in height.
+    final a = <Widget>[status], b = <Widget>[];
+    for (var i = 0; i < rest.length; i++) {
+      (i.isEven ? b : a).add(rest[i]);
+    }
+    Widget col(List<Widget> ws) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < ws.length; i++) ...[if (i > 0) gap, ws[i]],
+          ],
+        );
+    return [
+      numbers,
+      gap,
+      if (b.isEmpty)
+        status
+      else
+        Row(
+          key: const Key('falcon-desk-columns'),
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: col(a)),
+            const SizedBox(width: 10),
+            Expanded(child: col(b)),
+          ],
+        ),
+    ];
+  }
+
+  /// The computer's wide plan (a narrow window keeps the phone plan).
+  bool _deskWide(BuildContext context) =>
+      DesktopEdition.enabled && MediaQuery.sizeOf(context).width >= 900;
 
   /// The page title, or the product / category name the analysis carries
   /// (a category or product opened without a title).
@@ -1336,13 +1379,26 @@ class _FalconPageState extends ConsumerState<FalconPage>
                     fontWeight: FontWeight.w800,
                     color: AppColors.textSecondary)),
             const SizedBox(height: 8),
-            GridView.count(
-              crossAxisCount: 2,
+            GridView(
+              // Computer: four slim tiles in one row; a tile keeps one
+              // height whatever the window's width (2.1 of a half laptop
+              // made each one a huge empty square).
+              gridDelegate: _deskWide(context)
+                  ? SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: tiles.length.clamp(2, 4),
+                      mainAxisSpacing: 8,
+                      crossAxisSpacing: 8,
+                      mainAxisExtent:
+                          56 * MediaQuery.textScalerOf(context).scale(1),
+                    )
+                  : const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      mainAxisSpacing: 8,
+                      crossAxisSpacing: 8,
+                      childAspectRatio: 2.1,
+                    ),
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: 2.1,
               children: [
                 for (final t in tiles)
                   Container(

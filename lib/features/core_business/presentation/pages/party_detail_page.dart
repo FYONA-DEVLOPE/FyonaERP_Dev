@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/core/desktop/desk_split.dart';
+import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -1757,7 +1759,18 @@ class _PartyDetailPageState extends ConsumerState<PartyDetailPage> {
             )
           : FyonaRefresh(
               onRefresh: _load,
-              child: ListView(
+              // Computer: the card and the buttons in a narrow panel, the
+              // party's operations open beside them (no extra page).
+              child: DeskSplit(
+                side: (w) => true,
+                fill: PartyOperationsPage(
+                  key: ValueKey('ops-${_sortedOps.length}'),
+                  isSupplier: widget.isSupplier,
+                  name: shownTitle,
+                  localParty: widget.localParty,
+                  legacyOps: _sortedOps,
+                  embedded: true,
+                ),
                 padding: const EdgeInsets.all(16),
                 children: [
                   _identityCard(l10n),
@@ -1789,7 +1802,8 @@ class _PartyDetailPageState extends ConsumerState<PartyDetailPage> {
                   ),
                   ],
                   const SizedBox(height: 14),
-                  _operationsButton(l10n, shownTitle),
+                  if (!DesktopEdition.enabled)
+                    _operationsButton(l10n, shownTitle),
                 ],
               ),
             ),

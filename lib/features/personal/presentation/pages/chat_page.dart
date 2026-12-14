@@ -47,11 +47,22 @@ import '../../../core_business/presentation/providers/business_party_sharing_pro
 import '../../../invoices/presentation/providers/invoice_design_provider.dart';
 import '../../../invoices/presentation/widgets/invoice_qr_scan.dart';
 import '../../../../core/desktop/desk_barcode.dart';
+import '../../../../core/desktop/desktop_edition.dart';
 
 /// Isolated chat between a merchant and one LINKED customer/supplier.
 /// Direction is SIDE-based (merchant/personal), so the same account can be
 /// both sides. Supports text/image/video/voice/invoice, captions, edit/delete
 /// (30 min, server-enforced), receipts, presence and near-instant polling.
+/// The conversation column's width on the computer.
+const chatDeskColumn = 620.0;
+
+/// The width the conversation really has: the screen on a phone, the
+/// middle column on the computer (bubbles measure themselves from it).
+double chatColumnWidth(BuildContext context) {
+  final w = MediaQuery.sizeOf(context).width;
+  return DesktopEdition.enabled && w > chatDeskColumn ? chatDeskColumn : w;
+}
+
 class ChatPage extends ConsumerStatefulWidget {
   final String linkId;
   final bool isMerchant;
@@ -2205,6 +2216,14 @@ class _ChatPageState extends ConsumerState<ChatPage>
           ),
           SafeArea(
             top: false,
+            // Computer: the conversation is a tall column in the middle of
+            // the window, like a phone's, not stretched over the laptop.
+            child: Center(child: ConstrainedBox(
+            key: const Key('chat-column'),
+            constraints: BoxConstraints(
+              maxWidth:
+                  DesktopEdition.enabled ? chatDeskColumn : double.infinity,
+            ),
             child: Column(
               children: [
                 _chatHeader(context, l10n, name, online),
@@ -2376,6 +2395,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
                 if (_info['blocked'] == true) _blockedBar(l10n) else _composer(l10n),
               ],
             ),
+            )),
           ),
         ],
       ),
@@ -2620,7 +2640,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
       child: Container(
         margin: const EdgeInsets.only(bottom: 8),
         constraints: BoxConstraints(
-          maxWidth: MediaQuery.sizeOf(context).width * 0.78,
+          maxWidth: chatColumnWidth(context) * 0.78,
         ),
         padding: EdgeInsets.all(textual ? 10 : 4),
         decoration: const BoxDecoration(
@@ -3382,7 +3402,7 @@ class _ChatBubbleState extends State<_ChatBubble>
                   child: Container(
                     margin: const EdgeInsets.only(bottom: 8),
                     constraints: BoxConstraints(
-                      maxWidth: MediaQuery.sizeOf(context).width * 0.78,
+                      maxWidth: chatColumnWidth(context) * 0.78,
                     ),
                     padding: EdgeInsets.all(
                       kind == 'image' || kind == 'video' ? 4 : 10,

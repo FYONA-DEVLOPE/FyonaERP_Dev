@@ -27,12 +27,17 @@ class PartyOperationsPage extends ConsumerStatefulWidget {
     required this.name,
     this.localParty,
     this.legacyOps = const [],
+    this.embedded = false,
   });
 
   final bool isSupplier;
   final String name;
   final DirectoryPartyReference? localParty;
   final List<Map<String, dynamic>> legacyOps;
+
+  /// Shown inside another page (the computer's party page): no bar of its
+  /// own.
+  final bool embedded;
 
   @override
   ConsumerState<PartyOperationsPage> createState() =>
@@ -306,6 +311,20 @@ class _PartyOperationsPageState extends ConsumerState<PartyOperationsPage> {
     final title = l10n.translate(
       widget.isSupplier ? 'partyOpsSupplierBtn' : 'partyOpsCustomerBtn',
     );
+    if (widget.embedded) {
+      return Material(
+        color: Colors.transparent,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 4, bottom: 4),
+            child: Text(title, style: _text(15, weight: FontWeight.w800)),
+          ),
+          Expanded(
+            child: all == null ? const SizedBox.shrink() : _body(l10n, all),
+          ),
+        ]),
+      );
+    }
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
