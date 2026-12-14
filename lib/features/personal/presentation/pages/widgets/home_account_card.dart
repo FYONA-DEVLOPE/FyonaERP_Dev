@@ -85,7 +85,8 @@ class _HomeAccountCardState extends State<HomeAccountCard> {
     controller.addListener(() {
       if (!identical(controller, _pageCtrl) || !controller.hasClients) return;
       final v = controller.page ?? _currentPage;
-      if ((v - _currentPage).abs() > 0.01 && mounted) {
+      // Every small step: the red ↔ grey blend follows the finger exactly.
+      if ((v - _currentPage).abs() > 0.0015 && mounted) {
         setState(() => _currentPage = v);
       }
     });
@@ -350,9 +351,15 @@ class _HomeAccountCardState extends State<HomeAccountCard> {
               final dist = rel.abs().clamp(0.0, 2.0);
 
               final t = (dist / 1.5).clamp(0.0, 1.0);
-              final angle = rel.clamp(-1.0, 1.0) * -0.12;
+              final side = rel.clamp(-1.0, 1.0);
+              final angle = side * -0.12;
               final scale = 1.0 - (t * 0.2);
-              final opacity = 1.0 - (t * 0.5);
+              // The card in front is red; the ones waiting at the sides are
+              // graphite, a little tilted and lower. While a card slides the
+              // colour blends step by step with the movement (owner 14-12).
+              final focus =
+                  1.0 - Curves.easeInOut.transform(dist.clamp(0.0, 1.0));
+              final opacity = 1.0 - (t * 0.22);
 
               return Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -364,13 +371,15 @@ class _HomeAccountCardState extends State<HomeAccountCard> {
                     alignment: Alignment.center,
                     transform: Matrix4.identity()
                       ..setEntry(3, 2, 0.001)
+                      ..translateByDouble(0, 7 * (1 - focus), 0, 1)
                       ..rotateY(angle)
-                      ..setEntry(0, 0, scale)
-                      ..setEntry(1, 1, scale),
+                      ..rotateZ(side * 0.03)
+                      ..scaleByDouble(scale, scale, 1, 1),
                     child: _sized(_WalletCard(
                       logoScope: widget.logoScope,
                       group: groups[i],
                       isActive: i == _activeIndex,
+                      focus: focus,
                       currencyPage: _getCurrencyNotifier(bn),
                       onTap: widget.onAccountTap == null
                           ? null
@@ -413,14 +422,22 @@ class _BankGroup {
 class _WalletCard extends StatelessWidget {
   final _BankGroup group;
   final bool isActive;
+
+  /// 1 = the card in front (red) … 0 = a card waiting at the side
+  /// (graphite). Anything between is the blend while it slides.
+  final double focus;
   final ValueNotifier<int> currencyPage;
   final VoidCallback? onTap;
   final String? logoScope;
+
+  static const _red = [Color(0xFFC01838), AppColors.primary, Color(0xFF7A1020)];
+  static const _graphite = [Color(0xFF565A63), Color(0xFF3A3D45), Color(0xFF22242A)];
 
   const _WalletCard({
     this.logoScope,
     required this.group,
     required this.isActive,
+    this.focus = 1,
     required this.currencyPage,
     this.onTap,
   });
@@ -459,23 +476,40 @@ class _WalletCard extends StatelessWidget {
       child: Container(
         width: double.infinity,
         padding: const EdgeInsets.all(16),
+        foregroundDecoration: BoxDecoration(
+          // A soft light across the front card: it fades as the card leaves.
+          borderRadius: BorderRadius.circular(20),
+          gradient: LinearGradient(
+            begin: const Alignment(-1, -1),
+            end: const Alignment(.4, .6),
+            colors: [
+              Colors.white.withValues(alpha: .13 * focus),
+              Colors.white.withValues(alpha: 0),
+            ],
+          ),
+        ),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            begin: Alignment(-1.0, -1.0),
-            end: Alignment(1.5, 1.5),
-            colors: [Color(0xFFC01838), AppColors.primary, Color(0xFF7A1020)],
+          gradient: LinearGradient(
+            begin: const Alignment(-1.0, -1.0),
+            end: const Alignment(1.5, 1.5),
+            colors: [
+              for (var c = 0; c < 3; c++)
+                Color.lerp(_graphite[c], _red[c], focus)!,
+            ],
           ),
           borderRadius: BorderRadius.circular(20),
           boxShadow: [
             BoxShadow(
-              color: AppColors.primary.withAlpha(isActive ? 90 : 40),
-              blurRadius: 28,
-              offset: const Offset(0, 12),
+              color: Color.lerp(Colors.black.withAlpha(46),
+                  AppColors.primary.withAlpha(96), focus)!,
+              blurRadius: 14 + 14 * focus,
+              offset: Offset(0, 6 + 6 * focus),
             ),
             BoxShadow(
-              color: AppColors.primaryDark.withAlpha(isActive ? 50 : 20),
-              blurRadius: 40,
-              offset: const Offset(0, 17),
+              color: Color.lerp(Colors.black.withAlpha(20),
+                  AppColors.primaryDark.withAlpha(52), focus)!,
+              blurRadius: 24 + 16 * focus,
+              offset: Offset(0, 10 + 7 * focus),
             ),
           ],
         ),
