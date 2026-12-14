@@ -41,7 +41,52 @@ class PartyLinkChip extends StatelessWidget {
       PartyLinkState.none => (Icons.link_off_rounded, 'غير مرتبط', 'Not linked', Colors.blueGrey),
     };
     if (state == PartyLinkState.none && !showNone) return const SizedBox.shrink();
-    // Owner 07-12h: «مرتبط» is green everywhere, on the red card too.
+    // Owner 14-12: the solid green pill on the red card «شكلها مش حلو».
+    // On the card a linked party is a white capsule with the wine text of
+    // the card and two joined rings in a small emerald seal: it reads as a
+    // sealed connection and sits with the card's own colours.
+    if (onDark && state == PartyLinkState.linked) {
+      return Container(
+        key: Key('party-link-${state.name}'),
+        padding: const EdgeInsetsDirectional.fromSTEB(3, 3, 11, 3),
+        decoration: BoxDecoration(
+          color: Colors.white.withAlpha(242),
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [
+            BoxShadow(color: Colors.black.withAlpha(40), blurRadius: 8, offset: const Offset(0, 2)),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 20,
+              height: 20,
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF2BC48A), Color(0xFF0E8F63)],
+                ),
+              ),
+              child: const Icon(Icons.link_rounded, size: 13, color: Colors.white),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              arabic ? ar : en,
+              style: const TextStyle(
+                fontFamily: 'Cairo',
+                fontSize: 11,
+                height: 1.4,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF7A0F22),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     final green = state == PartyLinkState.linked;
     final fg = onDark ? Colors.white : color;
     return Container(
