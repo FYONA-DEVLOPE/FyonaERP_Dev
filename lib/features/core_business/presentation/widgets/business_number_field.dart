@@ -273,7 +273,11 @@ class _BusinessNumberFieldState extends State<BusinessNumberField> {
         autofocus: widget.autofocus, enabled: widget.enabled,
         readOnly: widget.readOnly, obscureText: widget.obscureText,
         onChanged: changed,
-        onFieldSubmitted: (text) => widget.onSubmitted?.call(clean(text)),
+        // Null when the screen gave none: on the computer Enter then goes
+        // to the window's save button (DeskEnterSubmit).
+        onFieldSubmitted: widget.onSubmitted == null
+            ? null
+            : (text) => widget.onSubmitted!.call(clean(text)),
         onEditingComplete: widget.onEditingComplete,
         onTap: _tap, onTapOutside: widget.onTapOutside,
         inputFormatters: formatters, maxLines: widget.maxLines,
@@ -292,7 +296,9 @@ class _BusinessNumberFieldState extends State<BusinessNumberField> {
       autofocus: widget.autofocus, enabled: widget.enabled,
       readOnly: widget.readOnly, obscureText: widget.obscureText,
       onChanged: changed,
-      onSubmitted: (text) => widget.onSubmitted?.call(clean(text)),
+      onSubmitted: widget.onSubmitted == null
+          ? null
+          : (text) => widget.onSubmitted!.call(clean(text)),
       onEditingComplete: widget.onEditingComplete,
       onTap: _tap, onTapOutside: widget.onTapOutside,
       inputFormatters: formatters, maxLines: widget.maxLines,

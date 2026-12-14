@@ -86,25 +86,39 @@ bell(s, .74, 1174.66, .08, 6.5)
 bell(s, .86, 1567.98, .06, 7)
 save('theme_to_light.wav', s)
 
-# Language: the planet pulls back, sweeps round and lands on the new
-# countries (the turn runs 0.65 s → 2.0 s of the 2.5 s motion).
+# Language: a globe turning on its axis (owner 14-12: «not a swipe, the sound
+# of a turn»). A warm low hum whose pulse quickens and slows with the turn
+# (0.65 s → 2.0 s of the 2.5 s motion), the soft ticks of the meridians
+# passing — close together at full speed, wide apart as it settles — and two
+# quiet chimes when it lands on the new countries.
 d = 2.5
+n = int(d * rate)
+s = [0.0] * n
 
 
-def sweep(t):
-    u = min(1, max(0, (t - .55) / 1.45))
-    return 300 + 2600 * math.sin(math.pi * u ** .7) ** 2
+def speed(t):
+    u = min(1, max(0, (t - .55) / 1.50))
+    return math.sin(math.pi * u ** .62) ** 1.25
 
 
-def sweep_level(t):
-    u = min(1, max(0, (t - .50) / 1.55))
-    return 1.7 * math.sin(math.pi * u ** .75) ** 1.3
-
-
-s = air(d, 21, sweep, sweep_level)
-bell(s, .42, 392.0, .07, 14, partials=((1, 1), (2, .2)))
-pad(s, .55, 1.95, 146.83, 220.0, .07)
-bell(s, 1.80, 587.33, .13, 4.2)
-bell(s, 1.93, 880.0, .12, 4.0)
-bell(s, 2.02, 1760.0, .035, 6)
+turn = 0.0        # revolutions made so far
+hum = 0.0
+last_tick = 0
+rng = random.Random(5)
+for i in range(n):
+    t = i / rate
+    v = speed(t)
+    turn += (0.6 + 13.5 * v) * v / rate
+    hum += 2 * math.pi * (92 + 46 * v) / rate
+    pulse = .62 + .38 * math.sin(2 * math.pi * turn * 2)
+    body = math.sin(hum) + .42 * math.sin(hum * 2) + .16 * math.sin(hum * 3)
+    s[i] += .30 * v ** .8 * pulse * body
+    tick = int(turn * 6)
+    if tick != last_tick:
+        last_tick = tick
+        bell(s, t, 1180 + rng.uniform(-60, 60), .050 + .035 * (1 - v), 95,
+             partials=((1, 1), (2.4, .25)))
+bell(s, .40, 329.63, .05, 12, partials=((1, 1), (2, .2)))
+bell(s, 1.98, 523.25, .15, 4.0)
+bell(s, 2.10, 783.99, .12, 3.8)
 save('language_switch.wav', s)

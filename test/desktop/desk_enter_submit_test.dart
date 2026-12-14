@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
+import 'package:fyona_flutter/features/core_business/presentation/widgets/business_number_field.dart';
 
 /// Computer (owner 14-12): Enter saves — the window's main button is pressed
 /// from the keyboard, the same as a click.
@@ -68,6 +69,30 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pump();
     expect(saved, 1);
+  });
+
+  testWidgets('a number field and two buttons: Enter presses the lowest, never the red one',
+      (tester) async {
+    var started = 0, other = 0, deleted = 0;
+    await tester.pumpWidget(MaterialApp(
+      builder: (context, child) => DeskEnterSubmit(child: child!),
+      home: Scaffold(
+        body: Column(children: [
+          FilledButton(onPressed: () => other++, child: const Text('filter')),
+          const BusinessNumberField(key: Key('count')),
+          FilledButton(onPressed: () => started++, child: const Text('start')),
+          FilledButton(
+              style: FilledButton.styleFrom(backgroundColor: Colors.red),
+              onPressed: () => deleted++,
+              child: const Text('delete')),
+        ]),
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('count')));
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect((started, other, deleted), (1, 0, 0));
   });
 
   testWidgets('on phones nothing changes', (tester) async {

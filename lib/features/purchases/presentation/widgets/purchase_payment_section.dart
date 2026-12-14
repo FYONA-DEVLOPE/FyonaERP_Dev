@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/features/core_business/data/invoice_rate_lookup.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import '../../../core_business/presentation/widgets/business_number_field.dart';
@@ -279,8 +280,7 @@ Set<String> _distinctBanks(List<Map<String, String>> accounts) => {
 
 double _rateOf(WidgetRef ref, String from, String to) {
   if (from.isEmpty || to.isEmpty || from == to) return from == to ? 1 : 0;
-  final r = ref.read(currencyEngineProvider).getRate(from, to);
-  return (r == null || r <= 0) ? 0 : r;
+  return knownInvoiceRate(ref.read(currencyEngineProvider), from, to);
 }
 
 String _rateSource(String from, String to, double rate) {
@@ -470,6 +470,9 @@ class _PurchasePaymentRow extends ConsumerWidget {
     // the whole invoice. Later rows convert into it.
     final invoiceCur =
         (index == 0 || draft.currency.isEmpty) ? newCur : draft.currency;
+    // The automatic rate, from every saved source (see invoice_rate_lookup).
+    await resolveInvoiceRate(ref, newCur, invoiceCur);
+    if (!context.mounted) return;
     final rate = _rateOf(ref, newCur, invoiceCur);
     var updated = row.copyWith(
       accountId: picked.accountId,
@@ -716,6 +719,10 @@ Future<void> _changeInvoiceCurrency(
     ],
   );
   if (picked == null || !context.mounted || picked == draft.currency) return;
+  for (final p in draft.payments) {
+    await resolveInvoiceRate(ref, p.currency, picked);
+  }
+  if (!context.mounted) return;
   final rows = [
     for (final p in draft.payments)
       p.copyWith(

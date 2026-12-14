@@ -68,6 +68,17 @@ abstract final class DeskSound {
   static double level(double phone) =>
       (.5 + phone.clamp(0.0, 1.0) * .6).clamp(.5, 1.0).toDouble();
 
+  /// Long background cues of a motion (theme clouds, language planet): they
+  /// last a second or more, so at the level of a short click they were loud
+  /// and tiring (owner 14-12). They play at a small fixed share of the
+  /// computer's own volume, whatever the phone level asks for — quiet even
+  /// when the computer is turned up high.
+  static const ambient = <String, double>{
+    'audio/theme_to_dark.wav': .10,
+    'audio/theme_to_light.wav': .10,
+    'audio/language_switch.wav': .12,
+  };
+
   /// Plays [asset] (`audio/x.wav`) now, from its start. [phone] is the level
   /// the phone uses for this cue.
   static Future<void> play(String asset, {double phone = 1}) async {
@@ -75,7 +86,7 @@ abstract final class DeskSound {
     try {
       final player = await _ready(asset);
       if (player == null) return;
-      await player.setVolume(level(phone));
+      await player.setVolume(ambient[asset] ?? level(phone));
       await player.seek(Duration.zero);
       await player.resume();
     } catch (_) {
@@ -141,7 +152,7 @@ abstract final class DeskSound {
       if (out == null) return null;
       final dir = await (_dir ??= () async {
         final base = await getApplicationSupportDirectory();
-        final d = Directory('${base.path}/desk_sound_v1');
+        final d = Directory('${base.path}/desk_sound_v2');
         if (!await d.exists()) await d.create(recursive: true);
         return d;
       }());

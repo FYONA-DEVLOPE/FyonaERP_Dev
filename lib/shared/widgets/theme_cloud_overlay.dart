@@ -15,11 +15,20 @@ class ThemeCloudOverlay extends StatelessWidget {
   /// True when the new theme is the light one.
   final bool toLight;
 
+  /// The computer's version (owner 14-12: the full bank of clouds froze the
+  /// screen there). One rolling cloud front instead of a sky of puffs: the
+  /// old picture is simply cut off along the front — no off-screen layer, no
+  /// blending — and only the narrow front itself is painted as cloud. The
+  /// work per frame is one picture and a dozen small puffs, whatever the
+  /// size of the window or the strength of the machine.
+  final bool light;
+
   const ThemeCloudOverlay({
     super.key,
     required this.shot,
     required this.progress,
     required this.toLight,
+    this.light = false,
   });
 
   @override
@@ -27,7 +36,9 @@ class ThemeCloudOverlay extends StatelessWidget {
         child: RepaintBoundary(
           child: CustomPaint(
             size: Size.infinite,
-            painter: _CloudRevealPainter(shot, progress, toLight),
+            painter: light
+                ? _CloudFrontPainter(shot, progress, toLight)
+                : _CloudRevealPainter(shot, progress, toLight),
           ),
         ),
       );
@@ -149,5 +160,93 @@ class _CloudRevealPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CloudRevealPainter old) =>
+      old.shot != shot || old.toLight != toLight;
+}
+
+/// See [ThemeCloudOverlay.light].
+class _CloudFrontPainter extends CustomPainter {
+  final ui.Image shot;
+  final Animation<double> progress;
+  final bool toLight;
+
+  _CloudFrontPainter(this.shot, this.progress, this.toLight)
+      : super(repaint: progress);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    if (w <= 0 || h <= 0) return;
+    final t = progress.value.clamp(0.0, 1.0);
+    if (t >= 1) return;
+    final e = Curves.easeInOutCubic.transform(t);
+
+    // The front: a line of round cloud heads rising from below the window to
+    // above it, the middle ahead of the sides.
+    final n = (w / 170).ceil().clamp(5, 11);
+    final seg = w / n;
+    final r = seg * .62;
+    final arc = h * .16;
+    final base = (h + r + arc) - e * (h + 2 * r + 2 * arc);
+    final xs = Float32List(n + 1), ys = Float32List(n + 1);
+    for (var i = 0; i <= n; i++) {
+      final x = i * seg;
+      xs[i] = x;
+      ys[i] = base -
+          arc * math.cos(math.pi * (x / w - .5)) +
+          math.sin(t * 5.2 + i * 1.9) * seg * .10;
+    }
+
+    // What is left of the old picture: everything above the front.
+    final rest = Path()
+      ..moveTo(0, -1)
+      ..lineTo(w, -1)
+      ..lineTo(w, ys[n]);
+    for (var i = n - 1; i >= 0; i--) {
+      rest.arcToPoint(
+        Offset(xs[i], ys[i]),
+        radius: Radius.circular(r),
+        clockwise: false,
+      );
+    }
+    rest.close();
+    canvas.save();
+    canvas.clipPath(rest);
+    canvas.drawImageRect(
+      shot,
+      Rect.fromLTWH(0, 0, shot.width.toDouble(), shot.height.toDouble()),
+      Offset.zero & size,
+      Paint()..filterQuality = FilterQuality.low,
+    );
+    canvas.restore();
+
+    // The cloud itself, only along the front, in the colour that arrives.
+    final env = math.pow(math.sin(math.pi * t), .55).toDouble();
+    final body = toLight ? const Color(0xFFFFFFFF) : const Color(0xFF14151B);
+    final sheen = toLight ? const Color(0xFFFFE9D2) : const Color(0xFF4A3A4C);
+    final puff = Paint()..shader = _CloudRevealPainter._soft;
+    final bodyTint = ColorFilter.mode(body, BlendMode.srcIn);
+    final sheenTint = ColorFilter.mode(sheen, BlendMode.srcIn);
+    for (var i = 0; i < n; i++) {
+      final cx = (xs[i] + xs[i + 1]) / 2;
+      final cy = (ys[i] + ys[i + 1]) / 2 - r * .35;
+      canvas.save();
+      canvas.translate(cx, cy);
+      canvas.scale(seg * (1.05 + .12 * math.sin(i * 2.3)));
+      puff
+        ..colorFilter = bodyTint
+        ..color = Color.fromRGBO(0, 0, 0, .78 * env);
+      canvas.drawCircle(Offset.zero, 1, puff);
+      canvas.translate(-.26, -.30);
+      canvas.scale(.5);
+      puff
+        ..colorFilter = sheenTint
+        ..color = Color.fromRGBO(0, 0, 0, .30 * env);
+      canvas.drawCircle(Offset.zero, 1, puff);
+      canvas.restore();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CloudFrontPainter old) =>
       old.shot != shot || old.toLight != toLight;
 }

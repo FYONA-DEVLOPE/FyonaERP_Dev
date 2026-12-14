@@ -1195,33 +1195,25 @@ class _MenuBrand extends StatelessWidget {
               children: [
                 logo,
                 const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'FYONA',
-                        style: TextStyle(
-                          fontFamily: 'Cairo',
-                          fontWeight: FontWeight.w900,
-                          fontSize: 17,
-                          letterSpacing: 2,
-                          color: Colors.white,
-                          height: 1.1,
-                        ),
+                // One line, level with the middle of the logo (owner 14-12:
+                // «FYONA ERP» only, no «نسخة الكمبيوتر» under it).
+                const Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      'FYONA ERP',
+                      maxLines: 1,
+                      textDirection: TextDirection.ltr,
+                      style: TextStyle(
+                        fontFamily: 'Cairo',
+                        fontWeight: FontWeight.w900,
+                        fontSize: 17,
+                        letterSpacing: 2,
+                        color: Colors.white,
+                        height: 1.1,
                       ),
-                      Text(
-                        l10n.translate('deskEditionLabel'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontFamily: 'Cairo',
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w600,
-                          color: DeskColors.champagne.withAlpha(230),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
                 if (branch != null) ...[const SizedBox(width: 6), branch!],

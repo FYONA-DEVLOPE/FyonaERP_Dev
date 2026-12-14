@@ -117,6 +117,20 @@ pw.Widget _tx(String t,
 
 PdfColor _c(int argb) => PdfColor.fromInt(argb);
 
+/// Shrinks [child] to the space it has, on one line. The fit cuts at the
+/// measured edge of the writing, and the last figure can reach a little past
+/// it (owner 14-12: «1,590» printed as «1,59C») — so the writing carries a
+/// small margin of its own inside the fit.
+pw.Widget _fitted(pw.Widget child, {pw.Alignment alignment = pw.Alignment.center}) =>
+    pw.FittedBox(
+      fit: pw.BoxFit.scaleDown,
+      alignment: alignment,
+      child: pw.Padding(
+        padding: const pw.EdgeInsets.symmetric(horizontal: 2.5, vertical: 0.5),
+        child: child,
+      ),
+    );
+
 /// A light shade of [c] as a real, solid colour. (A transparent colour
 /// prints as the full colour on many printers — the invoice number used to
 /// come out as a dark empty box.)
@@ -476,8 +490,9 @@ pw.Widget _paperTotalsAndSignature(InvoiceDoc doc, InvoiceDesignPreset d) {
                 totRow(
                     p.accountName.isNotEmpty ? p.accountName : L.payment,
                     _money(p.amount),
-                    currency:
-                        p.currency.isEmpty ? doc.currencyName : cf.currencyName(p.currency)),
+                    currency: p.currency.isEmpty
+                    ? doc.currencyName
+                    : p.currencyText(cf.currencyName, _money)),
             ]),
           ),
         ]),
@@ -632,9 +647,7 @@ pw.Widget _paperFooter(pw.Context ctx, InvoiceDesignPreset d) {
             child: pw.Center(
               child: d.footerText.trim().isEmpty
                   ? pw.SizedBox()
-                  : pw.FittedBox(
-                      fit: pw.BoxFit.scaleDown,
-                      child: _tx(d.footerText,
+                  : _fitted(_tx(d.footerText,
                           style: pw.TextStyle(color: secondary, fontSize: 8.5)),
                     ),
             ),
@@ -732,9 +745,7 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
       pw.Container(
         alignment: align,
         padding: pw.EdgeInsets.symmetric(vertical: head ? 4 : 3.5, horizontal: 2.5),
-        child: pw.FittedBox(
-          fit: pw.BoxFit.scaleDown,
-          child: _tx(t.trim().isEmpty ? '-' : t,
+        child: _fitted(_tx(t.trim().isEmpty ? '-' : t,
               textDirection: dir,
               style: pw.TextStyle(
                   color: head ? PdfColors.white : text,
@@ -828,7 +839,7 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
             // (Nothing to fit when there is nothing written.)
             child: wrap || '$value$currency'.trim().isEmpty
                 ? shown
-                : pw.FittedBox(fit: pw.BoxFit.scaleDown, child: shown),
+                : _fitted(shown),
           ),
         ],
       ),
@@ -920,9 +931,7 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
                           fontSize: baseFont + 2)),
                   pw.SizedBox(width: 6),
                   pw.Flexible(
-                    child: pw.FittedBox(
-                      fit: pw.BoxFit.scaleDown,
-                      child: pw.RichText(
+                    child: _fitted(pw.RichText(
                         textDirection: _dirOf(doc.currencyName),
                         text: pw.TextSpan(
                           text: _money(doc.total),
@@ -993,8 +1002,8 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
               row(p.accountName.isNotEmpty ? p.accountName : L.payment,
                   _money(p.amount),
                   currency: p.currency.isEmpty
-                      ? doc.currencyName
-                      : cf.currencyName(p.currency),
+                    ? doc.currencyName
+                    : p.currencyText(cf.currencyName, _money),
                   pad: 7),
             ],
           ],

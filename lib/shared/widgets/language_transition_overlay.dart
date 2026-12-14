@@ -130,10 +130,13 @@ class _LanguageTransitionOverlayState
                     children: [
                       RepaintBoundary(
                         child: CustomPaint(
-                          painter: StarFieldPainter(
-                            time: seconds,
-                            shift: _spin(v),
-                          ),
+                          // Computer: a still sky, painted once.
+                          painter: DesktopEdition.enabled
+                              ? StarFieldPainter(time: 0, shift: 0, lite: true)
+                              : StarFieldPainter(
+                                  time: seconds,
+                                  shift: _spin(v),
+                                ),
                         ),
                       ),
                       _SpaceStage(
@@ -212,7 +215,7 @@ class _SpaceStage extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     return LayoutBuilder(builder: (context, box) {
       final side = math.min(box.maxWidth, box.maxHeight * .62);
-      final globe = side.clamp(180.0, DesktopEdition.enabled ? 460.0 : 400.0);
+      final globe = side.clamp(180.0, DesktopEdition.enabled ? 300.0 : 400.0);
       return Center(
         child: SingleChildScrollView(
           physics: const NeverScrollableScrollPhysics(),
@@ -235,6 +238,7 @@ class _SpaceStage extends StatelessWidget {
                         englishGlow: fromAr ? targetGlow : sourceGlow,
                         time: seconds,
                         arrival: arrival,
+                        lite: DesktopEdition.enabled,
                       ),
                     ),
                   ),

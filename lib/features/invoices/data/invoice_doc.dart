@@ -110,12 +110,22 @@ class InvoiceDoc {
     for (final m in (inv['payments'] as List? ?? const [])) {
       if (m is Map) {
         final mm = Map<String, dynamic>.from(m);
+        final payCode = _s(mm['payment_currency']).isEmpty
+            ? code
+            : _s(mm['payment_currency']);
+        // «amount» is what the payment covered of the invoice, in the
+        // INVOICE currency; what was really handed over, in the account's
+        // own currency, is «original_amount» (owner 14-12: 3 dollars paid
+        // on a rial invoice printed as «1,590 dollars»).
+        final applied = _n(mm['equivalent_amount'] ?? mm['amount']);
+        final original = _n(mm['original_amount'] ?? mm['amount']);
+        final foreign = payCode != code && mm['original_amount'] != null;
         payments.add(InvoiceDocPayment(
           method: _s(mm['payment_method']),
-          amount: _n(mm['amount']),
-          currency: _s(mm['payment_currency']).isEmpty
-              ? code
-              : _s(mm['payment_currency']),
+          amount: foreign ? applied : _n(mm['amount']),
+          currency: foreign ? code : payCode,
+          paidAmount: foreign ? original : null,
+          paidCurrency: foreign ? payCode : null,
           accountName: _s(mm['bank_account_name']),
         ));
       }
@@ -189,10 +199,27 @@ class InvoiceDocPayment {
   final double amount;
   final String currency;
   final String accountName;
+
+  /// Set when the account's currency is not the invoice's: what was handed
+  /// over, in that currency. [amount]/[currency] are then in the invoice
+  /// currency.
+  final double? paidAmount;
+  final String? paidCurrency;
   const InvoiceDocPayment({
     required this.method,
     required this.amount,
     required this.currency,
     required this.accountName,
+    this.paidAmount,
+    this.paidCurrency,
   });
+
+  /// «ريال يمني قديم (3 دولار أمريكي)» — the currency name to print after
+  /// [amount], with the amount really paid between brackets when it was in
+  /// another currency.
+  String currencyText(String Function(String code) name, String Function(double) money) {
+    final base = name(currency);
+    if (paidAmount == null || paidCurrency == null) return base;
+    return '$base (${money(paidAmount!)} ${name(paidCurrency!)})';
+  }
 }

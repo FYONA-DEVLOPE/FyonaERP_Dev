@@ -4,6 +4,8 @@ import 'package:fyona_flutter/core/utils/document_number.dart';
 import 'package:go_router/go_router.dart';
 import 'package:printing/printing.dart';
 
+import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
+import 'package:fyona_flutter/features/invoices/presentation/widgets/invoice_page_fit.dart';
 import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/responsive/r_api.dart';
 import '../../../../core/router/route_names.dart';
@@ -47,6 +49,7 @@ class _ReturnViewPageState extends ConsumerState<ReturnViewPage> {
   bool _busy = false;
   final TransformationController _tc = TransformationController();
   bool _fittedOnce = false;
+  Size? _fitSize;
 
   bool get _isSupplier => widget.kind == 'purchase_return';
   late final ReturnsApi _source;
@@ -313,19 +316,23 @@ class _ReturnViewPageState extends ConsumerState<ReturnViewPage> {
                     child: LayoutBuilder(
                       builder: (ctx, c) {
                         const a4Width = 595.0;
-                        final fit = c.maxWidth / a4Width;
-                        if (!_fittedOnce) {
+                        final fit = InvoicePageFit.scale(c);
+                        // Computer: fits again when the window changes size.
+                        final size = Size(c.maxWidth, c.maxHeight);
+                        if (!_fittedOnce ||
+                            (DesktopEdition.enabled && _fitSize != size)) {
                           _fittedOnce = true;
+                          _fitSize = size;
                           WidgetsBinding.instance.addPostFrameCallback((_) {
                             if (mounted) {
-                              _tc.value = Matrix4.identity()..scale(fit);
+                              _tc.value = InvoicePageFit.matrix(c);
                             }
                           });
                         }
                         return InteractiveViewer(
                           transformationController: _tc,
                           constrained: false,
-                          minScale: fit * 0.9,
+                          minScale: fit * 0.6,
                           maxScale: 6.0,
                           boundaryMargin: const EdgeInsets.all(800),
                           child: Padding(

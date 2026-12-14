@@ -207,11 +207,13 @@ class _DeskEnterSubmitState extends State<DeskEnterSubmit> {
       if (field == null) return null; // on a control: Enter is its own
       if (field.maxLines != 1) return null;
       if (field.onSubmitted != null) return null;
+      // A search / send field keeps its own Enter; «next» and «done» are
+      // phone-keyboard hints: on the computer Enter saves.
       final action = field.textInputAction;
-      if (action != null &&
-          action != TextInputAction.done &&
-          action != TextInputAction.none &&
-          action != TextInputAction.unspecified) {
+      if (action == TextInputAction.search ||
+          action == TextInputAction.send ||
+          action == TextInputAction.go ||
+          action == TextInputAction.newline) {
         return null;
       }
       inField = true;
@@ -219,20 +221,29 @@ class _DeskEnterSubmitState extends State<DeskEnterSubmit> {
     final route = context == null ? null : ModalRoute.of(context);
     if (route == null) return null;
     final popup = route is PopupRoute;
-    if (!popup && !inField) return null;
     final root = route.subtreeContext;
     if (root is! Element) return null;
 
     final found = <ButtonStyleButton>[];
+    final bottoms = <double>[];
+    var hasField = inField;
     void visit(Element element) {
       final widget = element.widget;
       if (widget is Offstage && widget.offstage) return;
       if (widget is Navigator) return;
+      if (widget is EditableText) hasField = true;
       if ((widget is ElevatedButton || widget is FilledButton) &&
           (widget as ButtonStyleButton).enabled) {
         final box = element.renderObject;
         if (box is RenderBox && box.attached && box.hasSize && !box.size.isEmpty) {
+          if (_isDanger(widget)) return;
+          // Only a button the merchant can see now.
+          final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
+          final view = WidgetsBinding.instance.platformDispatcher.views.first;
+          final screenH = view.physicalSize.height / view.devicePixelRatio;
+          if (bottom < 0 || bottom - box.size.height > screenH) return;
           found.add(widget);
+          bottoms.add(bottom);
         }
         return;
       }
@@ -241,10 +252,16 @@ class _DeskEnterSubmitState extends State<DeskEnterSubmit> {
 
     root.visitChildren(visit);
     if (found.isEmpty) return null;
-    if (!popup && found.length != 1) return null;
-    final button = found.last;
-    if (!inField && _isDanger(button)) return null;
-    return button.onPressed;
+    if (popup) return found.last.onPressed;
+    // A page: only a page where something is typed (a count, a rate, a
+    // name…), and its main button is the lowest one — save / start sits
+    // under the fields (owner 14-12: reconciliation, saving a rate).
+    if (!hasField) return null;
+    var best = 0;
+    for (var i = 1; i < found.length; i++) {
+      if (bottoms[i] > bottoms[best]) best = i;
+    }
+    return found[best].onPressed;
   }
 
   static bool _isDanger(ButtonStyleButton button) {

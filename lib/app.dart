@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'core/desktop/desk_keys.dart';
 import 'package:fyona_flutter/core/desktop/desk_intro.dart';
 import 'package:fyona_flutter/core/backup/presentation/operation_motion.dart' show playMotionSound;
@@ -139,7 +140,12 @@ class _ThemeTransitionOverlayState
 
   final _screen = GlobalKey();
   late final AnimationController _reveal =
-      AnimationController(vsync: this, duration: _clouds);
+      AnimationController(
+          vsync: this,
+          // Computer: one quick, light front (see ThemeCloudOverlay.light).
+          duration: DesktopEdition.enabled
+              ? const Duration(milliseconds: 720)
+              : _clouds);
   Timer? _fallbackTimer;
   ThemeMode? _running;
   ui.Image? _shot;
@@ -186,7 +192,14 @@ class _ThemeTransitionOverlayState
       if (box is! RenderRepaintBoundary || !box.hasSize || box.size.isEmpty) {
         return null;
       }
-      final ratio = View.of(context).devicePixelRatio.clamp(1.0, 3.0);
+      var ratio = View.of(context).devicePixelRatio.clamp(1.0, 3.0);
+      if (DesktopEdition.enabled) {
+        // Computer: a large window is photographed at no more than about
+        // two million points — taking and drawing a bigger picture is what
+        // made weak machines stall.
+        final points = box.size.width * box.size.height;
+        ratio = math.min(ratio, math.sqrt(2.1e6 / points)).clamp(.5, 3.0);
+      }
       return await box
           .toImage(pixelRatio: ratio)
           .timeout(const Duration(milliseconds: 600));
@@ -260,7 +273,10 @@ class _ThemeTransitionOverlayState
         if (shot != null)
           Positioned.fill(
             child: ThemeCloudOverlay(
-                shot: shot, progress: _reveal, toLight: toLight),
+                shot: shot,
+                progress: _reveal,
+                toLight: toLight,
+                light: DesktopEdition.enabled),
           )
         else if (_smoke && _running != null)
           Positioned.fill(

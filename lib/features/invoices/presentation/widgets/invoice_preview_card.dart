@@ -312,8 +312,9 @@ class InvoicePreviewCard extends StatelessWidget {
                       totRow(
                           p.accountName.isNotEmpty ? p.accountName : L.payment,
                           _money(p.amount),
-                          currency:
-                              p.currency.isEmpty ? doc.currencyName : cf.currencyName(p.currency)),
+                          currency: p.currency.isEmpty
+                    ? doc.currencyName
+                    : p.currencyText(cf.currencyName, _money)),
                   ]),
                 ),
               ]),
@@ -643,8 +644,8 @@ class InvoicePreviewCard extends StatelessWidget {
               row(p.accountName.isNotEmpty ? p.accountName : L.payment,
                   _money(p.amount),
                   currency: p.currency.isEmpty
-                      ? doc.currencyName
-                      : cf.currencyName(p.currency),
+                    ? doc.currencyName
+                    : p.currencyText(cf.currencyName, _money),
                   pad: 7),
             ],
           ]),

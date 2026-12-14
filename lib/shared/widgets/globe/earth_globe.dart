@@ -109,7 +109,13 @@ class EarthGlobePainter extends CustomPainter {
     required this.englishGlow,
     required this.time,
     this.arrival = 0,
+    this.lite = false,
   });
+
+  /// The computer's version (owner 14-12: the planet stuttered there): no
+  /// blurred glows and half the cloud puffs — the costly parts on a weak
+  /// graphics chip — the planet, its countries and its turn are the same.
+  final bool lite;
 
   static const _gold = Color(0xFFFFE08A);
   static const _goldDeep = Color(0xFFFFB627);
@@ -251,7 +257,7 @@ class EarthGlobePainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = r * .022 * (1 - e) + .6
           ..color = _gold.withValues(alpha: .75 * (1 - e))
-          ..maskFilter = MaskFilter.blur(BlurStyle.normal, 1 + 5 * e),
+          ..maskFilter = lite ? null : MaskFilter.blur(BlurStyle.normal, 1 + 5 * e),
       );
     }
   }
@@ -264,9 +270,9 @@ class EarthGlobePainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeJoin = StrokeJoin.round
-        ..strokeWidth = r * .07
+        ..strokeWidth = r * (lite ? .028 : .07)
         ..color = _goldDeep.withValues(alpha: .85 * a * pulse)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * .06),
+        ..maskFilter = lite ? null : MaskFilter.blur(BlurStyle.normal, r * .06),
     );
     canvas.drawPath(
       path,
@@ -291,7 +297,9 @@ class EarthGlobePainter extends CustomPainter {
     final drift = (lon + time * 4.0) * _rad;
     final cl = math.cos(drift), sl = math.sin(drift);
     final paint = Paint()..shader = _puff;
+    var index = 0;
     for (final k in _clouds) {
+      if (lite && (index++).isOdd) continue;
       final x = k.x * cl - k.z * sl;
       final z1 = k.x * sl + k.z * cl;
       final y = k.y * cp - z1 * sp;
@@ -366,7 +374,11 @@ class StarFieldPainter extends CustomPainter {
   final double time;
   final double shift;
 
-  StarFieldPainter({required this.time, required this.shift});
+  StarFieldPainter({required this.time, required this.shift, this.lite = false});
+
+  /// Computer: fewer stars and no blurred halos; given a fixed [time] and
+  /// [shift] the sky is painted once and kept.
+  final bool lite;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -392,7 +404,7 @@ class StarFieldPainter extends CustomPainter {
         ).createShader(rect),
     );
 
-    final count = (w * h / 5200).clamp(90, 320).toInt();
+    final count = lite ? 110 : (w * h / 5200).clamp(90, 320).toInt();
     final paint = Paint();
     for (var i = 0; i < count; i++) {
       final depth = .25 + .75 * _hash(i, 3);
@@ -411,7 +423,7 @@ class StarFieldPainter extends CustomPainter {
       final a = (.35 + .65 * depth) * twinkle;
       if (big) {
         paint
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3)
+          ..maskFilter = lite ? null : const MaskFilter.blur(BlurStyle.normal, 3)
           ..color = color.withValues(alpha: .45 * a);
         canvas.drawCircle(Offset(x, y), radius * 2.6, paint);
         paint
