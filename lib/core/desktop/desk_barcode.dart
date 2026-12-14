@@ -25,6 +25,10 @@ export 'desk_scan.dart';
 /// ([DeskScanTarget]): the sale / purchase invoice adds the product, returns
 /// tick it, invoices open the scanned invoice, inventory opens the product…
 class DeskBarcode {
+  /// The last Enter / Tab that ended a scanned label: the form's own
+  /// «Enter saves» must not answer it (see DeskEnterSubmit).
+  static KeyEvent? scanEnter;
+
   DeskBarcode._();
 
   /// The longest pause between two characters of an unknown device.
@@ -267,11 +271,13 @@ class DeskBarcode {
         if (scanner && label.isNotEmpty) {
           _read(label, device, lastMs, b.startMs);
         }
+        if (scanner) scanEnter = e;
         return scanner;
       }
       if (!scanner) _takeBackFromField(typed);
       device?.sawScan();
       _read(label, device, now, b.startMs);
+      scanEnter = e;
       return true; // the Enter is the scanner's, not the form's
     }
 

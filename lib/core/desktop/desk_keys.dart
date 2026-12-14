@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../theme/app_colors.dart';
+import 'desk_barcode.dart';
 import 'desktop_edition.dart';
 
 /// A computer control the keyboard reaches like the mouse does (owner
@@ -129,4 +133,126 @@ class DeskFit extends StatelessWidget {
       ),
     );
   }
+}
+
+
+/// Computer (owner 14-12: «Enter must save, the keyboard alone must be
+/// enough»): Enter presses the main button of the window in use.
+///
+/// * In a one-line field that has no Enter behaviour of its own (no «next
+///   field», no search): the main button of that dialog / sheet / page.
+/// * In a dialog or sheet with the keyboard on nothing: its main button —
+///   never a delete / danger button, which always needs its own press.
+/// * On a button, Enter presses that button, as before. A field of several
+///   lines keeps Enter for a new line. A scanner's Enter is never the form's.
+///
+/// The main button is the last enabled filled button of the window (the
+/// «حفظ» of a form); a full page is answered only when it has exactly one,
+/// so Enter never guesses between two actions.
+class DeskEnterSubmit extends StatefulWidget {
+  const DeskEnterSubmit({super.key, required this.child});
+  final Widget child;
+
+  @override
+  State<DeskEnterSubmit> createState() => _DeskEnterSubmitState();
+
+  /// The button Enter would press now, or null (pure lookup, for tests).
+  @visibleForTesting
+  static VoidCallback? debugTarget() => _DeskEnterSubmitState._target();
+}
+
+class _DeskEnterSubmitState extends State<DeskEnterSubmit> {
+  @override
+  void initState() {
+    super.initState();
+    if (DesktopEdition.enabled) HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
+
+  bool _onKey(KeyEvent event) {
+    if (!mounted || event is! KeyDownEvent) return false;
+    final key = event.logicalKey;
+    if (key != LogicalKeyboardKey.enter &&
+        key != LogicalKeyboardKey.numpadEnter) {
+      return false;
+    }
+    final hw = HardwareKeyboard.instance;
+    if (hw.isControlPressed || hw.isAltPressed || hw.isMetaPressed || hw.isShiftPressed) {
+      return false;
+    }
+    final press = _target();
+    if (press == null) return false;
+    // After every keyboard handler has seen the key: a scanner's Enter
+    // (claimed by the barcode reader) is not the form's.
+    scheduleMicrotask(() {
+      if (identical(DeskBarcode.scanEnter, event)) return;
+      press();
+    });
+    return true;
+  }
+
+  static VoidCallback? _target() {
+    final focus = FocusManager.instance.primaryFocus;
+    final context = focus?.context;
+    var inField = false;
+    if (context != null && focus is! FocusScopeNode) {
+      final field = context.widget is EditableText
+          ? context.widget as EditableText
+          : context.findAncestorWidgetOfExactType<EditableText>();
+      if (field == null) return null; // on a control: Enter is its own
+      if (field.maxLines != 1) return null;
+      if (field.onSubmitted != null) return null;
+      final action = field.textInputAction;
+      if (action != null &&
+          action != TextInputAction.done &&
+          action != TextInputAction.none &&
+          action != TextInputAction.unspecified) {
+        return null;
+      }
+      inField = true;
+    }
+    final route = context == null ? null : ModalRoute.of(context);
+    if (route == null) return null;
+    final popup = route is PopupRoute;
+    if (!popup && !inField) return null;
+    final root = route.subtreeContext;
+    if (root is! Element) return null;
+
+    final found = <ButtonStyleButton>[];
+    void visit(Element element) {
+      final widget = element.widget;
+      if (widget is Offstage && widget.offstage) return;
+      if (widget is Navigator) return;
+      if ((widget is ElevatedButton || widget is FilledButton) &&
+          (widget as ButtonStyleButton).enabled) {
+        final box = element.renderObject;
+        if (box is RenderBox && box.attached && box.hasSize && !box.size.isEmpty) {
+          found.add(widget);
+        }
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    root.visitChildren(visit);
+    if (found.isEmpty) return null;
+    if (!popup && found.length != 1) return null;
+    final button = found.last;
+    if (!inField && _isDanger(button)) return null;
+    return button.onPressed;
+  }
+
+  static bool _isDanger(ButtonStyleButton button) {
+    final color = button.style?.backgroundColor?.resolve(const {});
+    return color != null &&
+        (color == AppColors.danger || color == Colors.red);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

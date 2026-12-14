@@ -161,6 +161,7 @@ class _DesktopFrameState extends ConsumerState<DesktopFrame> {
     if (!mounted) return false;
     // A dialog / sheet on top keeps the keyboard to itself.
     if (ModalRoute.of(context)?.isCurrent == false) return false;
+    if (event is KeyDownEvent || event is KeyRepeatEvent) _arrowAcross(event);
     if (event is KeyDownEvent) {
       final hw = HardwareKeyboard.instance;
       // Alt + 1…9: that session of the top bar, directly.
@@ -225,6 +226,61 @@ class _DesktopFrameState extends ConsumerState<DesktopFrame> {
         .read(desktopSessionsProvider.notifier)
         .step(left == rtl ? 1 : -1);
     if (to != null) _goSession(to);
+  }
+
+  static final _arrows = {
+    LogicalKeyboardKey.arrowLeft: TraversalDirection.left,
+    LogicalKeyboardKey.arrowRight: TraversalDirection.right,
+    LogicalKeyboardKey.arrowUp: TraversalDirection.up,
+    LogicalKeyboardKey.arrowDown: TraversalDirection.down,
+  };
+
+  /// The arrows walk the whole window (owner 14-12: «the arrows would not
+  /// go to the side menu»). Inside one area Flutter moves the focus itself;
+  /// when an arrow finds nothing further in its direction, it crosses to
+  /// the neighbouring area: the side menu beside the page, the sessions bar
+  /// above it. Typing in a field keeps its arrows for the text.
+  void _arrowAcross(KeyEvent event) {
+    final direction = _arrows[event.logicalKey];
+    if (direction == null) return;
+    final hw = HardwareKeyboard.instance;
+    if (hw.isAltPressed || hw.isControlPressed || hw.isMetaPressed) return;
+    if (!_topIsPage()) return;
+    final before = FocusManager.instance.primaryFocus;
+    final at = before?.context;
+    if (at != null &&
+        (at.widget is EditableText ||
+            at.findAncestorWidgetOfExactType<EditableText>() != null)) {
+      return;
+    }
+    // Judged after the key did its own work inside the area.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (!identical(FocusManager.instance.primaryFocus, before)) return;
+      final rtl = Directionality.of(context) == TextDirection.rtl;
+      final toMenu = rtl ? TraversalDirection.right : TraversalDirection.left;
+      final fromMenu = rtl ? TraversalDirection.left : TraversalDirection.right;
+      FocusScopeNode? next;
+      if (_menuArea.hasFocus) {
+        if (direction == fromMenu) next = _pageArea;
+      } else if (_barArea.hasFocus) {
+        if (direction == TraversalDirection.down) next = _pageArea;
+        if (direction == toMenu) next = _menuArea;
+      } else {
+        // The page (or nothing yet).
+        if (direction == toMenu) next = _menuArea;
+        if (direction == TraversalDirection.up) next = _barArea;
+      }
+      if (next == null) return;
+      final area = next;
+      area.requestFocus();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && area.hasFocus && area.focusedChild == null) {
+          area.nextFocus();
+        }
+      });
+    });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   /// F6: the page → the side menu → the sessions bar → the page.

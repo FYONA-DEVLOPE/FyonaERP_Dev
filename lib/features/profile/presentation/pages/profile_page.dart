@@ -1314,9 +1314,10 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
                   (user!.subscriptionPlan!.isNotEmpty)
               ? user!.subscriptionPlan!
               : l10n.translate('profilePlanTrial'));
-      // The computer plan's id is «desktop»: show its name (owner 11-12).
-      final plan = rawPlan.toLowerCase() == 'desktop'
-          ? l10n.translate('deskPlanName')
+      // The computer shows its own plan, by its own name, whatever phone
+      // plan the same account holds (owner 14-12).
+      final plan = DesktopEdition.enabled || rawPlan.toLowerCase() == 'desktop'
+          ? l10n.translate('deskPlanCard')
           : rawPlan;
       final badgeText = status == 'active'
           ? l10n.translate('status_active')
@@ -1481,10 +1482,33 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
     }
 
     return sub.when(
-      data: (s) => renderFrom(s),
-      loading: () => renderFrom(_mapFromCachedUser(user)),
-      error: (_, __) => renderFrom(_mapFromCachedUser(user)),
+      data: (s) => renderFrom(_deskStatus(s) ?? s),
+      loading: () => renderFrom(_deskStatus(null) ?? _mapFromCachedUser(user)),
+      error: (_, __) =>
+          renderFrom(_deskStatus(null) ?? _mapFromCachedUser(user)),
     );
+  }
+
+  /// Computer (owner 14-12): the card and its details are the COMPUTER
+  /// plan's — the live answer when there is one, else the last one this
+  /// computer saved; never the phone plan kept in the cached account (it
+  /// showed «PREMIUM» and the gold «أعمال + شخصي» details). Phones: [live]
+  /// unchanged (null → the caller's own fallback).
+  Map<String, dynamic>? _deskStatus(Map<String, dynamic>? live) {
+    if (!DesktopEdition.enabled) return live;
+    if (live != null && DesktopEdition.isDesktopStatus(live)) {
+      return {...live, 'plan_name': 'desktop'};
+    }
+    final saved = ref.watch(savedBusinessStatusProvider).valueOrNull;
+    final mine = saved != null && saved['edition'] == 'desktop';
+    return {
+      'edition': 'desktop',
+      'plan_name': 'desktop',
+      'status': mine ? (saved['status'] ?? 'none') : 'none',
+      'is_trial': mine && saved['is_trial'] == true,
+      'start_date': mine ? saved['start_date'] : null,
+      'end_date': mine ? saved['end_date'] : null,
+    };
   }
 
   /// Builds a subscription snapshot purely from the cached user model — used
@@ -1688,16 +1712,6 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
           _settingsDivider(),
           _buildLanguageTile(),
           _settingsDivider(),
-          // Computer edition only (owner 11-12): keyboard shortcuts.
-          if (DesktopEdition.enabled) ...[
-            _settingsTile(
-              HugeIcons.strokeRoundedKeyboard,
-              AppLocalizations.of(context).translate('deskShortcutsTitle'),
-              AppColors.primary,
-              onTap: () => context.push(RouteNames.desktopShortcuts),
-            ),
-            _settingsDivider(),
-          ],
           // Personal only: Sara's smart daily notifications (+ daily time).
           if (!widget.business && !_employee) ...[
             const SaraSmartNotificationsTile(),
@@ -4647,11 +4661,21 @@ class _SubscriptionDetailsSheetState extends State<_SubscriptionDetailsSheet> {
     // must NEVER route to payment: they are one-time and have no price.
     // Only personal/business/premium are renewable paid plans.
     final isRealPlan = identityKey.isNotEmpty && identityKey != subIdentityFree;
-    final identity = status == 'trial'
+    // Computer: its own plan, in the side menu's liver red.
+    final desk = DesktopEdition.enabled || plan.toLowerCase() == 'desktop';
+    final identity = desk
+        ? _deskIdentity(context)
+        : status == 'trial'
         ? AppColors.success
         : subscriptionIdentityColor(
             identityKey.isNotEmpty ? identityKey : plan,
           );
+    final startAt = DateTime.tryParse(start ?? '');
+    final endAt = DateTime.tryParse(end ?? '');
+    String day(DateTime d) {
+      final l = d.toLocal();
+      return '${l.year}-${l.month.toString().padLeft(2, '0')}-${l.day.toString().padLeft(2, '0')}';
+    }
 
     return SafeArea(
       child: SizedBox(
@@ -4697,7 +4721,7 @@ class _SubscriptionDetailsSheetState extends State<_SubscriptionDetailsSheet> {
               SizedBox(height: 8),
               Center(
                 child: Text(
-                  planLabel,
+                  desk ? l10n.translate('deskPlanCard') : planLabel,
                   style: TextStyle(
                     fontFamily: 'Cairo',
                     fontSize: 18,
@@ -4731,7 +4755,26 @@ class _SubscriptionDetailsSheetState extends State<_SubscriptionDetailsSheet> {
                 _buildCountdown(context, l10n, identity),
                 SizedBox(height: 16),
               ],
-              if (hasInvoice) ...[
+              if (desk && (startAt != null || endAt != null)) ...[
+                _detailCard(context, l10n, [
+                  (l10n.translate('subInvoicePlan'), l10n.translate('deskPlanCard')),
+                  if (startAt != null && endAt != null)
+                    (
+                      l10n.translate('subInvoicePeriod'),
+                      l10n.translate(
+                        'deskPlanDays',
+                        params: {
+                          'days': '${(endAt.difference(startAt).inHours / 24).round()}',
+                        },
+                      ),
+                    ),
+                  if (startAt != null)
+                    (l10n.translate('subInvoiceStart'), day(startAt)),
+                  if (endAt != null)
+                    (l10n.translate('subInvoiceEnd'), day(endAt)),
+                ]),
+                SizedBox(height: 16),
+              ] else if (hasInvoice) ...[
                 _detailCard(context, l10n, [
                   if (invoiceNo != null && invoiceNo.isNotEmpty)
                     (l10n.translate('subInvoiceNo'), invoiceNo),
@@ -4755,7 +4798,9 @@ class _SubscriptionDetailsSheetState extends State<_SubscriptionDetailsSheet> {
                   border: Border.all(color: AppColors.border),
                 ),
                 child: Text(
-                  isRealPlan
+                  desk
+                      ? l10n.translate('deskPlanOwnHint')
+                      : isRealPlan
                       ? l10n.translate('subDetailsRenewHint')
                       : l10n.translate('subDetailsTrialHint'),
                   textAlign: TextAlign.center,
@@ -4772,7 +4817,7 @@ class _SubscriptionDetailsSheetState extends State<_SubscriptionDetailsSheet> {
                 width: double.infinity,
                 height: 52,
                 child: ElevatedButton.icon(
-                  onPressed: isRealPlan ? onRenew : onBrowse,
+                  onPressed: isRealPlan && !desk ? onRenew : onBrowse,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: identity,
                     foregroundColor: identity == AppColors.gold
@@ -4782,13 +4827,15 @@ class _SubscriptionDetailsSheetState extends State<_SubscriptionDetailsSheet> {
                       borderRadius: BorderRadius.circular(26),
                     ),
                   ),
-                  icon: isRealPlan
+                  icon: isRealPlan || desk
                       ? const Icon(Icons.autorenew)
                       : const Icon(Icons.workspace_premium_outlined),
                   label: FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(
-                      isRealPlan
+                      desk
+                          ? l10n.translate('deskPlanRenew')
+                          : isRealPlan
                           ? l10n.translate('subRenewSubscription')
                           : l10n.translate('gateChoosePlan'),
                       style: TextStyle(
@@ -4801,6 +4848,7 @@ class _SubscriptionDetailsSheetState extends State<_SubscriptionDetailsSheet> {
                 ),
               ),
               SizedBox(height: 6),
+              if (!desk)
               Center(
                 child: DeskTap(
                   onTap: onBrowse,
@@ -4932,12 +4980,20 @@ class _SubscriptionDetailsSheetState extends State<_SubscriptionDetailsSheet> {
     );
   }
 
+  /// The computer plan's colour: the side menu's liver red (a soft rose of
+  /// it on the dark theme, where the deep red would not read).
+  static Color _deskIdentity(BuildContext context) =>
+      Theme.of(context).brightness == Brightness.dark
+      ? const Color(0xFFE58A9B)
+      : const Color(0xFF8E1530);
+
   Widget _detailRow(String k, String v) {
-    final identity = subscriptionIdentityColor(
-      widget.identityKey.isNotEmpty
-          ? widget.identityKey
-          : (widget.data['plan_name']?.toString() ?? ''),
-    );
+    final plan = widget.data['plan_name']?.toString() ?? '';
+    final identity = DesktopEdition.enabled || plan.toLowerCase() == 'desktop'
+        ? _deskIdentity(context)
+        : subscriptionIdentityColor(
+            widget.identityKey.isNotEmpty ? widget.identityKey : plan,
+          );
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -4974,7 +5030,7 @@ class _SubscriptionDetailsSheetState extends State<_SubscriptionDetailsSheet> {
       'personal' => AppLocalizations.t('planPersonal'),
       'business' => AppLocalizations.t('planBusiness'),
       'premium' => AppLocalizations.t('planPremium'),
-      'desktop' => AppLocalizations.t('deskPlanName'),
+      'desktop' => AppLocalizations.t('deskPlanCard'),
       'trial' => AppLocalizations.t('profilePlanTrial'),
       _ => p ?? '—',
     };

@@ -7373,5 +7373,8 @@
   "deskPlanEndsToday": "Your subscription ends today",
   "deskPlanRenew": "Renew subscription",
   "deskSyncWaitingTitle": "The store's earlier data has not reached this computer yet",
-  "deskSyncWaitingBody": "Your data lives on your devices, not on the server. Open FYONA with the store owner's account on a device that holds the data (your phone) while it is online, and the full copy moves here by itself."
+  "deskSyncWaitingBody": "Your data lives on your devices, not on the server. Open FYONA with the store owner's account on a device that holds the data (your phone) while it is online, and the full copy moves here by itself.",
+  "deskPlanCard": "Computer plan",
+  "deskPlanDays": "{days} days",
+  "deskPlanOwnHint": "The computer subscription is separate from the phone subscription: one ending never stops the other, and renewing it extends the computer period only."
 }

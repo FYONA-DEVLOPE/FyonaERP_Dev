@@ -87,7 +87,7 @@ class FYONAApp extends ConsumerWidget {
         locale: locale,
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        builder: (context, child) => DeskFit(child: DeskIntroGate(child: _AppLockOverlay(
+        builder: (context, child) => DeskFit(child: DeskEnterSubmit(child: DeskIntroGate(child: _AppLockOverlay(
            child: EmployeePresenceHost(child: PremiumSwitchHost(child: _ThemeTransitionOverlay(
             child: InformationClickerOverlay(
               child: LanguageTransitionOverlay(
@@ -106,7 +106,7 @@ class FYONAApp extends ConsumerWidget {
               ),
             ),
            ))),
-        ))),
+        )))),
         routerConfig: router,
       ));
         },

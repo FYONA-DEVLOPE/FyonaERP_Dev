@@ -72,22 +72,32 @@ class ReconInventoryScopePage extends ConsumerWidget {
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
-          child: Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              for (final (title, desc, art, scope) in cards)
-                SizedBox(
-                  width: (MediaQuery.of(context).size.width - 44) / 2,
-                  child: _ScopeSquare(
-                    title: title,
-                    desc: desc,
-                    art: art,
-                    dark: dark,
-                    onTap: () => _go(context, scope),
-                  ),
-                ),
-            ],
+          // Sized from the space the page really has (on the computer the
+          // side menu takes part of the window: sizing from the window made
+          // each card wider than half the page, one per row, pushed to one
+          // side) and centred in it.
+          child: LayoutBuilder(
+            builder: (context, box) => SizedBox(
+              width: double.infinity,
+              child: Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  for (final (title, desc, art, scope) in cards)
+                    SizedBox(
+                      width: ((box.maxWidth - 12) / 2).clamp(120.0, 320.0),
+                      child: _ScopeSquare(
+                        title: title,
+                        desc: desc,
+                        art: art,
+                        dark: dark,
+                        onTap: () => _go(context, scope),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
       ),

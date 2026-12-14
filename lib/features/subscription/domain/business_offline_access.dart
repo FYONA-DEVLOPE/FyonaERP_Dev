@@ -29,6 +29,12 @@ class BusinessOfflineAccess {
         'status': status['status'],
         'is_trial': status['is_trial'] == true,
         'business_setup_completed': status['business_setup_completed'] == true,
+        // What the profile's plan card shows without internet (the computer
+        // must show ITS plan, never the phone plan of the cached account).
+        'edition': status['edition'],
+        'plan_name': status['plan_name'],
+        'start_date': status['start_date'],
+        'end_date': status['end_date'],
         'sections': {'business': business is Map ? business : null},
       }),
     );
