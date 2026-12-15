@@ -952,6 +952,28 @@ extension BusinessCommerceSales on BusinessLedger {
         );
       }
     } else {
+      var oldMilli = stockRow?['quantity_milli'] as int? ?? 0;
+      // A product typed into this very sale («منتج سريع» saved to the
+      // inventory, owner 15-12: «نفدت الكمية» although it was just added):
+      // what is sold is what was entered, so the missing quantity is
+      // received first and the product ends the sale at zero stock.
+      if (line.line.newProduct != null && oldMilli * 1000 < line.baseMicro) {
+        final short = line.baseMicro - oldMilli * 1000;
+        await _receiveInventoryBatch(
+          txn, branch: branch,
+          id: const Uuid().v5(commandId, 'fyona.commerce.quick-lot.v1:$itemId'),
+          product: product, quantity: short, source: 'initial', now: now,
+        );
+        oldMilli = (line.baseMicro + 999) ~/ 1000;
+        if (stockRow != null) {
+          await txn.update(
+            _commerceStock,
+            {'quantity_milli': oldMilli},
+            where: 'branch_id = ? AND id = ?',
+            whereArgs: [branch, stockRow['id']],
+          );
+        }
+      }
       if (oldMilli * 1000 < line.baseMicro || oldMilli + deltaMilli < 0) {
         throw const BusinessLedgerError(
           BusinessLedgerProblem.insufficientStock,

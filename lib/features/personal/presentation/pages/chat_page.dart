@@ -124,6 +124,8 @@ class _ChatPageState extends ConsumerState<ChatPage>
   bool _loading = true;
   bool _sending = false;
   String? _error;
+  /// The link with the other side was ended: nothing is sent or opened.
+  bool _unlinked = false;
   Timer? _poll;
   CancelToken? _liveCancel;
   bool _auxBusy = false;
@@ -167,6 +169,7 @@ class _ChatPageState extends ConsumerState<ChatPage>
     _api = ref.read(merchantApiProvider);
     _sounds = widget.sounds ?? ChatSounds();
     unawaited(_restoreBlock());
+    unawaited(_checkLocalLink());
     // Owner 08-12: what was sent offline before the app closed is back as
     // «جارٍ الإرسال» (never gone) and leaves by itself.
     unawaited(_uploads.restore(_api));
@@ -463,6 +466,13 @@ class _ChatPageState extends ConsumerState<ChatPage>
       }
     } catch (e) {
       if (!mounted) return;
+      if (_unlinkedError(e)) {
+        setState(() {
+          _loading = false;
+          _unlinked = true;
+        });
+        return;
+      }
       if (initial) {
         setState(() {
           _loading = false;
@@ -639,6 +649,13 @@ class _ChatPageState extends ConsumerState<ChatPage>
         });
         return;
       } catch (error) {
+        if (_unlinkedError(error) && mounted) {
+          setState(() {
+            _unlinked = true;
+            _outbox.remove(message);
+          });
+          return;
+        }
         final retry =
             error is DioException &&
             !CancelToken.isCancel(error) &&
@@ -1566,6 +1583,64 @@ class _ChatPageState extends ConsumerState<ChatPage>
     );
   }
 
+  /// The server's refusal for a link that is no longer accepted.
+  static bool _unlinkedError(Object e) {
+    if (e is DioException && e.response?.statusCode == 403) {
+      return '${e.response?.data}'.contains('غير مرتبط');
+    }
+    return '$e'.contains('غير مرتبط');
+  }
+
+  Future<void> _checkLocalLink() async {
+    if (!widget.isMerchant) return;
+    try {
+      final ended = await ref
+          .read(localBusinessPartySharingProvider)
+          ?.chatLinkEnded(widget.linkId);
+      if (ended == true && mounted) {
+        setState(() {
+          _unlinked = true;
+          _loading = false;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Widget _unlinkedNotice(AppLocalizations l10n) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Center(
+      key: const ValueKey('chat-unlinked'),
+      child: Padding(
+        padding: const EdgeInsets.all(28),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(
+            width: 68,
+            height: 68,
+            decoration: BoxDecoration(
+                color: AppColors.danger.withAlpha(24), shape: BoxShape.circle),
+            child: const Icon(Icons.link_off_rounded, color: AppColors.danger, size: 34),
+          ),
+          const SizedBox(height: 14),
+          Text(l10n.translate('chatUnlinkedTitle'),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  fontFamily: 'Cairo',
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  color: dark ? Colors.white : AppColors.textPrimary)),
+          const SizedBox(height: 6),
+          Text(l10n.translate('chatUnlinkedBody'),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  fontFamily: 'Cairo',
+                  fontSize: 13,
+                  height: 1.7,
+                  color: dark ? Colors.white70 : AppColors.textSecondary)),
+        ]),
+      ),
+    );
+  }
+
   /// Device-ledger merchant: the linked party's own invoices, by the ids
   /// and short numbers the other side holds (owner 07-12h).
   Future<({DirectoryPartyReference party, List<Map<String, dynamic>> operations})?>
@@ -2232,7 +2307,9 @@ class _ChatPageState extends ConsumerState<ChatPage>
                     valueListenable: _uploads.tick(widget.linkId),
                     builder: (context, tick, child) {
                       final _pending = _uploads.pending(widget.linkId);
-                      return _loading
+                      return _unlinked
+                          ? _unlinkedNotice(l10n)
+                          : _loading
                           ? const Center(child: CircularProgressIndicator())
                           : _error != null && _messages.isEmpty
                           ? DebtRetry(
@@ -2392,7 +2469,12 @@ class _ChatPageState extends ConsumerState<ChatPage>
                     child: const Icon(Icons.keyboard_double_arrow_down),
                   ),
                 if (_recording) _recordingBar(l10n),
-                if (_info['blocked'] == true) _blockedBar(l10n) else _composer(l10n),
+                if (_unlinked)
+                  const SizedBox.shrink()
+                else if (_info['blocked'] == true)
+                  _blockedBar(l10n)
+                else
+                  _composer(l10n),
               ],
             ),
             )),

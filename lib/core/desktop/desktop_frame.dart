@@ -1573,6 +1573,9 @@ class _SessionBar extends ConsumerWidget {
             ),
             onSelected: onNew,
             itemBuilder: (_) => [
+              // Owner 15-12: what the employee may not do is not offered at
+              // all (it used to be shown and answer «غير مصرح بالوصول»).
+              if (ref.watch(businessVisibleProvider('sales.create')))
               PopupMenuItem(
                 value: DesktopSessionKind.sale,
                 child: _NewItem(
@@ -1586,6 +1589,7 @@ class _SessionBar extends ConsumerWidget {
                       hint(DesktopAction.newSale),
                 ),
               ),
+              if (ref.watch(businessVisibleProvider('purchases.create')))
               PopupMenuItem(
                 value: DesktopSessionKind.purchase,
                 child: _NewItem(

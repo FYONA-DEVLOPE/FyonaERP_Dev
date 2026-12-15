@@ -50,6 +50,7 @@ class _ReturnViewPageState extends ConsumerState<ReturnViewPage> {
   final TransformationController _tc = TransformationController();
   bool _fittedOnce = false;
   Size? _fitSize;
+  final _sheetKey = GlobalKey();
 
   bool get _isSupplier => widget.kind == 'purchase_return';
   late final ReturnsApi _source;
@@ -325,7 +326,9 @@ class _ReturnViewPageState extends ConsumerState<ReturnViewPage> {
                           _fitSize = size;
                           WidgetsBinding.instance.addPostFrameCallback((_) {
                             if (mounted) {
-                              _tc.value = InvoicePageFit.matrix(c);
+                              final box = _sheetKey.currentContext?.findRenderObject();
+                              _tc.value = InvoicePageFit.matrix(c,
+                                  sheetHeight: box is RenderBox && box.hasSize ? box.size.height : null);
                             }
                           });
                         }
@@ -336,6 +339,7 @@ class _ReturnViewPageState extends ConsumerState<ReturnViewPage> {
                           maxScale: 6.0,
                           boundaryMargin: const EdgeInsets.all(800),
                           child: Padding(
+                            key: _sheetKey,
                             padding: const EdgeInsets.all(12),
                             child: Container(
                               width: a4Width,

@@ -309,6 +309,23 @@ final class BusinessPartySharing {
     );
   }
 
+  /// True when the chat [linkId] belongs to a party of this branch whose
+  /// link was ended here (the party deleted, or the link revoked). Owner
+  /// 15-12: an old message in the alerts still opened the conversation and
+  /// sent, as if nothing had been cancelled.
+  Future<bool> chatLinkEnded(String linkId) async {
+    if (!_current || linkId.isEmpty) return false;
+    try {
+      final targets = await _db(_access, (db, grant) => db.trackedShares(grant));
+      for (final t in targets) {
+        final cached = _cached(t['status_json']);
+        if ('${cached['id'] ?? ''}' != linkId) continue;
+        return t['deleted_us'] != null || cached['status'] == 'revoked';
+      }
+    } catch (_) {}
+    return false;
+  }
+
   Future<void> _refreshTarget(Map<String, Object?> target) async {
     final kind = DirectoryPartyKind.values.byName(target['kind'] as String);
     final party = DirectoryPartyReference(

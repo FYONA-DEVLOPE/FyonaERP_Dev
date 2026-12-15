@@ -48,6 +48,72 @@ void main() {
   });
 
   test(
+    'a branch opened without the server stays on the device and registers by itself later',
+    () async {
+      // Owner 15-12: a branch opened on one device never showed on the
+      // other — its first registration did not get through and nothing
+      // tried again until the branches page happened to be opened.
+      SharedPreferences.setMockInitialValues({});
+      final dio = Dio(BaseOptions(baseUrl: 'http://127.0.0.1:1/api/v1'));
+      var online = false;
+      final registered = <Map>[];
+      final restored = <List>[];
+      dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
+        if (!online) {
+          return handler.reject(DioException.connectionError(requestOptions: request, reason: 'no network'));
+        }
+        if (request.method == 'POST' && request.path == '/branches') registered.add(request.data as Map);
+        if (request.path == '/branches/restore-device-branches') restored.add((request.data as Map)['branches'] as List);
+        handler.resolve(Response(requestOptions: request, data: {
+          'data': {
+            if (request.path == '/business/media-transit') 'items': <Map<String, dynamic>>[],
+            if (request.path == '/branches/manage')
+              'branches': [
+                {'id': 'main', 'name': 'الرئيسي', 'is_default': true},
+                for (final r in registered) {'id': r['id'], 'name': r['name']},
+              ],
+          },
+        }));
+      }));
+      final api = BranchApi(ApiClient(dio: dio));
+      final made = await api.create('فرع جديد');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      // Offline: it is there at once and stays.
+      expect((await api.savedList()).map((e) => e['name']), contains('فرع جديد'));
+      expect(registered, isEmpty);
+      // Still no server: asking changes nothing and loses nothing.
+      await api.flushPendingBranches();
+      expect((await api.savedList()).map((e) => e['id']), contains(made['id']));
+
+      // The connection is back: no page is opened, it leaves by itself.
+      online = true;
+      await api.flushPendingBranches();
+      expect(registered.single['id'], made['id']);
+      expect(registered.single['name'], 'فرع جديد');
+      // Once: nothing is sent again.
+      await api.flushPendingBranches();
+      expect(registered, hasLength(1));
+      expect((await api.list()).map((e) => e['id']), ['main', made['id']]);
+
+      // The branches of a backup restored without the server wait the same way.
+      online = false;
+      await expectLater(
+        api.restoreDeviceBranches([
+          {'id': 'b-2', 'name': 'الفرع الثاني'},
+        ]),
+        throwsA(isA<DioException>()),
+      );
+      online = true;
+      await api.flushPendingBranches();
+      expect(restored.single, [
+        {'id': 'b-2', 'name': 'الفرع الثاني'},
+      ]);
+      await api.flushPendingBranches();
+      expect(restored, hasLength(1));
+    },
+  );
+
+  test(
     'branches live on the device and the server only carries them to the rest',
     () async {
       SharedPreferences.setMockInitialValues({});

@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' hide TextDirection;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/backup/backup_providers.dart';
 import '../../../../core/router/shell_keys.dart';
@@ -90,26 +91,84 @@ class RemoteBusinessReset {
   /// This device is resetting the account itself: what comes back about that
   /// reset (its own old branch token, the push) is not «another device».
   static void selfResetting() =>
-      _selfUntil = DateTime.now().add(const Duration(minutes: 2));
+      _selfUntil = DateTime.now().add(const Duration(minutes: 5));
 
-  static bool _isSelf(BusinessResetNotice n) {
+  /// The reset this device asked for did not finish here (owner 15-12: the
+  /// server answered nothing, yet it had reset): from now on the server's
+  /// word about it is acted upon like any other reset.
+  static void selfResetEnded() => _selfUntil = null;
+
+  static const _doneKey = 'biz_reset_done_ids';
+
+  /// This device finished the reset [resetId] itself (its copy is empty).
+  static Future<void> markDone(String resetId) async {
+    if (resetId.isEmpty) return;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final ids = sp.getStringList(_doneKey) ?? const [];
+      if (!ids.contains(resetId)) {
+        await sp.setStringList(_doneKey, [...ids.reversed.take(9).toList().reversed, resetId]);
+      }
+    } catch (_) {}
+  }
+
+  static Future<bool> _done(String resetId) async {
+    if (resetId.isEmpty) return false;
+    try {
+      final sp = await SharedPreferences.getInstance();
+      return (sp.getStringList(_doneKey) ?? const []).contains(resetId);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static bool _own(BusinessResetNotice n) {
     final own = DeviceKeyIdentity.cachedDeviceId;
-    if (n.deviceId.isNotEmpty && own != null && n.deviceId == own) return true;
+    return n.deviceId.isNotEmpty && own != null && n.deviceId == own;
+  }
+
+  /// Nothing to do: the device is in the middle of its own reset, or it
+  /// already finished this very reset.
+  static Future<bool> _isSelf(BusinessResetNotice n) async {
     final until = _selfUntil;
-    return until != null && DateTime.now().isBefore(until);
+    if (until != null && DateTime.now().isBefore(until)) return true;
+    if (!_own(n)) return false;
+    // Its own reset, but never completed on this device (the answer was
+    // lost): only a reset it has finished is ignored. A notice without an
+    // id (older servers) keeps the old meaning.
+    return n.resetId.isEmpty || await _done(n.resetId);
   }
 
   /// Empties this device's Business copy and branch choice, then tells the
   /// user which device reset and offers the restart.
   static Future<void> handle(BusinessResetNotice notice, {bool alreadyWiped = false}) async {
-    if (_isSelf(notice) || _handling) return;
+    if (await _isSelf(notice)) return;
+    if (_handling) {
+      // Told once already. A branch choice that came back since (a saved
+      // context of the account before the reset) is dropped again, so the
+      // device never keeps asking with what the server refuses.
+      if (BranchScope.token != null) await _forgetBranch();
+      return;
+    }
     _handling = true;
     if (!alreadyWiped) await _wipe();
+    await _forgetBranch();
+    await markDone(notice.resetId);
+    await onRemoteBusinessReset(notice);
+  }
+
+  static Future<void> _forgetBranch() async {
     try {
       await BranchScope.clear();
       await BranchApi.forgetLocalBranches();
+      // Every saved branch context and access list predates the reset.
+      final sp = await SharedPreferences.getInstance();
+      for (final k in sp.getKeys().toList()) {
+        if (k.startsWith('branch_access_v2_') || k.startsWith('branch_tokens_v1_')) {
+          await sp.remove(k);
+        }
+      }
     } catch (_) {}
-    await onRemoteBusinessReset(notice);
   }
 
   static Future<void> _wipe() async {
@@ -135,20 +194,29 @@ Future<void> Function(BusinessResetNotice notice) onRemoteBusinessReset =
     showRemoteBusinessResetNotice;
 
 Future<void> showRemoteBusinessResetNotice(BusinessResetNotice n) async {
-  // The screen may be rebuilding (branch cleared): wait for a frame.
-  for (var i = 0; i < 20 && rootNavigatorKey.currentContext == null; i++) {
-    await Future<void>.delayed(const Duration(milliseconds: 150));
+  // Forgetting the branch rebuilds the Business screens and refreshes the
+  // router; a dialog opened during that is closed with it (owner 15-12 on
+  // the computer: a black screen and no notice). It opens once the screen
+  // has settled, and comes back if something still closes it: the only way
+  // out is the restart button.
+  for (var round = 0; round < 6; round++) {
+    await Future<void>.delayed(Duration(milliseconds: round == 0 ? 600 : 400));
+    for (var i = 0; i < 20 && rootNavigatorKey.currentContext == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    }
+    final context = rootNavigatorKey.currentContext;
+    // No screen (app in the background): the copy and branch choice are
+    // already gone, so the next start is a fresh one anyway.
+    if (context == null || !context.mounted) return;
+    try {
+      await showFyDialog<void>(
+        context: context,
+        useRootNavigator: true,
+        barrierDismissible: false,
+        builder: (_) => PopScope(canPop: false, child: BusinessResetDialog(notice: n)),
+      );
+    } catch (_) {}
   }
-  final context = rootNavigatorKey.currentContext;
-  // No screen (app in the background): the copy and branch choice are
-  // already gone, so the next start is a fresh one anyway.
-  if (context == null || !context.mounted) return;
-  await showFyDialog<void>(
-    context: context,
-    useRootNavigator: true,
-    barrierDismissible: false,
-    builder: (_) => PopScope(canPop: false, child: BusinessResetDialog(notice: n)),
-  );
 }
 
 class BusinessResetDialog extends StatelessWidget {
@@ -160,6 +228,8 @@ class BusinessResetDialog extends StatelessWidget {
     final ar = Localizations.maybeLocaleOf(context)?.languageCode != 'en';
     String t(String a, String e) => ar ? a : e;
     final n = notice;
+    final mine = DeviceKeyIdentity.cachedDeviceId;
+    final own = n.deviceId.isNotEmpty && mine != null && n.deviceId == mine;
     final device = n.deviceName.isNotEmpty ? n.deviceName : n.deviceModel;
     final rows = <(IconData, String, String)>[
       if (device.isNotEmpty) (Icons.smartphone_rounded, t('الجهاز', 'Device'), device),
@@ -194,8 +264,11 @@ class BusinessResetDialog extends StatelessWidget {
                 style: style.copyWith(fontSize: 17, fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
             const SizedBox(height: 4),
             Text(
-                t('صُفّرت بيانات حساب الأعمال من جهاز آخر، وحُذفت بياناته وفروعه من هذا الجهاز.',
-                    'The Business account data was reset on another device; its data and branches were removed from this device.'),
+                own
+                    ? t('اكتمل تصفير حساب الأعمال الذي طلبته من هذا الجهاز، وحُذفت بياناته وفروعه. أعد تشغيل التطبيق ليبدأ من جديد.',
+                        'The Business account reset you asked for from this device is complete; its data and branches were removed. Restart the app to start fresh.')
+                    : t('صُفّرت بيانات حساب الأعمال من جهاز آخر، وحُذفت بياناته وفروعه من هذا الجهاز.',
+                        'The Business account data was reset on another device; its data and branches were removed from this device.'),
                 textAlign: TextAlign.center,
                 style: style.copyWith(fontSize: 12.5, height: 1.6, color: AppColors.textSecondary)),
             if (rows.isNotEmpty) ...[

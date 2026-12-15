@@ -347,6 +347,16 @@ if WORKERS > 1:
                 await _setup()
             finally:
                 await _c.execute(_text('SELECT pg_advisory_unlock(61930312)'))
+        # A worker that answers nothing for 5 s is killed by the supervisor
+        # with no trace (15-12: «الخادم ما رد» during a reset). When the
+        # server loop stands still for 3 s, every thread's stack goes to the
+        # log first, written from C so it works whatever holds the process.
+        import asyncio as _aio, faulthandler as _fh, sys as _sys2
+        async def _stall_watch():
+            while True:
+                _fh.dump_traceback_later(3, repeat=False, file=_sys2.stderr)
+                await _aio.sleep(1)
+        main._stall_watch_task = _aio.get_running_loop().create_task(_stall_watch())
     main.init_db = serialized_init_db
 app = main.app
 if __name__ in ('__main__', '<string>') and WORKERS == 1:

@@ -247,6 +247,11 @@ final _branchPictureInboxRevision = StateProvider<int>((ref) => 0);
 final branchPictureInboxProvider = Provider<void>((ref) {
   Future<void> collect() async {
     if (!ref.read(connectivityServiceProvider).isOnline) return;
+    // A branch opened (or renamed) here that has not reached the server yet
+    // leaves now; then what the other devices sent is stored.
+    try {
+      await ref.read(branchApiProvider).flushPendingBranches();
+    } catch (_) {}
     await ref.read(branchApiProvider).receiveBranchUpdates();
     ref.read(_branchPictureInboxRevision.notifier).state++;
   }
@@ -262,13 +267,14 @@ final branchPictureInboxProvider = Provider<void>((ref) {
   ref.onDispose(subscription.cancel);
   // A computer stays open all day on one branch: without this it learned a
   // picture changed on the phone only at its next start (owner 13-12).
-  if (DesktopEdition.enabled) {
-    final timer = Timer.periodic(
-      const Duration(seconds: 45),
-      (_) => unawaited(collect()),
-    );
-    ref.onDispose(timer.cancel);
-  }
+  // Phones too (owner 15-12): a branch opened on the computer, or one born
+  // here while the server could not be reached, must not wait for the next
+  // start of the app.
+  final timer = Timer.periodic(
+    Duration(seconds: DesktopEdition.enabled ? 45 : 90),
+    (_) => unawaited(collect()),
+  );
+  ref.onDispose(timer.cancel);
   unawaited(collect());
 });
 

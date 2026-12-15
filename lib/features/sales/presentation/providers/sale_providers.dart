@@ -273,8 +273,10 @@ class SaleDraft {
   /// Anything the merchant entered that the invoice exit prompt protects.
   bool get hasEnteredData =>
       items.isNotEmpty ||
-      customer != null ||
-      payments.any((p) => p.accountId.isNotEmpty) ||
+      // A new invoice starts on the cash customer and the Cash account
+      // (owner 15-12): those defaults alone are not something entered.
+      (customer != null && !customer!.isCash) ||
+      payments.any((p) => p.accountId.isNotEmpty && p.method != 'cash') ||
       (notes ?? '').trim().isNotEmpty;
 
   SaleDraft copyWith({

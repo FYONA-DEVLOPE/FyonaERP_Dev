@@ -86,6 +86,32 @@ class _Stage4Chat extends _FakeChat {
   }
 }
 
+class _UnlinkedChat extends _FakeChat {
+  DioException _refused(String path) => DioException(
+    requestOptions: RequestOptions(path: path),
+    type: DioExceptionType.badResponse,
+    response: Response(
+      requestOptions: RequestOptions(path: path),
+      statusCode: 403,
+      data: {'detail': 'المحادثة غير متاحة — الحساب غير مرتبط'},
+    ),
+  );
+  @override
+  Future<Map<String, dynamic>> chatInfo(String linkId, {String? side}) async =>
+      throw _refused('/chat/info');
+  @override
+  Future<List<Map<String, dynamic>>> chatMessages(
+    String linkId, {
+    String? after,
+    String? before,
+    String? around,
+    String? side,
+    int limit = 40,
+    bool waitForChanges = false,
+    CancelToken? cancelToken,
+  }) async => throw _refused('/chat/messages');
+}
+
 class _FakeChat extends MerchantApi {
   _FakeChat() : super(ApiClient(dio: Dio()));
   @override
@@ -676,6 +702,38 @@ void main() {
     expect((name.right - status.right).abs(), lessThan(20));
     expect(status.top, greaterThan(name.top));
     expect(back.right, lessThan(name.left));
+  });
+
+  testWidgets('a chat opened from an old alert after the link was ended says so and cannot send', (
+    tester,
+  ) async {
+    // Owner 15-12: after unlinking a customer/supplier the old messages in
+    // the alerts still opened the conversation and let a message be typed.
+    await tester.runAsync(() => AppLocalizations.preload('ar'));
+    SharedPreferences.setMockInitialValues(const {});
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [merchantApiProvider.overrideWithValue(_UnlinkedChat())],
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          locale: const Locale('ar'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: const ChatPage(linkId: 'L-ended', isMerchant: false),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(tester.takeException(), isNull);
+    expect(find.byKey(const ValueKey('chat-unlinked')), findsOneWidget);
+    expect(find.textContaining('إلغاء'), findsWidgets);
+    // Nothing to type in: no message can leave.
+    expect(find.byType(TextField), findsNothing);
   });
 
   testWidgets('report from the menu, block, then the composer becomes the blocked bar', (

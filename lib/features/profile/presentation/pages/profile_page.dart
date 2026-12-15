@@ -3752,6 +3752,9 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
       await WidgetsBinding.instance.endOfFrame;
       _showResetSuccess();
     } catch (e) {
+      // Not finished here: if the server did reset after all, its next word
+      // about it empties this device like any other (never left half-way).
+      RemoteBusinessReset.selfResetEnded();
       if (!mounted) return;
       Navigator.of(context, rootNavigator: true).pop();
       // A clear reason, never the raw technical error.

@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:dio/dio.dart';
+
 import '../../../../core/backup/backup_providers.dart';
 import '../../../../core/update/pre_migration_copy.dart';
 import '../../../../core/utils/document_number.dart';
@@ -7,6 +9,7 @@ import '../../../branches/data/branch_api.dart';
 import '../../data/local_directory/directory_database.dart';
 import '../../data/local_directory/directory_pilot.dart';
 import '../../data/local_directory/directory_secure_storage.dart';
+import 'remote_business_reset.dart';
 
 /// What a reset of the whole Business account did.
 typedef BusinessResetResult = ({int otherDevices, bool backupKept});
@@ -44,7 +47,12 @@ Future<BusinessResetResult> resetBusinessAccount(BackupRead read, {String? grant
     }
     replica = await store.withSync(scope, (db) => db.syncReplicaId());
   }
-  final server = await read(branchApiProvider).resetAllBusiness(replicaId: replica, grant: grant);
+  final server = await _askServer(
+      () => read(branchApiProvider).resetAllBusiness(replicaId: replica, grant: grant));
+  // This device finished this reset itself: the server's later word about
+  // it (the old branch context refused, the push) is not news to it.
+  final event = server['reset'];
+  if (event is Map) await RemoteBusinessReset.markDone('${event['reset_id'] ?? ''}');
   // The branches as the server has them now (the deleted ones gone here too).
   await BranchApi.forgetLocalBranches();
   if (owner) {
@@ -60,4 +68,26 @@ Future<BusinessResetResult> resetBusinessAccount(BackupRead read, {String? grant
   }
   DocumentSerials.put(const {});
   return (otherDevices: (server['devices_told'] as num?)?.toInt() ?? 0, backupKept: kept);
+}
+
+/// How long to wait before asking again (tests shorten it).
+Duration businessResetRetryPause = const Duration(seconds: 4);
+
+/// The reset request, asked again when the server gave no real answer
+/// (owner 15-12: «الخادم ما رد الحين» although the account had been reset
+/// — the answer was lost while the server restarted). Resetting an account
+/// that is already reset is harmless, so the same request is safe to
+/// repeat; a real refusal (not allowed, not verified) is never repeated.
+Future<Map<String, dynamic>> _askServer(
+    Future<Map<String, dynamic>> Function() ask) async {
+  for (var attempt = 0;; attempt++) {
+    try {
+      return await ask();
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      final noAnswer = status == null || status >= 500;
+      if (!noAnswer || attempt >= 2) rethrow;
+      await Future<void>.delayed(businessResetRetryPause);
+    }
+  }
 }

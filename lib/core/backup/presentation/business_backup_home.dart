@@ -1,3 +1,5 @@
+import 'package:fyona_flutter/features/core_business/presentation/providers/remote_business_reset.dart';
+import 'package:dio/dio.dart';
 import 'package:fyona_flutter/features/core_business/presentation/providers/business_sync_provider.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
@@ -122,6 +124,12 @@ class _BusinessBackupHomeState extends ConsumerState<BusinessBackupHome> {
     // restore's own check is never called «the branch changed».
     if (e is DirectoryAccessDenied) return _t(_denied == null ? 'bk2Denied_other' : 'bk2Denied_$_denied');
     if (e is SocketException) return _t('bkhOffline');
+    if (e is DioException) {
+      // Owner 15-12: the raw «DioException [bad response] … 409» was shown.
+      if (BusinessResetNotice.fromError(e.response?.data) != null) return _t('bk2Err_reset_pending');
+      if (e.response == null) return _t('bk2Err_server_unreachable');
+      return _t('bk2Err_server', {'code': '${e.response?.statusCode ?? ''}'});
+    }
     if (e is FileSystemException) return _t('bk2Err_disk', {'why': e.osError?.message ?? e.message});
     // Never silent: the problem is named exactly (to fix it precisely).
     final text = '$e';
@@ -447,8 +455,14 @@ class _BusinessBackupHomeState extends ConsumerState<BusinessBackupHome> {
         if (branches.isNotEmpty) {
           try {
             await _box.read(branchApiProvider).restoreDeviceBranches(branches);
-          } catch (_) {
-            // Offline: the records still come back; the branch list follows.
+          } catch (e) {
+            // This device still works on the account of before a reset
+            // (owner 15-12: «restored» and nothing changed — the branches
+            // were refused and the next sync emptied the copy again). The
+            // restore waits until the app has restarted on the new account.
+            if (e is DioException && BusinessResetNotice.fromError(e.response?.data) != null) rethrow;
+            // Offline: the records still come back; the branches wait on
+            // this device and return with the connection (branch_api).
           }
         }
         final r = await BackupBridges.applyBusiness(
@@ -469,6 +483,7 @@ class _BusinessBackupHomeState extends ConsumerState<BusinessBackupHome> {
         await announceBusinessRestore(scope.workspace.storageId);
         skipped = Map.of(BackupBridges.lastRestoreSkipped);
         _box.invalidate(branchesProvider);
+        _box.invalidate(branchAccessProvider);
         _box.read(branchEpochProvider.notifier).state++;
         if (r.alreadyRestored) m.doneAs(_t('bk2AlreadyRestored'));
       });

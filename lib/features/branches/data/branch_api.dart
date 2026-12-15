@@ -103,6 +103,8 @@ Future<void> _clearPending(String scope, String id, List<String> keys) async {
   await sp.setString(_branchPendingKey + scope, jsonEncode(ops));
 }
 
+const _branchRestoreKey = 'branch_restore_pending_v1';
+
 const _branchSentKey = 'branch_transit_sent_v1';
 
 Future<Map<String, dynamic>> _sentRevs(String scope) async {
@@ -279,7 +281,7 @@ class BranchApi {
     try {
       final sp = await SharedPreferences.getInstance();
       for (final k in sp.getKeys().toList()) {
-        if (k.startsWith(_branchListCacheKey) || k.startsWith(_branchPendingKey)) await sp.remove(k);
+        if (k.startsWith(_branchListCacheKey) || k.startsWith(_branchPendingKey) || k.startsWith(_branchRestoreKey)) await sp.remove(k);
       }
     } catch (_) {}
   }
@@ -428,6 +430,25 @@ class BranchApi {
     await receiveBranchUpdates();
   }
 
+  /// Owner 15-12: a branch opened on one device never showed on the other.
+  /// A branch born here is registered right away; when that first try did
+  /// not get through (no internet, a busy server) nothing tried again until
+  /// the branches page was opened. Called whenever the connection returns
+  /// and on the regular collection: what still waits leaves by itself.
+  Future<void> flushPendingBranches() async {
+    await _returnRestoredBranches();
+    final ops = await _pendingBranchOps(_scope);
+    if (ops.isEmpty) return;
+    final sent = await _sentRevs(_scope);
+    final waiting = ops.entries.any((e) {
+      final row = e.value as Map? ?? const {};
+      final rev = '${row['rev'] ?? ''}';
+      return row['registered'] == false ||
+          (rev.isNotEmpty && !rev.startsWith('remote-') && rev != sent[e.key]);
+    });
+    if (waiting) await _flushPending();
+  }
+
   /// Stores what the other devices of the branch sent (names, pictures) and
   /// tells the server it can drop them. Employees' devices call this too:
   /// they never open the branches page, so the store's pictures used to
@@ -568,12 +589,56 @@ class BranchApi {
   /// name) come back on the server with the same ids.
   Future<void> restoreDeviceBranches(List<Map<String, dynamic>> branches) async {
     if (branches.isEmpty) return;
-    await _client.post('/branches/restore-device-branches', data: {
-      // Every branch of the backup (owner, 01-12: only two were sent, so
-      // the third branch «الصافيه» never came back); the server brings back
-      // the missing ones and leaves the others as they are.
-      'branches': [for (final b in branches) {'id': b['id'], 'name': b['name']}],
-    });
+    final rows = [for (final b in branches) {'id': b['id'], 'name': b['name']}];
+    try {
+      await _client.post('/branches/restore-device-branches', data: {
+        // Every branch of the backup (owner, 01-12: only two were sent, so
+        // the third branch «الصافيه» never came back); the server brings back
+        // the missing ones and leaves the others as they are.
+        'branches': rows,
+      });
+    } catch (e) {
+      // Owner 15-12: a backup restored while the server could not be
+      // reached brought the records back but never their branches — the
+      // data was on the device and nowhere on the screen. The branches now
+      // wait here and return by themselves with the connection.
+      if (isConnectionError(e)) {
+        try {
+          final sp = await SharedPreferences.getInstance();
+          await sp.setString(_branchRestoreKey + _scope, jsonEncode(rows));
+        } catch (_) {}
+      }
+      rethrow;
+    }
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.remove(_branchRestoreKey + _scope);
+    } catch (_) {}
+  }
+
+  /// The branches of a restored backup that still wait for the server
+  /// (see [restoreDeviceBranches]). True when they came back now.
+  Future<bool> _returnRestoredBranches() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final raw = sp.getString(_branchRestoreKey + _scope);
+      if (raw == null) return false;
+      final rows = [
+        for (final b in jsonDecode(raw) as List)
+          if (b is Map) Map<String, dynamic>.from(b),
+      ];
+      try {
+        await restoreDeviceBranches(rows);
+      } catch (e) {
+        // Refused for good: asking again changes nothing.
+        if (!isConnectionError(e)) await sp.remove(_branchRestoreKey + _scope);
+        return false;
+      }
+      branchUpdatesReceived.value++;
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> deletePermanently(String id) =>

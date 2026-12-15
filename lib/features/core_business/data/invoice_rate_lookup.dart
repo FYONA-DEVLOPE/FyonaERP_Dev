@@ -1,7 +1,11 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/currency/currency_engine.dart';
 import '../../reports/data/business_report_rates.dart';
+import '../../sales/presentation/providers/sale_providers.dart';
 
 /// Exchange rate for a payment whose account currency differs from the
 /// invoice currency (owner 14-12: «the automatic rate does not come»).
@@ -63,3 +67,118 @@ Future<double> resolveInvoiceRate(WidgetRef ref, String from, String to) async {
   _known[_key(from, to)] = rate;
   return rate;
 }
+
+/// How long to wait before asking for a missing rate again (tests shorten).
+Duration invoiceRateRetryPause = const Duration(seconds: 5);
+
+final _healing = <String>{};
+var _warmed = false;
+
+/// True for a payment row that still shows «1 X = ?»: another currency than
+/// the invoice's and no rate yet.
+bool _lacksRate(SalePaymentRow r, String invoiceCurrency) =>
+    r.currency.isNotEmpty &&
+    invoiceCurrency.isNotEmpty &&
+    r.currency != invoiceCurrency &&
+    r.exchangeRate <= 0;
+
+/// Owner 15-12: a payment split over two currencies still asked for the
+/// rate by hand. The rate was looked for once, at the moment the account
+/// was picked; when the sources had not answered by then the row stayed
+/// «يدوي» for good. Now a row without a rate keeps being filled by itself
+/// as soon as a rate is known (the merchant can still type his own: a typed
+/// rate is above zero and is never touched).
+///
+/// [current] reads the draft's (invoice currency, rows) now; [apply] stores
+/// the rows. Called from the payment section's build; cheap when nothing
+/// is missing.
+void keepInvoiceRatesFilled(
+  BuildContext context,
+  WidgetRef ref, {
+  required (String, List<SalePaymentRow>) Function() current,
+  required void Function(String currency, List<SalePaymentRow> rows) apply,
+}) {
+  final engine = ref.read(currencyEngineProvider);
+  if (!_warmed) {
+    // The table is brought before the first account is picked.
+    _warmed = true;
+    unawaited(engine.refreshIfStale().catchError((_) {}));
+  }
+  final (currency, rows) = current();
+  final pairs = {
+    for (final r in rows)
+      if (_lacksRate(r, currency)) (r.currency, currency),
+  };
+  for (final (from, to) in pairs) {
+    final key = _key(from, to);
+    if (!_healing.add(key)) continue;
+    unawaited(() async {
+      try {
+        for (var attempt = 0; attempt < 12; attempt++) {
+          if (!context.mounted) return;
+          final (nowCurrency, nowRows) = current();
+          if (nowCurrency != to || !nowRows.any((r) => r.currency == from && _lacksRate(r, to))) {
+            return;
+          }
+          var rate = knownInvoiceRate(engine, from, to);
+          if (rate <= 0) rate = await resolveInvoiceRate(ref, from, to);
+          if (!context.mounted) return;
+          if (rate > 0) {
+            final (c, list) = current();
+            if (c != to) return;
+            var changed = false;
+            final next = [
+              for (final r in list)
+                if (r.currency == from && _lacksRate(r, to))
+                  () {
+                    changed = true;
+                    return r.copyWith(
+                      exchangeRate: rate,
+                      rateSource: 'auto',
+                      rateTimestamp: DateTime.now(),
+                    );
+                  }()
+                else
+                  r,
+            ];
+            if (changed) apply(c, next);
+            return;
+          }
+          await Future<void>.delayed(invoiceRateRetryPause);
+        }
+      } catch (_) {
+      } finally {
+        _healing.remove(key);
+      }
+    }());
+  }
+}
+
+/// The first account (it names the invoice currency) was changed: every
+/// other row converts into the NEW currency — its old rate was for the old
+/// one. A rate the sources do not know becomes «no rate» (filled later by
+/// [keepInvoiceRatesFilled] or typed).
+List<SalePaymentRow> reRateInvoiceRows(
+  CurrencyEngine engine,
+  List<SalePaymentRow> rows,
+  String invoiceCurrency, {
+  int? except,
+}) => [
+  for (var i = 0; i < rows.length; i++)
+    if (i == except || rows[i].currency.isEmpty)
+      rows[i]
+    else
+      () {
+        final r = rows[i];
+        final rate = knownInvoiceRate(engine, r.currency, invoiceCurrency);
+        return r.copyWith(
+          exchangeRate: rate <= 0 ? 0 : rate,
+          rateSource: r.currency == invoiceCurrency
+              ? 'same'
+              : rate > 0
+              ? 'auto'
+              : 'manual',
+          rateTimestamp: r.currency == invoiceCurrency ? null : DateTime.now(),
+        );
+      }(),
+];

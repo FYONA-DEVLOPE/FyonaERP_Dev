@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fyona_flutter/features/sales/presentation/widgets/sale_field.dart';
 import 'package:fyona_flutter/core/config/directory_pilot_build.dart';
 import 'package:fyona_flutter/core/di/providers.dart'
     show secureStorageProvider;
@@ -676,9 +677,17 @@ void main() {
             await tester.pump(const Duration(milliseconds: 400));
             await tap(sheet(_productName));
             await tap(sheet('حفظ (1)'));
-            await tap(exact('تحديد نسبة الدفع'));
-            await tap(sheet('دفع كامل'));
-            await accountPicker('تحديد الحساب');
+            // Owner 15-12: nothing is asked — the invoice starts paid in
+            // full into the branch's Cash account. The account is still the
+            // same field: tapped here to pay into the bank instead.
+            await until(exact('دفع كامل'));
+            expect(exact('تحديد نسبة الدفع'), findsNothing);
+            final account = find.byWidgetPredicate(
+              (w) => w is SaleField && w.compact && w.value.contains('كاش'),
+            );
+            await tap(account);
+            await tap(sheet(_bankName));
+            await tap(sheet(currencyLabel(_currency)));
             final prices = find.byWidgetPredicate(
               (w) =>
                   w is TextField &&

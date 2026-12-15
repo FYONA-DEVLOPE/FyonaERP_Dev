@@ -64,6 +64,44 @@ void main() {
     expect(shown, isEmpty);
   });
 
+  test('its own reset whose answer was lost is completed, a finished one ignored', () async {
+    // Owner 15-12: «الخادم ما رد الحين», the account was reset, the phone
+    // stayed un-reset and every request was refused from then on.
+    const mine = BusinessResetNotice(resetId: 'r-lost', deviceId: 'dev-me');
+    RemoteBusinessReset.selfResetting();
+    await RemoteBusinessReset.handle(mine); // while the request is running
+    expect(shown, isEmpty);
+    RemoteBusinessReset.selfResetEnded(); // the request failed here
+    await RemoteBusinessReset.handle(mine);
+    expect(shown.single.resetId, 'r-lost');
+    expect(BranchScope.token, isNull);
+
+    RemoteBusinessReset.resetForTest();
+    shown.clear();
+    await BranchScope.save(
+        token: 'new-token', branchId: 'b-2', branchName: 'الرئيسي', allMode: false, organizationId: 'o-1');
+    await RemoteBusinessReset.markDone('r-done');
+    await RemoteBusinessReset.handle(const BusinessResetNotice(resetId: 'r-done', deviceId: 'dev-me'));
+    expect(shown, isEmpty);
+    expect(BranchScope.token, 'new-token');
+  });
+
+  test('saved contexts of before the reset go, and one that returns is dropped again', () async {
+    final sp = await SharedPreferences.getInstance();
+    await sp.setString('branch_tokens_v1_u-1_["o-1","b-1",false]', '["s","old-token"]');
+    await sp.setString('branch_access_v2_u-1', '[]');
+    const n = BusinessResetNotice(resetId: 'r-2', deviceId: 'dev-other');
+    await RemoteBusinessReset.handle(n);
+    expect(sp.getKeys().where((k) => k.startsWith('branch_tokens_v1_') || k.startsWith('branch_access_v2_')), isEmpty);
+    // Something re-selected the old branch: the next refusal clears it,
+    // without a second notice.
+    await BranchScope.save(
+        token: 'old-token', branchId: 'b-1', branchName: 'الفرع', allMode: false, organizationId: 'o-1');
+    await RemoteBusinessReset.handle(n);
+    expect(BranchScope.token, isNull);
+    expect(shown.length, 1);
+  });
+
   testWidgets('the notice names the device and offers the restart', (tester) async {
     await tester.pumpWidget(MaterialApp(
       locale: const Locale('en'),

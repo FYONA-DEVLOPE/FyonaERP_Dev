@@ -414,8 +414,7 @@ async def reset_all_business(
         await db.commit()
         from app.core import relay_wake
         await relay_wake.notify(relay_wake.business_key(org_id))
-        await _push_reset_notices(db, notices)
-        await _tell_other_devices(db, user_id, event)
+        _after_reset(user_id, event, notices)
         return ok({**svc.branch_dict(branch), "devices_told": told, "reset": event},
                   "تم تصفير حساب الأعمال بالكامل")
     org = (await db.execute(select(Organization).where(
@@ -429,9 +428,32 @@ async def reset_all_business(
     notices = await rejoin.remove_all_employees(db, UUID(org_id), user_id)
     event = await resets.record(db, UUID(org_id), user_id, device)
     await db.commit()
-    await _push_reset_notices(db, notices)
-    await _tell_other_devices(db, user_id, event)
+    _after_reset(user_id, event, notices)
     return ok({**svc.branch_dict(branch), "reset": event}, "تم تصفير حساب الأعمال بالكامل")
+
+
+_reset_followups: set = set()
+
+
+def _after_reset(user_id: UUID, event: dict, notices: list) -> None:
+    """The reset is committed: its answer leaves now. Telling the phones
+    (push) happens after it, on its own database session — owner 15-12: the
+    device that reset waited for those notices, got no answer («الخادم ما رد
+    الحين») and stayed un-reset while the account already was."""
+    import asyncio
+
+    async def run() -> None:
+        from app.core.database import async_session_factory
+        try:
+            async with async_session_factory() as session:
+                await _push_reset_notices(session, notices)
+                await _tell_other_devices(session, user_id, event)
+        except Exception:  # best effort: the relay message already tells them
+            pass
+
+    task = asyncio.get_running_loop().create_task(run())
+    _reset_followups.add(task)
+    task.add_done_callback(_reset_followups.discard)
 
 
 async def _push_reset_notices(db: AsyncSession, notices: list) -> None:

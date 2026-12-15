@@ -103,8 +103,10 @@ class PurchaseDraft {
   /// Anything the merchant entered that the invoice exit prompt protects.
   bool get hasEnteredData =>
       items.isNotEmpty ||
-      supplier != null ||
-      payments.any((p) => p.accountId.isNotEmpty) ||
+      // A new invoice starts on the cash supplier and the Cash account
+      // (owner 15-12): those defaults alone are not something entered.
+      (supplier != null && !supplier!.isCash) ||
+      payments.any((p) => p.accountId.isNotEmpty && p.method != 'cash') ||
       (notes ?? '').trim().isNotEmpty;
 
   PurchaseDraft copyWith({

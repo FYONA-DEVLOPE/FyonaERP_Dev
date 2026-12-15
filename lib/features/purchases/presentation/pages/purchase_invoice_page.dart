@@ -15,6 +15,8 @@ import '../../../../shared/widgets/confirm_dialog.dart';
 import '../../../../shared/widgets/unsaved_exit_dialog.dart';
 import '../../../sales/presentation/widgets/sale_section_card.dart';
 import '../providers/purchase_providers.dart';
+import '../../../sales/presentation/providers/invoice_defaults.dart';
+import '../../../sales/presentation/providers/sale_providers.dart' show SalePaymentRow;
 import '../../../personal/data/merchant_api.dart';
 import '../../../inventory/domain/services/invalidate_inventory_data.dart';
 import '../../../branches/data/branch_scope.dart';
@@ -60,11 +62,90 @@ class _PurchaseInvoicePageState extends ConsumerState<PurchaseInvoicePage>
   final _supplierKey = GlobalKey();
   final _paymentKey = GlobalKey();
   bool _exiting = false;
-  late final PurchaseApi _source;
+  late PurchaseApi _source;
+  late String _place = _placeNow();
+
+  /// The branch this form was opened in.
+  static String _placeNow() =>
+      '${BranchScope.organizationId ?? ''}|${BranchScope.allMode ? 'all' : (BranchScope.branchId ?? '')}';
+
+  /// The API object is rebuilt in the background (a refreshed token, a
+  /// branch chosen from the computer's side menu while this form stays
+  /// open). Owner 15-12: the form kept the object of the branch that was
+  /// left and answered «غير مصرح بالوصول» to the account's own owner. The
+  /// form now follows the live object; what was typed for another branch
+  /// is cleared, never issued into this one.
+  void _followSource({bool clearOtherBranch = true}) {
+    final live = ref.read(purchaseApiProvider);
+    if (identical(live, _source)) return;
+    final place = _placeNow();
+    if (place != _place) {
+      if (!clearOtherBranch) return;
+      _place = place;
+      ref.read(purchaseDraftProvider.notifier).reset();
+    }
+    _source = live;
+  }
+
+  bool _defaulting = false;
+
+  /// Owner 15-12: the invoice is issued right after its products are added.
+  /// What was a list of forced choices starts filled — cash supplier, paid
+  /// in full, into the Cash account (its currency is the invoice's) — and
+  /// each stays the same field, changed by tapping it. Debt invoices keep
+  /// asking: they are about a named supplier and an unpaid amount.
+  Future<void> _applyDefaults() async {
+    if (_defaulting || !mounted || widget.debtMode) return;
+    final first = ref.read(purchaseDraftProvider);
+    if (first.issuing) return;
+    final needParty = first.supplier == null && (widget.prefillSupplierId ?? '').isEmpty;
+    if (!needParty && first.payMode != null) return;
+    _defaulting = true;
+    try {
+      final notifier = ref.read(purchaseDraftProvider.notifier);
+      if (needParty) notifier.setSupplier(PurchaseSupplier.cash);
+      if (first.payMode != null) return;
+      notifier.setPayMode(0);
+      final place = _placeNow();
+      List<Map<String, String>> accounts = const [];
+      try {
+        accounts = await ref.read(purchaseAccountsProvider.future);
+      } catch (_) {}
+      if (!mounted || place != _placeNow()) return;
+      final now = ref.read(purchaseDraftProvider);
+      if (now.payMode != 0 ||
+          now.currency.isNotEmpty ||
+          now.payments.any((p) => p.accountId.isNotEmpty)) {
+        return;
+      }
+      final row = await defaultCashRow(accounts, place);
+      if (!mounted || place != _placeNow()) return;
+      final again = ref.read(purchaseDraftProvider);
+      if (again.payMode != 0 ||
+          again.currency.isNotEmpty ||
+          again.payments.any((p) => p.accountId.isNotEmpty)) {
+        return;
+      }
+      if (row == null) {
+        // No Cash account in this branch: the account field waits, empty.
+        if (again.payments.isEmpty) {
+          notifier.setPayments(const [
+            SalePaymentRow(accountId: '', accountName: '', amount: 0),
+          ]);
+        }
+        return;
+      }
+      notifier.setCurrencyAndPayments(row.currency, [row]);
+      applyPurchaseInvoiceCurrency(ref, row.currency);
+    } finally {
+      _defaulting = false;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _applyDefaults());
     _source = ref.read(purchaseApiProvider);
 
     final sid = widget.prefillSupplierId;
@@ -211,6 +292,7 @@ class _PurchaseInvoicePageState extends ConsumerState<PurchaseInvoicePage>
     final draft = ref.read(purchaseDraftProvider);
     final l10n = AppLocalizations.of(context);
     if (draft.issuing) return;
+    _followSource(clearOtherBranch: false);
     if (BranchScope.readOnly || !identical(_source, ref.read(purchaseApiProvider))) {
       showSnackbar(context, message: l10n.translate('unauthorized'), color: AppColors.danger);
       return;
@@ -279,7 +361,8 @@ class _PurchaseInvoicePageState extends ConsumerState<PurchaseInvoicePage>
         ],
       };
       final res = await _source.issuePurchase(body);
-      if (!mounted || !identical(_source, ref.read(purchaseApiProvider))) return;
+      unawaited(rememberInvoiceCurrency(_placeNow(), draft.currency));
+      if (!mounted || _place != _placeNow()) return;
 
       // A purchase can create products inline and always changes stock, so the
       // inventory list must refresh (otherwise a just-added product looks
@@ -306,6 +389,12 @@ class _PurchaseInvoicePageState extends ConsumerState<PurchaseInvoicePage>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final hl = ref.watch(purchaseHighlightProvider);
+    ref.listen(purchaseApiProvider, (_, _) {
+      _followSource();
+      if (mounted) setState(() {});
+    });
+    // A new (or just emptied) invoice gets its defaults again.
+    ref.listen(purchaseDraftProvider, (_, _) => _applyDefaults());
     return PopScope(
       canPop: _exiting,
       onPopInvokedWithResult: (didPop, _) {

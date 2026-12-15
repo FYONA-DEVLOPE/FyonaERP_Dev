@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/features/sales/presentation/providers/invoice_defaults.dart';
 import 'package:fyona_flutter/core/desktop/desk_invoice_layout.dart';
 import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import 'dart:async';
@@ -67,11 +68,90 @@ class _SaleInvoicePageState extends ConsumerState<SaleInvoicePage>
   final _customerKey = GlobalKey();
   final _paymentKey = GlobalKey();
   bool _exiting = false;
-  late final SalesApi _source;
+  late SalesApi _source;
+  late String _place = _placeNow();
+
+  /// The branch this form was opened in.
+  static String _placeNow() =>
+      '${BranchScope.organizationId ?? ''}|${BranchScope.allMode ? 'all' : (BranchScope.branchId ?? '')}';
+
+  /// The API object is rebuilt in the background (a refreshed token, a
+  /// branch chosen from the computer's side menu while this form stays
+  /// open). Owner 15-12: the form kept the object of the branch that was
+  /// left and answered «غير مصرح بالوصول» to the account's own owner. The
+  /// form now follows the live object; what was typed for another branch
+  /// is cleared, never issued into this one.
+  void _followSource({bool clearOtherBranch = true}) {
+    final live = ref.read(salesApiProvider);
+    if (identical(live, _source)) return;
+    final place = _placeNow();
+    if (place != _place) {
+      if (!clearOtherBranch) return;
+      _place = place;
+      ref.read(saleDraftProvider.notifier).reset();
+    }
+    _source = live;
+  }
+
+  bool _defaulting = false;
+
+  /// Owner 15-12: the invoice is issued right after its products are added.
+  /// What was a list of forced choices starts filled — cash customer, paid
+  /// in full, into the Cash account (its currency is the invoice's) — and
+  /// each stays the same field, changed by tapping it. Debt invoices keep
+  /// asking: they are about a named customer and an unpaid amount.
+  Future<void> _applyDefaults() async {
+    if (_defaulting || !mounted || widget.debtMode) return;
+    final first = ref.read(saleDraftProvider);
+    if (first.issuing) return;
+    final needParty = first.customer == null && (widget.prefillCustomerId ?? '').isEmpty;
+    if (!needParty && first.payMode != null) return;
+    _defaulting = true;
+    try {
+      final notifier = ref.read(saleDraftProvider.notifier);
+      if (needParty) notifier.setCustomer(SaleCustomer.cash);
+      if (first.payMode != null) return;
+      notifier.setPayMode(0);
+      final place = _placeNow();
+      List<Map<String, String>> accounts = const [];
+      try {
+        accounts = await ref.read(saleAccountsProvider.future);
+      } catch (_) {}
+      if (!mounted || place != _placeNow()) return;
+      final now = ref.read(saleDraftProvider);
+      if (now.payMode != 0 ||
+          now.currency.isNotEmpty ||
+          now.payments.any((p) => p.accountId.isNotEmpty)) {
+        return;
+      }
+      final row = await defaultCashRow(accounts, place);
+      if (!mounted || place != _placeNow()) return;
+      final again = ref.read(saleDraftProvider);
+      if (again.payMode != 0 ||
+          again.currency.isNotEmpty ||
+          again.payments.any((p) => p.accountId.isNotEmpty)) {
+        return;
+      }
+      if (row == null) {
+        // No Cash account in this branch: the account field waits, empty.
+        if (again.payments.isEmpty) {
+          notifier.setPayments(const [
+            SalePaymentRow(accountId: '', accountName: '', amount: 0),
+          ]);
+        }
+        return;
+      }
+      notifier.setCurrencyAndPayments(row.currency, [row]);
+      applySaleInvoiceCurrency(ref, row.currency);
+    } finally {
+      _defaulting = false;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _applyDefaults());
     _source = ref.read(salesApiProvider);
 
     final cid = widget.prefillCustomerId;
@@ -226,6 +306,7 @@ class _SaleInvoicePageState extends ConsumerState<SaleInvoicePage>
     final draft = ref.read(saleDraftProvider);
     final l10n = AppLocalizations.of(context);
     if (draft.issuing) return;
+    _followSource(clearOtherBranch: false);
     if (BranchScope.readOnly || !identical(_source, ref.read(salesApiProvider))) {
       showSnackbar(context, message: l10n.translate('unauthorized'), color: AppColors.danger);
       return;
@@ -296,7 +377,8 @@ class _SaleInvoicePageState extends ConsumerState<SaleInvoicePage>
         ],
       };
       final res = await _source.issueSale(body);
-      if (!mounted || !identical(_source, ref.read(salesApiProvider))) return;
+      unawaited(rememberInvoiceCurrency(_placeNow(), draft.currency));
+      if (!mounted || _place != _placeNow()) return;
 
       // Selling changes stock: refresh EVERY stock-reading surface (list,
       // details, stats, lots, movements) in one shot.
@@ -324,6 +406,12 @@ class _SaleInvoicePageState extends ConsumerState<SaleInvoicePage>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final hl = ref.watch(saleHighlightProvider);
+    ref.listen(salesApiProvider, (_, _) {
+      _followSource();
+      if (mounted) setState(() {});
+    });
+    // A new (or just emptied) invoice gets its defaults again.
+    ref.listen(saleDraftProvider, (_, _) => _applyDefaults());
     return PopScope(
       canPop: _exiting,
       onPopInvokedWithResult: (didPop, _) {

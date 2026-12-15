@@ -820,6 +820,107 @@ void main() {
   );
 
   test(
+    'a quick product saved from a sale is sold at once and ends at zero stock',
+    () async {
+      // Owner 15-12: «نفدت الكمية» for a product typed into the invoice.
+      final access = scope();
+      await prepare(access);
+      await store.add(access, DirectoryPartyKind.customer, name: 'Device buyer');
+      final customer = (await store.search(
+        access,
+        DirectoryPartyKind.customer,
+        'Device buyer',
+      )).single;
+      final sales = LocalSalesApi(client, bridge(access));
+      final inventory = LocalInventoryApi(client, bridge(access));
+      await sales.issueSale({
+        'currency': 'SAR',
+        'customer_id': customer.id,
+        'idempotency_key': _id(),
+        'items': [
+          {
+            'description': 'Typed now',
+            'quantity': 2.5,
+            'unit_price': 4.0,
+            'discount': 0,
+            'new_product': {'name': 'Typed now', 'unit': 'قطعة', 'save_to_inventory': true},
+          },
+        ],
+      });
+      final product = (await inventory.listProducts()).single;
+      expect(product['name'], 'Typed now');
+      expect(product['stock'], 0);
+      expect((await sales.saleInvoices()).length, 1);
+      // A second sale of it has nothing left: the usual refusal.
+      await expectLater(
+        () => sales.issueSale({
+          'currency': 'SAR',
+          'customer_id': customer.id,
+          'idempotency_key': _id(),
+          'items': [
+            {'product_id': product['id'], 'description': 'Typed now', 'quantity': 1, 'unit_price': 4.0, 'discount': 0},
+          ],
+        }),
+        throwsA(isA<BusinessLedgerError>()),
+      );
+    },
+  );
+
+  test(
+    'the default invoice (cash party, paid in full into Cash, quantity 1) is issued on the device in under a second',
+    () async {
+      // Owner 15-12: issue and save locally in under one second, without
+      // waiting for sync or printing; stock, cash and totals stay exact.
+      final access = scope();
+      await prepare(access);
+      final ledgerAccess = BusinessLedgerAccess(access, BusinessLedgerAction.values.toSet());
+      final account = _id();
+      await store.withLedger(
+        ledgerAccess,
+        () => access,
+        (ledger) => ledger.createAccount(ledgerAccess,
+            commandId: account, bankName: 'Cash', accountName: 'Till', accountNumber: '1', currency: 'SAR', openingMinor: 10000),
+      );
+      final inventory = LocalInventoryApi(client, bridge(access));
+      final sales = LocalSalesApi(client, bridge(access));
+      final purchases = LocalPurchaseApi(client, bridge(access));
+      final product = await inventory.createProduct({'name': 'Shelf item', 'unit': 'قطعة', 'price': 20.0, 'stock': 5});
+      Map<String, dynamic> body() => {
+            'currency': 'SAR',
+            'idempotency_key': _id(),
+            'items': [
+              {'product_id': product['id'], 'description': 'Shelf item', 'quantity': 1, 'unit_price': 20.0, 'discount': 0},
+            ],
+            'payments': [
+              {'bank_account_id': account, 'amount': 20.0, 'payment_method': 'cash', 'currency': 'SAR',
+               'exchange_rate': 1, 'equivalent_amount': 20.0, 'exchange_rate_source': 'same'},
+            ],
+          };
+      // The first write of a run also opens the ledger: not what is timed.
+      await sales.issueSale(body());
+      final watch = Stopwatch()..start();
+      final sale = await sales.issueSale(body());
+      final saleMs = watch.elapsedMilliseconds;
+      watch..reset()..start();
+      final purchase = await purchases.issuePurchase(body());
+      final purchaseMs = watch.elapsedMilliseconds;
+      // ignore: avoid_print
+      print('issue on device: sale ${saleMs}ms, purchase ${purchaseMs}ms');
+      expect(saleMs, lessThan(1000));
+      expect(purchaseMs, lessThan(1000));
+      expect(sale['invoice_number'], startsWith('INV-'));
+      expect(sale['balance'], 0);
+      expect(purchase['invoice_number'], startsWith('PUR-'));
+      expect(purchase['balance'], 0);
+      // 5 − 1 − 1 sold + 1 bought.
+      expect((await inventory.listProducts()).single['stock'], 4);
+      // 100.00 + 20 + 20 − 20.
+      final cash = (await sales.bankAccounts()).single;
+      expect(num.parse('${cash['balance']}'), 120);
+    },
+  );
+
+  test(
     'an unpaid cash sale with a quick product does not leave a product or invoice',
     () async {
       final access = scope();

@@ -94,6 +94,18 @@ class SalePaymentSection extends ConsumerWidget {
     final accountsAsync = ref.watch(saleAccountsProvider);
     final l10n = AppLocalizations.of(context);
     final notifier = ref.read(saleDraftProvider.notifier);
+    // A row waiting for its exchange rate is filled by itself (owner 15-12).
+    keepInvoiceRatesFilled(
+      context,
+      ref,
+      current: () {
+        final d = ref.read(saleDraftProvider);
+        return (d.currency, d.payments);
+      },
+      apply: (currency, rows) => ref
+          .read(saleDraftProvider.notifier)
+          .setCurrencyAndPayments(currency, rows),
+    );
     const modeTitles = ['salePaidFull', 'salePaidPartial', 'salePaidCredit'];
     return SaleSectionCard(
       titleKey: 'salePayment',
@@ -610,11 +622,27 @@ class _PaymentRowField extends ConsumerWidget {
       final target = (total - otherEquiv) < 0 ? 0.0 : total - otherEquiv;
       updated = updated.copyWith(amount: target / rate);
     }
-    final rows = [...draft.payments];
+    var rows = [...draft.payments];
     if (index < rows.length) {
       rows[index] = updated;
     } else {
       rows.add(updated);
+    }
+    if (invoiceCur != draft.currency && rows.length > 1) {
+      // The invoice currency changed with its first account: the other
+      // accounts convert into the new one (their rate was for the old).
+      for (final r in rows) {
+        if (r.currency.isNotEmpty && r.currency != invoiceCur) {
+          await resolveInvoiceRate(ref, r.currency, invoiceCur);
+        }
+      }
+      if (!context.mounted) return;
+      rows = reRateInvoiceRows(
+        ref.read(currencyEngineProvider),
+        rows,
+        invoiceCur,
+        except: index,
+      );
     }
     ref
         .read(saleDraftProvider.notifier)

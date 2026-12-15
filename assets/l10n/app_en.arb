@@ -7381,5 +7381,10 @@
   "quickUnitCostAsk": "Purchase price of one {unit}?",
   "quickLineTotal": "Total: {qty} × {price} = {total}",
   "deskJobRequestNotice": "You have a new job request from a merchant",
-  "deskJobRequestOpen": "Open request"
+  "deskJobRequestOpen": "Open request",
+  "chatUnlinkedTitle": "Link ended",
+  "chatUnlinkedBody": "The link with this party was ended, so this conversation is not available now. It returns when you link again.",
+  "bk2Err_reset_pending": "This device still holds data from before the account reset. Restart the app, then try again.",
+  "bk2Err_server_unreachable": "The FYONA server cannot be reached now. Check the connection and try again.",
+  "bk2Err_server": "The FYONA server did not accept the request now (code {code}). Try again shortly."
 }

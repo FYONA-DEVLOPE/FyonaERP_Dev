@@ -7484,5 +7484,10 @@
   "quickUnitCostAsk": "كم سعر شراء ال{unit}؟",
   "quickLineTotal": "الإجمالي: {qty} × {price} = {total}",
   "deskJobRequestNotice": "لديك طلب توظيف جديد من تاجر",
-  "deskJobRequestOpen": "فتح الطلب"
+  "deskJobRequestOpen": "فتح الطلب",
+  "chatUnlinkedTitle": "تم إلغاء الربط",
+  "chatUnlinkedBody": "تم إلغاء الربط مع هذا الطرف، والمحادثة معه غير متاحة حالياً. تعود المحادثة عند ربطه من جديد.",
+  "bk2Err_reset_pending": "هذا الجهاز ما زال على بيانات ما قبل تصفير الحساب. أعد تشغيل التطبيق ثم حاول من جديد.",
+  "bk2Err_server_unreachable": "تعذّر الوصول إلى سيرفر فيونا الآن. تأكد من الاتصال وحاول مرة ثانية.",
+  "bk2Err_server": "سيرفر فيونا لم يقبل الطلب الآن (رمز {code}). حاول مرة ثانية بعد قليل."
 }
