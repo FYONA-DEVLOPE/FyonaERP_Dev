@@ -282,3 +282,33 @@ def test_partner_modules_do_not_import_python_jose():
     for f in files:
         text = f.read_text(encoding="utf-8")
         assert "from jose" not in text and "import jose" not in text, f
+
+
+def test_marketer_own_rates_and_limit_override_the_programme():
+    """Owner 16-12b: phone and computer rate per marketer; limit per marketer."""
+    from decimal import Decimal
+    from types import SimpleNamespace
+
+    from app.domain.services.partners import config, core
+
+    cfg = config.merged({"rates": {"mobile": {"business": 10}, "desktop": {"desktop": 15}}, "min_payout_usd": 100})
+    plain = SimpleNamespace(rate_mobile=None, rate_desktop=None, min_payout_usd=None)
+    own = SimpleNamespace(rate_mobile=Decimal("12.5"), rate_desktop=Decimal("7"), min_payout_usd=Decimal("50"))
+    assert core.rate_of(cfg, plain, "mobile", "business") == Decimal("10")
+    assert core.rate_of(cfg, plain, "desktop", "desktop") == Decimal("15")
+    assert core.rate_of(cfg, own, "mobile", "business") == Decimal("12.5")
+    assert core.rate_of(cfg, own, "desktop", "desktop") == Decimal("7")
+    assert core.effective_min_usd(cfg, plain) == Decimal("100.00")
+    assert core.effective_min_usd(cfg, own) == Decimal("50.00")
+
+
+def test_only_real_currency_codes_join_a_bank():
+    import pytest
+
+    from app.domain.services.partners import core
+
+    for ok in ("USD", "SAR", "YER_OLD", "YER_NEW", " sar "):
+        assert core.clean_currency(ok) == ok.strip().upper()
+    for bad in ("", "US", "X1", "USDOLLAR", "YER_X", "../USD"):
+        with pytest.raises(core.PartnerError):
+            core.clean_currency(bad)

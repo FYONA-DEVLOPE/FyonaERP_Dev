@@ -206,19 +206,42 @@ def main() -> int:
     # ── payouts ──
     cfg = data(c.get(f"{CONTROL}/partners/settings", headers=H))
     old_min = cfg["min_payout_usd"]
-    r = c.put(f"{CONTROL}/partners/settings", headers=H, json={"min_payout_usd": 2})
-    check("control: minimum payout set (USD)", r.status_code == 200 and float(data(r)["min_payout_usd"]) == 2.0, r.text[:200])
+    # This marketer's own limit (the programme default stays as it is).
+    r = c.put(f"{CONTROL}/partners/{pid}/settings", headers=H, json={
+        "min_payout_usd": 2, "payout_method": "jaib", "account_no": "777000111", "holder_name": "اختبار E2E"})
+    got = data(r) or {}
+    check("control: this marketer's payout limit = 2 USD", r.status_code == 200
+          and float(got.get("balances", {}).get("min_payout_usd") or 0) == 2.0, r.text[:300])
+    check("control: programme default unchanged", float(data(c.get(f"{CONTROL}/partners/settings", headers=H))["min_payout_usd"]) == float(old_min))
     try:
-        r = c.post(f"{USERS}/partners/accounts", headers=PH, json={"method": "jaib", "provider_name": "جيب",
-                   "holder_name": "اختبار E2E", "account_no": "777000111", "is_default": True})
-        acc = data(r)
-        check("marketer: receiving account added", r.status_code == 200 and acc.get("id"), r.text[:200])
-        big = c.post(f"{USERS}/partners/payouts", headers=PH, json={"amount_usd": "6", "account_id": acc["id"],
+        acc = data(c.get(f"{USERS}/partners/accounts", headers=PH)) or {}
+        check("marketer: his one bank is Jaib 777000111",
+              (acc.get("bank") or {}).get("method") == "jaib" and acc["bank"]["account_no"] == "777000111", json.dumps(acc))
+        check("marketer: the commission currency joined his bank by itself", "USD" in (acc.get("currencies") or []), json.dumps(acc))
+        w = c.post(f"{USERS}/partners/wallets", headers=PH, json={"currency": "SAR"})
+        check("marketer: adds a currency (SAR)", w.status_code == 200 and "SAR" in data(w)["currencies"], w.text[:200])
+        check("marketer: an empty currency can be removed", c.delete(f"{USERS}/partners/wallets/SAR", headers=PH).status_code == 200)
+        check("marketer: a currency with money cannot be removed", c.delete(f"{USERS}/partners/wallets/USD", headers=PH).status_code == 400)
+        check("marketer: a bad currency is refused", c.post(f"{USERS}/partners/wallets", headers=PH, json={"currency": "X1"}).status_code >= 400)
+        dc = c.put(f"{USERS}/partners/me/display-currency", headers=PH, json={"currency": "SAR"})
+        disp = (data(dc) or {}).get("balances", {}).get("display") or {}
+        check("marketer: totals shown in ONE chosen currency (SAR)", dc.status_code == 200 and disp.get("currency") == "SAR"
+              and float(disp.get("earned") or 0) > 5.0, dc.text[:300])
+        c.put(f"{USERS}/partners/me/display-currency", headers=PH, json={"currency": "USD"})
+        r = c.put(f"{CONTROL}/partners/{pid}/settings", headers=H, json={"rate_mobile": 20, "rate_desktop": 7})
+        rates = (data(c.get(f"{USERS}/partners/me", headers=PH)) or {}).get("rates") or {}
+        check("control: this marketer's phone 20% / computer 7%", r.status_code == 200
+              and float(rates.get("mobile", 0)) == 20 and float(rates.get("desktop", 0)) == 7, json.dumps(rates))
+        c.put(f"{CONTROL}/partners/{pid}/settings", headers=H, json={"rate_mobile": -1, "rate_desktop": -1})
+        rates = (data(c.get(f"{USERS}/partners/me", headers=PH)) or {}).get("rates") or {}
+        check("control: back to the programme rates", float(rates.get("mobile", 0)) == float(cfg["rates"]["mobile"]["business"]), json.dumps(rates))
+        acc = {"id": None}
+        big = c.post(f"{USERS}/partners/payouts", headers=PH, json={"amount_usd": "6", 
                      "idem_key": "e2e-" + run + "-big"})
         check("payout above the available balance refused", big.status_code >= 400, big.text[:200])
         idem = "e2e-" + run + "-1"
-        p1 = c.post(f"{USERS}/partners/payouts", headers=PH, json={"amount_usd": "3", "account_id": acc["id"], "idem_key": idem})
-        p1b = c.post(f"{USERS}/partners/payouts", headers=PH, json={"amount_usd": "3", "account_id": acc["id"], "idem_key": idem})
+        p1 = c.post(f"{USERS}/partners/payouts", headers=PH, json={"amount_usd": "3", "idem_key": idem})
+        p1b = c.post(f"{USERS}/partners/payouts", headers=PH, json={"amount_usd": "3", "idem_key": idem})
         po = data(p1)
         check("payout requested (PO- number)", p1.status_code == 200 and po["ref_no"].startswith("PO-"), p1.text[:300])
         check("same request sent twice = one payout", data(p1b)["id"] == po["id"])
@@ -240,7 +263,7 @@ def main() -> int:
         bal = data(c.get(f"{USERS}/partners/me", headers=PH))["balances"]["usd"]
         check("rejected payout released back (available 5.00)", float(bal["available"]) == 5.0 and float(bal["held"]) == 0,
               json.dumps(bal))
-        p2 = data(c.post(f"{USERS}/partners/payouts", headers=PH, json={"amount_usd": "4", "account_id": acc["id"],
+        p2 = data(c.post(f"{USERS}/partners/payouts", headers=PH, json={"amount_usd": "4",
                          "idem_key": "e2e-" + run + "-2"}))
         check("control: payout approve", c.post(f"{CONTROL}/partners/payouts/{p2['id']}/approve", headers=H).status_code == 200)
         receipt = b"\x89PNG\r\n\x1a\n" + secrets.token_bytes(64)
@@ -259,7 +282,7 @@ def main() -> int:
         aud = sqlite3.connect(CONTROL_DB).execute(
             "SELECT action FROM audit WHERE action LIKE 'partners.%' AND ts > ?", (time.time() - 900,)).fetchall()
         acts = {a[0] for a in aud}
-        check("control: audit log has every decision", {"partners.approve", "partners.settings",
+        check("control: audit log has every decision", {"partners.approve", "partners.partner_settings",
               "partners.payout.reject", "partners.payout.approve", "partners.payout.paid"} <= acts, str(acts))
         rep = data(c.get(f"{USERS}/partners/report", headers=PH, params={
             "from": (datetime.now(timezone.utc) - timedelta(days=1)).date().isoformat(),
@@ -268,7 +291,7 @@ def main() -> int:
         cust = data(c.get(f"{USERS}/partners/customers", headers=PH, params={"product": "mobile"}))
         check("marketer: mobile customers list", len((cust or {}).get("items") or []) >= 1, json.dumps(cust)[:200])
     finally:
-        c.put(f"{CONTROL}/partners/settings", headers=H, json={"min_payout_usd": old_min})
+        pass
 
     # ── suspension ──
     r = c.post(f"{CONTROL}/partners/{pid}/suspend", headers=H, json={"reason": "اختبار الإيقاف"})

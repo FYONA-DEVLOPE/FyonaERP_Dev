@@ -27,11 +27,10 @@ DEFAULTS: dict = {
     },
     # Smallest payout a marketer may ask for, in US dollars.
     "min_payout_usd": 100,
-    # Ways the administration pays marketers (the marketer picks one per account).
+    # The banks a marketer may choose ONE of on the sign-up form (owner 16-12b).
     "payout_methods": [
         {"id": "jaib", "ar": "جيب", "en": "Jaib", "enabled": True},
         {"id": "kuraimi", "ar": "الكريمي", "en": "Al-Kuraimi", "enabled": True},
-        {"id": "hawala", "ar": "حوالة", "en": "Money transfer", "enabled": True},
     ],
     # New marketer sign-ups (switch off to pause registrations).
     "registration_open": True,

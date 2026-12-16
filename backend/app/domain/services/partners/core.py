@@ -21,7 +21,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_logger
-from app.domain.entities.partner_entities import (Partner, PartnerAccount, PartnerLedger,
+from app.domain.entities.partner_entities import (Partner, PartnerAccount, PartnerLedger, PartnerWallet,
                                                   PartnerPayout, PartnerReferral)
 
 from . import config, notify
@@ -171,7 +171,7 @@ async def record(db: AsyncSession, partner: Partner, op: Op, *, org_id=None, use
         source=op.source, source_ref=str(op.source_ref)[:255],
         amount=Decimal(str(op.amount)) if op.amount is not None else None,
         currency=(op.currency or "").upper() or None,
-        rate_percent=config.rate_for(cfg, op.product, op.plan_key), status=status,
+        rate_percent=rate_of(cfg, partner, op.product, op.plan_key), status=status,
     )
     try:
         async with db.begin_nested():
@@ -226,13 +226,15 @@ async def approve(db: AsyncSession, ref: PartnerReferral, *, amount=None, curren
     if plan_key and plan_key in config.PRODUCTS.get(ref.product, ()):
         if plan_key != ref.plan_key:
             ref.plan_key = plan_key
-            ref.rate_percent = config.rate_for(await config.load(db), ref.product, plan_key)
+            ref.rate_percent = rate_of(await config.load(db), await db.get(Partner, ref.partner_id), ref.product, plan_key)
     ref.commission = _commission(ref)
     ref.status, ref.decided_at, ref.decided_by = "approved", now(), actor
     if ref.commission and ref.commission > 0:
         await _ledger(db, partner_id=ref.partner_id, entry_type="commission", amount=ref.commission,
                       currency=ref.currency, idem_key=f"commission:{ref.id}", referral_id=ref.id,
                       note=ref.ref_no)
+        # The commission's currency joins the marketer's bank by itself.
+        await ensure_wallet(db, ref.partner_id, ref.currency)
     partner = await db.get(Partner, ref.partner_id)
     amt = _fmt(ref.commission, ref.currency)
     await notify.add(
@@ -309,6 +311,52 @@ def _fmt(value, currency) -> str:
     return f"{Decimal(str(value)):,.{d}f} {currency or ''}".strip()
 
 
+# ── currencies of the marketer's bank ──
+
+CURRENCY_RE = __import__("re").compile(r"^[A-Z]{3}(_(OLD|NEW))?$")
+
+
+def clean_currency(raw: Optional[str]) -> str:
+    c = (raw or "").strip().upper()
+    if not CURRENCY_RE.match(c):
+        raise PartnerError("عملة غير صالحة", 400, "bad_currency", "Invalid currency")
+    return c
+
+
+async def ensure_wallet(db: AsyncSession, partner_id, currency: Optional[str]) -> None:
+    c = (currency or "").upper()
+    if not c:
+        return
+    if (await db.execute(select(PartnerWallet.id).where(
+            PartnerWallet.partner_id == partner_id, PartnerWallet.currency == c))).first():
+        return
+    try:
+        async with db.begin_nested():
+            db.add(PartnerWallet(partner_id=partner_id, currency=c))
+    except IntegrityError:
+        pass
+
+
+async def wallet_currencies(db: AsyncSession, partner_id) -> list[str]:
+    return [r[0] for r in (await db.execute(select(PartnerWallet.currency).where(
+        PartnerWallet.partner_id == partner_id).order_by(PartnerWallet.created_at))).all()]
+
+
+def rate_of(cfg: dict, partner: Optional[Partner], product: str, plan_key: str) -> Decimal:
+    """Commission percent for this marketer: his own phone / computer rate
+    when the administration set one, else the programme's rate."""
+    own = getattr(partner, "rate_desktop" if product == "desktop" else "rate_mobile", None) if partner else None
+    if own is not None and Decimal(0) <= Decimal(str(own)) <= Decimal(100):
+        return Decimal(str(own))
+    return config.rate_for(cfg, product, plan_key)
+
+
+def effective_min_usd(cfg: dict, partner: Optional[Partner]) -> Decimal:
+    """This marketer's payout limit in USD (his own, else the default)."""
+    own = getattr(partner, "min_payout_usd", None) if partner is not None else None
+    return config.money(own if own is not None and Decimal(str(own)) > 0 else cfg["min_payout_usd"], "USD")
+
+
 # ── balances ──
 
 async def balances(db: AsyncSession, partner_id) -> dict:
@@ -340,10 +388,14 @@ async def balances(db: AsyncSession, partner_id) -> dict:
         for line in json.loads(p.lines or "[]"):
             key = "paid" if p.status == "paid" else "held"
             slot(line["currency"])[key] += Decimal(str(line["amount"]))
+    for c in await wallet_currencies(db, partner_id):
+        slot(c)
+    partner = await db.get(Partner, partner_id)
     usd = {k: Decimal(0) for k in ("available", "pending", "held", "earned", "paid")}
     missing: list[str] = []
     out = []
-    for c in sorted(cur, key=lambda x: (x != "USD", x)):
+    order = await wallet_currencies(db, partner_id)
+    for c in sorted(cur, key=lambda x: (x not in order, order.index(x) if x in order else 0, x != "USD", x)):
         s = cur[c]
         rate = await usd_rate(c)
         entry = {k: (str(config.money(v, c)) if k != "currency" else v) for k, v in s.items()}
@@ -355,13 +407,22 @@ async def balances(db: AsyncSession, partner_id) -> dict:
                 usd[k] += s[k] * rate
         out.append(entry)
     cfg = await config.load(db)
-    min_usd = Decimal(str(cfg["min_payout_usd"]))
+    min_usd = effective_min_usd(cfg, partner)
     available_usd = config.money(usd["available"], "USD")
+    # Every currency exchanged into the ONE currency the marketer chose
+    # (like the users app's net profit), at the administration's rates.
+    shown = (getattr(partner, "display_currency", None) or "USD").upper()
+    shown_rate = await usd_rate(shown)
+    if not shown_rate:
+        shown, shown_rate = "USD", Decimal(1)
+    display = {k: str(config.money(v / shown_rate, shown)) for k, v in usd.items()}
+    display["currency"] = shown
     return {
         "currencies": out,
         "usd": {k: str(config.money(v, "USD")) for k, v in usd.items()},
+        "display": display,
         "rates_missing": missing,
-        "min_payout_usd": str(config.money(min_usd, "USD")),
+        "min_payout_usd": str(min_usd),
         "can_request_payout": available_usd >= min_usd and available_usd > 0,
     }
 
@@ -391,19 +452,23 @@ async def request_payout(db: AsyncSession, partner_id, *, amount_usd, account_id
     except Exception:  # noqa: BLE001
         raise PartnerError("المبلغ غير صالح", 400, "bad_amount", "Invalid amount")
     cfg = await config.load(db)
-    min_usd = config.money(cfg["min_payout_usd"], "USD")
+    min_usd = effective_min_usd(cfg, partner)
     if want <= 0:
         raise PartnerError("المبلغ غير صالح", 400, "bad_amount", "Invalid amount")
     if want < min_usd:
         raise PartnerError(f"الحد الأدنى لطلب الصرف {min_usd} دولار", 400, "payout_below_minimum",
                            f"The minimum payout is {min_usd} USD")
-    try:
-        acc_uuid = UUID(str(account_id))
-    except (ValueError, TypeError):
-        raise PartnerError("اختر حساب الاستلام", 400, "payout_account_missing", "Choose a receiving account")
-    acc = (await db.execute(select(PartnerAccount).where(
-        PartnerAccount.id == acc_uuid, PartnerAccount.partner_id == partner.id,
-        PartnerAccount.deleted.is_(False)))).scalar_one_or_none()
+    # One bank per marketer: no account given = his own bank account.
+    if account_id:
+        try:
+            acc_uuid = UUID(str(account_id))
+        except (ValueError, TypeError):
+            raise PartnerError("اختر حساب الاستلام", 400, "payout_account_missing", "Choose a receiving account")
+        acc = (await db.execute(select(PartnerAccount).where(
+            PartnerAccount.id == acc_uuid, PartnerAccount.partner_id == partner.id,
+            PartnerAccount.deleted.is_(False)))).scalar_one_or_none()
+    else:
+        acc = await bank_account(db, partner)
     if acc is None:
         raise PartnerError("اختر حساب الاستلام", 400, "payout_account_missing", "Choose a receiving account")
     m = config.method(cfg, acc.method)
@@ -581,11 +646,45 @@ def payout_view(p: PartnerPayout, *, admin: bool = False) -> dict:
     return out
 
 
+async def bank_account(db: AsyncSession, partner: Partner) -> Optional[PartnerAccount]:
+    """The marketer's one receiving account (kept in step with his bank)."""
+    if not partner.payout_method or not partner.payout_account_no:
+        return (await db.execute(select(PartnerAccount).where(
+            PartnerAccount.partner_id == partner.id, PartnerAccount.deleted.is_(False))
+            .order_by(PartnerAccount.is_default.desc(), PartnerAccount.created_at.desc()).limit(1))).scalar_one_or_none()
+    cfg = await config.load(db)
+    m = config.method(cfg, partner.payout_method) or {}
+    rows = (await db.execute(select(PartnerAccount).where(
+        PartnerAccount.partner_id == partner.id, PartnerAccount.deleted.is_(False)))).scalars().all()
+    keep = None
+    for a in rows:
+        if (keep is None and a.method == partner.payout_method and a.account_no == partner.payout_account_no
+                and a.holder_name == (partner.payout_holder or partner.full_name)):
+            keep = a
+        else:
+            a.deleted, a.is_default = True, False
+    if keep is None:
+        keep = PartnerAccount(partner_id=partner.id, method=partner.payout_method,
+                              provider_name=m.get("ar") or partner.payout_method,
+                              holder_name=partner.payout_holder or partner.full_name,
+                              account_no=partner.payout_account_no, is_default=True)
+        db.add(keep)
+        await db.flush()
+    keep.is_default = True
+    return keep
+
+
 def partner_view(p: Partner) -> dict:
     return {
         "id": str(p.id), "full_name": p.full_name, "phone": p.phone_e164, "status": p.status,
         "code": p.code, "reject_reason": p.reject_reason, "suspend_reason": p.suspend_reason,
         "locale": p.locale,
+        "bank": {"method": p.payout_method, "account_no": p.payout_account_no,
+                 "holder_name": p.payout_holder or p.full_name} if p.payout_method else None,
+        "display_currency": p.display_currency or "USD",
+        "min_payout_usd": str(p.min_payout_usd) if p.min_payout_usd is not None else None,
+        "rate_mobile": format(p.rate_mobile.normalize(), "f") if p.rate_mobile is not None else None,
+        "rate_desktop": format(p.rate_desktop.normalize(), "f") if p.rate_desktop is not None else None,
         "created_at": p.created_at.isoformat() if p.created_at else None,
         "approved_at": p.approved_at.isoformat() if p.approved_at else None,
     }

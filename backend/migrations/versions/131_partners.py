@@ -18,6 +18,8 @@ def upgrade() -> None:
     bind = op.get_bind()
     for model in m.ALL_TABLES:
         model.__table__.create(bind, checkfirst=True)
+    for name, ddl in m.PARTNER_COLUMNS:
+        op.execute(f"ALTER TABLE partners ADD COLUMN IF NOT EXISTS {name} {ddl}")
 
 
 def downgrade() -> None:

@@ -1939,6 +1939,7 @@ void _pickFile() async {
               currency: _chargeCurrency,
               amount: askedAmount,
               proofFiles: _proofFiles,
+              partnerCode: partnerCodeOf(ref),
             ));
         ref.read(receiptUploadProvider.notifier).reset();
         final uploaded = await ref.read(receiptUploadProvider.notifier).run(
@@ -1948,6 +1949,7 @@ void _pickFile() async {
             currency: _chargeCurrency,
             amount: askedAmount,
             proofFiles: _proofFiles,
+            partnerCode: partnerCodeOf(ref),
           ),
         );
         if (!mounted) return;

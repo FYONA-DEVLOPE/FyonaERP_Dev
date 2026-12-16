@@ -9,6 +9,8 @@ customer token) used by the «كود المسوق» field before paying.
 """
 from __future__ import annotations
 
+import re
+
 import json
 import os
 import uuid as uuid_lib
@@ -31,9 +33,9 @@ from app.core.database import get_db
 from app.core.logging import get_logger
 from app.core.rate_limiter import RateLimiter
 from app.core.security import hash_password, verify_password
-from app.domain.entities.partner_entities import (Partner, PartnerAccount, PartnerDevice,
+from app.domain.entities.partner_entities import (Partner, PartnerDevice, PartnerLedger,
                                                   PartnerNotification, PartnerPayout,
-                                                  PartnerReferral)
+                                                  PartnerReferral, PartnerWallet)
 from app.domain.services import auth2_service as a2
 from app.domain.services.auth2_service import AuthError
 from app.domain.services.otp import engine
@@ -146,6 +148,26 @@ class RegisterStartIn(BaseModel):
     password: str = Field(..., min_length=8, max_length=128)
     locale: str = Field("ar", max_length=8)
     idempotency_key: Optional[str] = Field(None, max_length=80)
+    # The ONE bank of the marketer (owner 16-12b): Jaib or Al-Kuraimi.
+    payout_method: str = Field(..., min_length=1, max_length=32)
+    account_no: str = Field(..., min_length=3, max_length=64)
+    holder_name: Optional[str] = Field(None, max_length=120)
+
+
+_ACCOUNT_NO = re.compile(r"^[0-9A-Za-z+\-]{3,64}$")
+
+
+async def _clean_bank(db: AsyncSession, method: str, account_no: str, holder: Optional[str], fallback: str) -> dict:
+    cfg = await config.load(db)
+    m = config.method(cfg, (method or "").strip().lower())
+    if m is None or not m.get("enabled", True):
+        raise core.PartnerError("اختر بنك الاستلام (جيب أو الكريمي)", 400, "bank_required",
+                                "Choose your receiving bank (Jaib or Al-Kuraimi)")
+    no = "".join((account_no or "").split())
+    if not _ACCOUNT_NO.match(no):
+        raise core.PartnerError("رقم الحساب غير صالح", 400, "bad_account_no", "Invalid account number")
+    name = " ".join((holder or "").split())[:120] or fallback
+    return {"payout_method": m["id"], "payout_account_no": no, "payout_holder": name}
 
 
 class VerifyIn(BaseModel):
@@ -203,11 +225,13 @@ async def register_start(body: RegisterStartIn, request: Request, db: AsyncSessi
         if (await db.execute(select(Partner.id).where(Partner.phone_e164 == info.e164))).first():
             raise core.PartnerError("هذا الرقم مسجل كمسوق — سجّل الدخول", 409, "phone_taken",
                                     "This number is already registered — sign in")
+        bank = await _clean_bank(db, body.payout_method, body.account_no, body.holder_name, name)
         ch = await engine.start(
             db, purpose="partner_signup", phone_e164=info.e164, locale=body.locale or "ar",
             ip=_ip(request), idempotency_key=body.idempotency_key, country=info.country,
             payload={"kind": "partner_register", "full_name": name,
-                     "password_hash": hash_password(body.password), "locale": (body.locale or "ar")[:8]})
+                     "password_hash": hash_password(body.password), "locale": (body.locale or "ar")[:8],
+                     "bank": bank})
         return ok(await _otp_started(db, ch))
     except (core.PartnerError, AuthError, OtpError) as exc:
         _fail(exc)
@@ -234,10 +258,16 @@ async def register_verify(body: VerifyIn, db: AsyncSession = Depends(get_db)):
         if (await db.execute(select(Partner.id).where(Partner.phone_e164 == info.e164))).first():
             raise core.PartnerError("هذا الرقم مسجل كمسوق — سجّل الدخول", 409, "phone_taken",
                                     "This number is already registered — sign in")
+        bank = payload.get("bank") or {}
         p = Partner(full_name=payload["full_name"], phone_e164=info.e164,
                     password_hash=payload["password_hash"], locale=payload.get("locale") or "ar",
-                    status="pending")
+                    status="pending", payout_method=bank.get("payout_method"),
+                    payout_account_no=bank.get("payout_account_no"), payout_holder=bank.get("payout_holder"),
+                    display_currency="USD")
         db.add(p)
+        await db.flush()
+        if p.payout_method:
+            await core.bank_account(db, p)
         await db.commit()
         logger.info("partner_registered", partner_id=str(p.id))
         return ok(_tokens(p))
@@ -376,8 +406,12 @@ async def me(p: Partner = Depends(current_partner), db: AsyncSession = Depends(g
     p.last_seen_at = datetime.now(timezone.utc)
     unread = (await db.execute(select(func.count()).where(
         PartnerNotification.partner_id == p.id, PartnerNotification.read_at.is_(None)))).scalar() or 0
+    cfg = await config.load(db)
     out = {"partner": core.partner_view(p), "unread": int(unread),
-           "settings": _public_cfg(await config.load(db))}
+           "settings": _public_cfg(cfg),
+           # His own commission percent (phone / computer).
+           "rates": {"mobile": format(core.rate_of(cfg, p, "mobile", "business").normalize(), "f"),
+                     "desktop": format(core.rate_of(cfg, p, "desktop", "desktop").normalize(), "f")}}
     if p.status == "approved":
         out["balances"] = await core.balances(db, p.id)
         counts = dict((await db.execute(select(PartnerReferral.status, func.count()).where(
@@ -491,100 +525,73 @@ async def report(date_from: Optional[date] = Query(None, alias="from"),
                "generated_at": datetime.now(timezone.utc).isoformat()})
 
 
-# ── receiving accounts ──
+# ── the marketer's bank and its currencies ──
 
-class AccountIn(BaseModel):
-    method: str = Field(..., min_length=1, max_length=32)
-    provider_name: str = Field(..., min_length=1, max_length=120)
-    holder_name: str = Field(..., min_length=2, max_length=120)
-    account_no: str = Field(..., min_length=3, max_length=64)
-    is_default: bool = False
-
-
-def _account_view(a: PartnerAccount, cfg: dict) -> dict:
-    m = config.method(cfg, a.method) or {}
-    return {"id": str(a.id), "method": a.method, "method_ar": m.get("ar", a.method),
-            "method_en": m.get("en", a.method), "method_enabled": bool(m.get("enabled", False)),
-            "provider_name": a.provider_name, "holder_name": a.holder_name,
-            "account_no": a.account_no, "is_default": a.is_default}
-
-
-async def _clean_account(db: AsyncSession, body: AccountIn) -> tuple[dict, dict]:
-    cfg = await config.load(db)
-    m = config.method(cfg, body.method.strip().lower())
-    if m is None or not m.get("enabled", True):
-        raise HTTPException(400, detail="وسيلة الاستلام غير متاحة")
-    vals = {"method": m["id"], "provider_name": " ".join(body.provider_name.split()),
-            "holder_name": " ".join(body.holder_name.split()),
-            "account_no": "".join(body.account_no.split()), "is_default": body.is_default}
-    if not vals["provider_name"] or not vals["holder_name"] or len(vals["account_no"]) < 3:
-        raise HTTPException(400, detail="أكمل بيانات الحساب")
-    return vals, cfg
+class CurrencyIn(BaseModel):
+    currency: str = Field(..., min_length=3, max_length=10)
 
 
 @router.get("/accounts")
 async def accounts(p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
+    """His one bank (set on the sign-up form; changed only by the administration)."""
     cfg = await config.load(db)
-    rows = (await db.execute(select(PartnerAccount).where(
-        PartnerAccount.partner_id == p.id, PartnerAccount.deleted.is_(False))
-        .order_by(PartnerAccount.is_default.desc(), PartnerAccount.created_at))).scalars().all()
-    return ok({"items": [_account_view(a, cfg) for a in rows], "methods": _public_cfg(cfg)["payout_methods"]})
+    m = config.method(cfg, p.payout_method or "") or {}
+    return ok({"bank": {"method": p.payout_method, "method_ar": m.get("ar", p.payout_method),
+                        "method_en": m.get("en", p.payout_method), "account_no": p.payout_account_no,
+                        "holder_name": p.payout_holder or p.full_name} if p.payout_method else None,
+               "currencies": await core.wallet_currencies(db, p.id)})
 
 
-@router.post("/accounts")
-async def add_account(body: AccountIn, p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
-    vals, cfg = await _clean_account(db, body)
-    count = (await db.execute(select(func.count()).where(PartnerAccount.partner_id == p.id,
-                                                         PartnerAccount.deleted.is_(False)))).scalar() or 0
-    if count >= 20:
-        raise HTTPException(400, detail="الحد الأقصى 20 حساباً")
-    if vals["is_default"] or count == 0:
-        vals["is_default"] = True
-        await db.execute(update(PartnerAccount).where(PartnerAccount.partner_id == p.id).values(is_default=False))
-    a = PartnerAccount(partner_id=p.id, **vals)
-    db.add(a)
-    await db.commit()
-    return ok(_account_view(a, cfg))
-
-
-async def _own_account(db: AsyncSession, p: Partner, account_id: str) -> PartnerAccount:
+@router.post("/wallets")
+async def add_wallet(body: CurrencyIn, p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
     try:
-        aid = UUID(account_id)
-    except ValueError:
-        raise HTTPException(404, detail="الحساب غير موجود")
-    a = (await db.execute(select(PartnerAccount).where(PartnerAccount.id == aid, PartnerAccount.partner_id == p.id,
-                                                       PartnerAccount.deleted.is_(False)))).scalar_one_or_none()
-    if a is None:
-        raise HTTPException(404, detail="الحساب غير موجود")
-    return a
-
-
-@router.put("/accounts/{account_id}")
-async def edit_account(account_id: str, body: AccountIn, p: Partner = Depends(approved_partner),
-                       db: AsyncSession = Depends(get_db)):
-    a = await _own_account(db, p, account_id)
-    vals, cfg = await _clean_account(db, body)
-    if vals["is_default"]:
-        await db.execute(update(PartnerAccount).where(PartnerAccount.partner_id == p.id).values(is_default=False))
-    for k, v in vals.items():
-        setattr(a, k, v)
+        c = core.clean_currency(body.currency)
+    except core.PartnerError as exc:
+        _fail(exc)
+    if len(await core.wallet_currencies(db, p.id)) >= 30:
+        raise HTTPException(400, detail="الحد الأقصى 30 عملة")
+    await core.ensure_wallet(db, p.id, c)
     await db.commit()
-    return ok(_account_view(a, cfg))
+    return ok({"currencies": await core.wallet_currencies(db, p.id)})
 
 
-@router.delete("/accounts/{account_id}")
-async def delete_account(account_id: str, p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
-    a = await _own_account(db, p, account_id)
-    a.deleted, a.is_default = True, False     # past payouts keep their own snapshot
+@router.delete("/wallets/{currency}")
+async def remove_wallet(currency: str, p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
+    """Only an empty currency leaves (money is never hidden)."""
+    c = (currency or "").upper()
+    used = (await db.execute(select(PartnerLedger.id).where(PartnerLedger.partner_id == p.id,
+                                                            PartnerLedger.currency == c).limit(1))).first()
+    pending = (await db.execute(select(PartnerReferral.id).where(
+        PartnerReferral.partner_id == p.id, PartnerReferral.currency == c,
+        PartnerReferral.status == "pending_review").limit(1))).first()
+    if used or pending:
+        raise HTTPException(400, detail="لا يمكن حذف عملة فيها حركات")
+    await db.execute(PartnerWallet.__table__.delete().where(PartnerWallet.partner_id == p.id,
+                                                             PartnerWallet.currency == c))
     await db.commit()
-    return ok({"deleted": True})
+    return ok({"currencies": await core.wallet_currencies(db, p.id)})
+
+
+@router.put("/me/display-currency")
+async def set_display_currency(body: CurrencyIn, p: Partner = Depends(approved_partner),
+                               db: AsyncSession = Depends(get_db)):
+    """The one currency his totals (net profit…) are shown in."""
+    try:
+        c = core.clean_currency(body.currency)
+    except core.PartnerError as exc:
+        _fail(exc)
+    if await core.usd_rate(c) is None:
+        raise HTTPException(400, detail="لا يوجد سعر صرف لهذه العملة")
+    p.display_currency = c
+    await db.commit()
+    return ok({"display_currency": c, "balances": await core.balances(db, p.id)})
 
 
 # ── payouts ──
 
 class PayoutIn(BaseModel):
     amount_usd: Decimal = Field(..., gt=0, max_digits=14, decimal_places=2)
-    account_id: str
+    account_id: Optional[str] = None   # None = his one bank
     idem_key: str = Field(..., min_length=8, max_length=80)
 
 

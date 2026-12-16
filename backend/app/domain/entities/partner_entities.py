@@ -53,6 +53,19 @@ class Partner(Base):
     approved_at = Column(DateTime(timezone=True))
     decided_at = Column(DateTime(timezone=True))
     last_seen_at = Column(DateTime(timezone=True))
+    # One receiving bank per marketer (owner 16-12b): chosen on the sign-up
+    # form (Jaib or Al-Kuraimi), changed only by the administration.
+    payout_method = Column(String(32))
+    payout_account_no = Column(String(64))
+    payout_holder = Column(String(120))
+    # The one currency the marketer reads his totals (net profit…) in.
+    display_currency = Column(String(10), nullable=False, default="USD")
+    # Payout limit of this marketer in USD (None = the programme's default).
+    min_payout_usd = Column(Numeric(20, 2))
+    # This marketer's commission percent (None = the programme's rate):
+    # one for phone subscriptions, one for computer subscriptions.
+    rate_mobile = Column(Numeric(7, 3))
+    rate_desktop = Column(Numeric(7, 3))
 
 
 class PartnerDevice(Base):
@@ -186,5 +199,31 @@ class PartnerSetting(Base):
     updated_by = Column(String(120))
 
 
+class PartnerWallet(Base):
+    """A currency the marketer holds in his bank (like the users app's
+    currency cards). Added by him, or by itself when a commission arrives
+    in a new currency. Balances still come from the ledger only."""
+    __tablename__ = "partner_wallets"
+    __table_args__ = (UniqueConstraint("partner_id", "currency", name="uq_partner_wallet_currency"),)
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    partner_id = Column(PG_UUID(as_uuid=True), ForeignKey("partners.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    currency = Column(String(10), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
 ALL_TABLES = (Partner, PartnerDevice, PartnerReferral, PartnerLedger, PartnerAccount,
-              PartnerPayout, PartnerNotification, PartnerSetting)
+              PartnerPayout, PartnerNotification, PartnerSetting, PartnerWallet)
+
+# Columns added after the first test build (16-12b): ``ADD COLUMN IF NOT
+# EXISTS`` on servers whose tables already exist.
+PARTNER_COLUMNS = (
+    ("payout_method", "VARCHAR(32)"),
+    ("payout_account_no", "VARCHAR(64)"),
+    ("payout_holder", "VARCHAR(120)"),
+    ("display_currency", "VARCHAR(10) NOT NULL DEFAULT 'USD'"),
+    ("min_payout_usd", "NUMERIC(20, 2)"),
+    ("rate_mobile", "NUMERIC(7, 3)"),
+    ("rate_desktop", "NUMERIC(7, 3)"),
+)

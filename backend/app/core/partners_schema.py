@@ -13,3 +13,6 @@ async def install(engine) -> None:
     async with engine.begin() as conn:
         for model in m.ALL_TABLES:
             await conn.run_sync(lambda c, t=model.__table__: t.create(c, checkfirst=True))
+        from sqlalchemy import text
+        for name, ddl in m.PARTNER_COLUMNS:
+            await conn.execute(text(f"ALTER TABLE partners ADD COLUMN IF NOT EXISTS {name} {ddl}"))

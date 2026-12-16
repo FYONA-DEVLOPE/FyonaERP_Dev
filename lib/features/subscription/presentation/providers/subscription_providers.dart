@@ -184,12 +184,15 @@ class PendingReceiptSubmission {
   final String currency;
   final double? amount;
   final List<Map<String, dynamic>> proofFiles;
+  /// FYONA Partners: the optional marketer code typed on the payment page.
+  final String? partnerCode;
   const PendingReceiptSubmission({
     required this.planId,
     required this.period,
     required this.currency,
     this.amount,
     required this.proofFiles,
+    this.partnerCode,
   });
 }
 
@@ -235,6 +238,7 @@ class ReceiptUploadNotifier extends StateNotifier<ReceiptUploadState> {
         currency: submission.currency,
         amount: submission.amount,
         proofFiles: submission.proofFiles,
+        partnerCode: submission.partnerCode,
       );
       state = const ReceiptUploadState.done();
       return true;

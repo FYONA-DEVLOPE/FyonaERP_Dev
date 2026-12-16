@@ -398,6 +398,74 @@ async def get_partner(partner_id: str, db: AsyncSession = Depends(get_db), _=Dep
                "last_seen_at": p.last_seen_at.isoformat() if p.last_seen_at else None})
 
 
+def rate_of_view(cfg: dict, p: Partner, product: str) -> str:
+    plan = "desktop" if product == "desktop" else "business"
+    return format(core.rate_of(cfg, p, product, plan).normalize(), "f")
+
+
+class PartnerSettingsIn(BaseModel):
+    # Payout limit of this marketer in USD; 0 / null = the programme default.
+    min_payout_usd: Optional[Decimal] = Field(None, ge=0, le=1_000_000, max_digits=12, decimal_places=2)
+    clear_min: bool = False
+    # This marketer's commission percent; -1 = back to the programme rate.
+    rate_mobile: Optional[Decimal] = Field(None, ge=-1, le=100, max_digits=6, decimal_places=3)
+    rate_desktop: Optional[Decimal] = Field(None, ge=-1, le=100, max_digits=6, decimal_places=3)
+    payout_method: Optional[str] = Field(None, max_length=32)
+    account_no: Optional[str] = Field(None, max_length=64)
+    holder_name: Optional[str] = Field(None, max_length=120)
+    actor: Optional[str] = None
+
+
+@router.put("/{partner_id}/settings")
+async def partner_settings(partner_id: str, body: PartnerSettingsIn, db: AsyncSession = Depends(get_db),
+                           _=Depends(WRITE)):
+    """The administration sets ONE marketer's payout limit and his bank."""
+    from .partners import _clean_bank
+    p = await _partner(db, partner_id, lock=True)
+    changed = []
+    if body.clear_min or (body.min_payout_usd is not None and body.min_payout_usd == 0):
+        p.min_payout_usd = None
+        changed.append("min")
+    elif body.min_payout_usd is not None:
+        p.min_payout_usd = config.money(body.min_payout_usd, "USD")
+        changed.append("min")
+    for field in ("rate_mobile", "rate_desktop"):
+        v = getattr(body, field)
+        if v is not None:
+            setattr(p, field, None if v < 0 else v)
+            changed.append("rate")
+    if body.payout_method or body.account_no:
+        try:
+            bank = await _clean_bank(db, body.payout_method or p.payout_method or "", body.account_no or p.payout_account_no or "",
+                                     body.holder_name if body.holder_name is not None else p.payout_holder, p.full_name)
+        except core.PartnerError as exc:
+            _err(exc)
+        for k, v in bank.items():
+            setattr(p, k, v)
+        await core.bank_account(db, p)
+        changed.append("bank")
+    if changed:
+        cfg = await config.load(db)
+        lim = core.effective_min_usd(cfg, p)
+        m = config.method(cfg, p.payout_method or "") or {}
+        if "min" in changed:
+            await notify.add(db, p, "settings_changed",
+                             ar=("تم تحديث حد طلب الصرف", f"يمكنك طلب صرف مستحقاتك عند وصول رصيدك إلى {lim} دولار."),
+                             en=("Payout limit updated", f"You can request a payout once your balance reaches {lim} USD."))
+        if "rate" in changed:
+            rm = rate_of_view(cfg, p, "mobile")
+            rd = rate_of_view(cfg, p, "desktop")
+            await notify.add(db, p, "settings_changed",
+                             ar=("تم تحديث نسبة عمولتك", f"اشتراك الجوال: {rm}% — اشتراك الكمبيوتر: {rd}%"),
+                             en=("Your commission rate was updated", f"Phone subscription: {rm}% — Computer subscription: {rd}%"))
+        if "bank" in changed:
+            await notify.add(db, p, "settings_changed",
+                             ar=("تم تحديث حساب الاستلام", f"{m.get('ar', p.payout_method)} — {p.payout_account_no}"),
+                             en=("Receiving account updated", f"{m.get('en', p.payout_method)} — {p.payout_account_no}"))
+    await _commit(db)
+    return ok({"partner": core.partner_view(p), "balances": await core.balances(db, p.id)})
+
+
 @router.post("/{partner_id}/approve")
 async def approve_partner(partner_id: str, body: ReasonIn, db: AsyncSession = Depends(get_db), _=Depends(WRITE)):
     p = await _partner(db, partner_id, lock=True)
