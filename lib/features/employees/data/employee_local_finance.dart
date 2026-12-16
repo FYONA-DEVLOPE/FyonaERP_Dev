@@ -112,6 +112,14 @@ final class EmployeeLocalFinance {
         },
       );
 
+  /// Owner 16-12: the employee's work made with permissions that
+  /// [permissions] no longer gives (asked before saving them).
+  Future<List<String>> workUnderRemoved(String id, Map<String, bool> permissions) =>
+      _records((db, scope) => db.employeeWorkUnderRemoved(scope, id, permissions));
+
+  Future<({int cancelled, int kept})> cancelWork(List<String> ops) =>
+      _records((db, scope) => db.cancelEmployeeWork(scope, ops));
+
   Future<void> removeEmployee(String id) =>
       _records((db, scope) => db.deleteLocalEmployee(scope, id));
 

@@ -140,12 +140,12 @@ void main() {
     roots.clear();
   });
 
-  Future<String> openAccount(_Device d, {int opening = 0}) async {
+  Future<String> openAccount(_Device d, {int opening = 0, String name = 'الصندوق'}) async {
     final id = _id();
     await d.ledger.createAccount(
       d.access,
       commandId: id,
-      bankName: 'الصندوق',
+      bankName: name,
       accountName: 'كاش',
       accountNumber: '1',
       currency: 'SAR',
@@ -517,6 +517,234 @@ void main() {
     }
     expect((await staff.db.syncNotices()).map((n) => n.kind), ['revoked']);
     expect(await owner.db.syncNotices(), isEmpty);
+  });
+
+  test('owner 16-12: removing a permission never cancels what the employee '
+      'did while they had it', () async {
+    final owner = await device('المالك');
+    final staffId = _id();
+    final staffWorkspace = DirectoryWorkspace(
+      server: workspace.server,
+      accountId: staffId,
+      organizationId: workspace.organizationId,
+    );
+    final root = await Directory.systemTemp.createTemp('fyona-sync-staff-');
+    roots.add(root);
+    final staffDb = await DirectoryDatabase.open(
+      root: root,
+      workspace: staffWorkspace,
+      keys: FixtureDirectoryKeys(),
+    );
+    final staffReplica = await staffDb.syncReplicaId();
+    await staffDb.syncSetAuthor(userId: staffId, name: 'الموظف خالد');
+    relay.register(staffReplica);
+    final staffAccess = DirectoryAccess(
+      workspace: staffWorkspace,
+      branchId: branch,
+      readable: {_customer, DirectoryPartyKind.supplier},
+      writable: {_customer, DirectoryPartyKind.supplier},
+      member: true,
+    );
+    final staff = _Device(
+      staffDb,
+      staffReplica,
+      BusinessLedgerAccess(staffAccess, BusinessLedgerAction.values.toSet()),
+      staffAccess,
+    );
+    devices.add(staff);
+    final till = await openAccount(owner, opening: 50000);
+    final employee = await owner.db.createLocalEmployee(owner.directory, {
+      'full_name': 'خالد',
+      'permissions': {'income': true, 'expenses': true, 'transactions': true, 'customers': true},
+    });
+    await owner.db.markEmployeeServer(owner.directory, employee['id'] as String, linkedUserId: staffId);
+    await relay.sync([owner, staff]);
+    await relay.sync([owner, staff]);
+
+    // The employee adds an income, takes an expense and adds a customer.
+    await staff.ledger.move(staff.access, commandId: _id(), accountId: till, amountMinor: 7000, withdraw: false);
+    await staff.ledger.move(staff.access, commandId: _id(), accountId: till, amountMinor: 2000, withdraw: true);
+    final added = await staff.db.create(staffAccess, _customer, name: 'عميل الموظف');
+    await relay.sync([owner, staff]);
+    await relay.sync([owner, staff]);
+    for (final d in [owner, staff]) {
+      expect(await d.balance(till), 55000, reason: 'before, on ${d.replica}');
+    }
+
+    // Later the owner takes those permissions away.
+    await owner.db.updateLocalEmployee(owner.directory, employee['id'] as String, {
+      'permissions': {'income': false, 'expenses': false, 'transactions': false, 'customers': false},
+    });
+    for (var i = 0; i < 3; i++) {
+      await relay.sync([owner, staff]);
+    }
+    for (final d in [owner, staff]) {
+      expect(await d.balance(till), 55000, reason: 'the income and the expense stay, on ${d.replica}');
+      expect((await d.db.search(d.directory, _customer, '')).map((p) => p.id), contains(added.id),
+          reason: 'the customer stays, on ${d.replica}');
+      expect(await d.db.syncNotices(), isEmpty, reason: 'on ${d.replica}');
+    }
+  });
+
+  test('owner 16-12: the same on phones that hold a full copy without its '
+      'history (after a restore, a new phone) — the work done before the '
+      'permission was removed stays on every device', () async {
+    final owner = await device('المالك');
+    final staffId = _id();
+    final staffWorkspace = DirectoryWorkspace(
+      server: workspace.server,
+      accountId: staffId,
+      organizationId: workspace.organizationId,
+    );
+    final root = await Directory.systemTemp.createTemp('fyona-sync-staff-');
+    roots.add(root);
+    final staffDb = await DirectoryDatabase.open(
+      root: root,
+      workspace: staffWorkspace,
+      keys: FixtureDirectoryKeys(),
+    );
+    final staffReplica = await staffDb.syncReplicaId();
+    await staffDb.syncSetAuthor(userId: staffId, name: 'الموظف خالد');
+    relay.register(staffReplica);
+    final staffAccess = DirectoryAccess(
+      workspace: staffWorkspace,
+      branchId: branch,
+      readable: {_customer, DirectoryPartyKind.supplier},
+      writable: {_customer, DirectoryPartyKind.supplier},
+      member: true,
+    );
+    final staff = _Device(
+      staffDb,
+      staffReplica,
+      BusinessLedgerAccess(staffAccess, BusinessLedgerAction.values.toSet()),
+      staffAccess,
+    );
+    devices.add(staff);
+    final till = await openAccount(owner, opening: 50000);
+    final employee = await owner.db.createLocalEmployee(owner.directory, {
+      'full_name': 'خالد',
+      'permissions': {'income': true, 'expenses': true, 'transactions': true, 'customers': true},
+    });
+    await owner.db.markEmployeeServer(owner.directory, employee['id'] as String, linkedUserId: staffId);
+    await relay.sync([owner, staff]);
+    await relay.sync([owner, staff]);
+    // Both phones now hold the account as a full copy: no history of how
+    // the employee's record came to be.
+    final copy = (await owner.db.syncSnapshot())!;
+    await owner.db.syncApplySnapshot(copy);
+    await staff.db.syncApplySnapshot(copy);
+
+    // The employee works; the phone sends it and is put away at once.
+    await staff.ledger.move(staff.access, commandId: _id(), accountId: till, amountMinor: 7000, withdraw: false);
+    await staff.ledger.move(staff.access, commandId: _id(), accountId: till, amountMinor: 2000, withdraw: true);
+    final added = await staff.db.create(staffAccess, _customer, name: 'عميل الموظف');
+    await relay.push(staff);
+    // The owner sees it, then removes the permissions.
+    await relay.pull(owner);
+    expect(await owner.balance(till), 55000);
+    await owner.db.updateLocalEmployee(owner.directory, employee['id'] as String, {
+      'permissions': {'income': false, 'expenses': false, 'transactions': false, 'customers': false},
+    });
+    for (var i = 0; i < 3; i++) {
+      await relay.sync([owner, staff]);
+    }
+    for (final d in [owner, staff]) {
+      expect(await d.balance(till), 55000, reason: 'the income and the expense stay, on ${d.replica}');
+      expect((await d.db.search(d.directory, _customer, '')).map((p) => p.id), contains(added.id),
+          reason: 'the customer stays, on ${d.replica}');
+      expect(await d.db.syncNotices(), isEmpty, reason: 'on ${d.replica}');
+    }
+
+    // What the employee does AFTER the removal is still refused.
+    await staff.db.create(staffAccess, _customer, name: 'بعد السحب');
+    for (var i = 0; i < 3; i++) {
+      await relay.sync([owner, staff]);
+    }
+    for (final d in [owner, staff]) {
+      expect((await d.db.search(d.directory, _customer, '')).map((p) => p.name), isNot(contains('بعد السحب')),
+          reason: 'on ${d.replica}');
+    }
+    expect((await staff.db.syncNotices()).map((n) => n.kind), ['revoked']);
+  });
+
+  test('owner 16-12: the merchant answers «yes» — the work the employee did '
+      'with the removed permissions is cancelled on every device, the rest '
+      'and whatever others built on stays', () async {
+    final owner = await device('المالك');
+    final staffId = _id();
+    final staffWorkspace = DirectoryWorkspace(
+      server: workspace.server,
+      accountId: staffId,
+      organizationId: workspace.organizationId,
+    );
+    final root = await Directory.systemTemp.createTemp('fyona-sync-staff-');
+    roots.add(root);
+    final staffDb = await DirectoryDatabase.open(
+      root: root,
+      workspace: staffWorkspace,
+      keys: FixtureDirectoryKeys(),
+    );
+    final staffReplica = await staffDb.syncReplicaId();
+    await staffDb.syncSetAuthor(userId: staffId, name: 'الموظف خالد');
+    relay.register(staffReplica);
+    final staffAccess = DirectoryAccess(
+      workspace: staffWorkspace,
+      branchId: branch,
+      readable: {_customer, DirectoryPartyKind.supplier},
+      writable: {_customer, DirectoryPartyKind.supplier},
+      member: true,
+    );
+    final staff = _Device(
+      staffDb,
+      staffReplica,
+      BusinessLedgerAccess(staffAccess, BusinessLedgerAction.values.toSet()),
+      staffAccess,
+    );
+    devices.add(staff);
+    final till = await openAccount(owner, opening: 50000);
+    final empty = await openAccount(owner, opening: 0, name: 'بنك ثان');
+    final all = {'income': true, 'expenses': true, 'transactions': true, 'customers': true};
+    final employee = await owner.db.createLocalEmployee(owner.directory, {
+      'full_name': 'خالد',
+      'permissions': all,
+    });
+    final employeeId = employee['id'] as String;
+    await owner.db.markEmployeeServer(owner.directory, employeeId, linkedUserId: staffId);
+    await relay.sync([owner, staff]);
+    await relay.sync([owner, staff]);
+
+    await staff.ledger.move(staff.access, commandId: _id(), accountId: till, amountMinor: 7000, withdraw: false);
+    await staff.ledger.move(staff.access, commandId: _id(), accountId: till, amountMinor: 2000, withdraw: true);
+    await staff.ledger.move(staff.access, commandId: _id(), accountId: empty, amountMinor: 3000, withdraw: false);
+    final added = await staff.db.create(staffAccess, _customer, name: 'عميل الموظف');
+    await relay.sync([owner, staff]);
+    await relay.sync([owner, staff]);
+    // The merchant already spent the money of the third operation.
+    await owner.ledger.move(owner.access, commandId: _id(), accountId: empty, amountMinor: 3000, withdraw: true);
+    await relay.sync([owner, staff]);
+
+    // Nothing removed: nothing to ask about.
+    expect(await owner.db.employeeWorkUnderRemoved(owner.directory, employeeId, all), isEmpty);
+    final next = {'income': false, 'expenses': false, 'transactions': false, 'customers': true};
+    final work = await owner.db.employeeWorkUnderRemoved(owner.directory, employeeId, next);
+    expect(work, hasLength(3), reason: 'two incomes and one withdrawal; the customer is not asked about');
+    await owner.db.updateLocalEmployee(owner.directory, employeeId, {'permissions': next});
+    final done = await owner.db.cancelEmployeeWork(owner.directory, work);
+    expect(done.cancelled, 2);
+    expect(done.kept, 1, reason: 'its money was spent since');
+    for (var i = 0; i < 3; i++) {
+      await relay.sync([owner, staff]);
+    }
+    for (final d in [owner, staff]) {
+      expect(await d.balance(till), 50000, reason: 'on ${d.replica}');
+      expect(await d.balance(empty), 0, reason: 'on ${d.replica}');
+      expect((await d.db.search(d.directory, _customer, '')).map((p) => p.id), contains(added.id),
+          reason: 'on ${d.replica}');
+      expect(await d.db.syncNotices(), isEmpty, reason: 'on ${d.replica}');
+    }
+    // Asked again later: what was cancelled is not counted twice.
+    await owner.db.updateLocalEmployee(owner.directory, employeeId, {'permissions': all});
+    expect(await owner.db.employeeWorkUnderRemoved(owner.directory, employeeId, next), hasLength(1));
   });
 
   test('owner 09-12 (server weight): a small change of a row with a photo '

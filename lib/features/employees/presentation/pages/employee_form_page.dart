@@ -11,6 +11,8 @@ import '../../../../shared/widgets/styled_snack.dart';
 import '../../data/employee_api.dart';
 import '../../data/employee_permissions.dart';
 import '../providers/employee_providers.dart';
+import '../../../core_business/presentation/providers/business_ledger_session.dart';
+import '../../../core_business/presentation/providers/business_sync_provider.dart';
 import '../widgets/employee_avatar.dart';
 import '../widgets/employee_link_settings.dart';
 import '../widgets/employee_moved_dialog.dart';
@@ -183,6 +185,45 @@ class _EmployeeFormBodyState extends ConsumerState<_EmployeeFormBody> {
     }
   }
 
+  Future<bool?> _askCancelWork(int count) => showFyDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => AlertDialog(
+      key: const ValueKey('employee-cancel-work-dialog'),
+      backgroundColor: AppColors.surface,
+      title: const Text(
+        'عمليات الموظف السابقة',
+        style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w800),
+      ),
+      content: Text(
+        'نفّذ الموظف $count عملية بالصلاحيات التي أوقفتها.\n'
+        'هل تريد إلغاء جميع عمليات الموظف التي نفّذها بهذه الصلاحيات؟\n'
+        'إذا اخترت «لا» تبقى عملياته كما هي.',
+        style: const TextStyle(fontFamily: 'Cairo', height: 1.6),
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('employee-cancel-work-back'),
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('رجوع', style: TextStyle(fontFamily: 'Cairo')),
+        ),
+        TextButton(
+          key: const ValueKey('employee-cancel-work-yes'),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text(
+            'نعم، ألغِها',
+            style: TextStyle(fontFamily: 'Cairo', color: AppColors.danger),
+          ),
+        ),
+        FilledButton(
+          key: const ValueKey('employee-cancel-work-no'),
+          onPressed: () => Navigator.pop(ctx, false),
+          child: const Text('لا، أبقِها', style: TextStyle(fontFamily: 'Cairo')),
+        ),
+      ],
+    ),
+  );
+
   Future<void> _save() async {
     if (_saving || _draft.blocked) return;
     if (_name.text.trim().length < 2) {
@@ -213,8 +254,31 @@ class _EmployeeFormBodyState extends ConsumerState<_EmployeeFormBody> {
       };
       final api = ref.read(employeeApiProvider);
       String? inviteError;
+      // Owner 16-12: removing a permission keeps what the employee already
+      // did with it. The merchant is asked once, only when there is such
+      // work; «no» leaves every operation as it is.
+      var cancelWork = const <String>[];
+      if (_editing && _linked && withAccess) {
+        final work = await api.workUnderRemoved('${widget.initial['id']}', _draft.permissions);
+        if (work.isNotEmpty) {
+          if (!mounted) return;
+          final answer = await _askCancelWork(work.length);
+          if (answer == null) return; // back to the form, nothing saved
+          if (answer) cancelWork = work;
+        }
+      }
+      String? workNote;
       if (_editing) {
         await api.update('${widget.initial['id']}', body);
+        if (cancelWork.isNotEmpty) {
+          final done = await api.cancelWork(cancelWork);
+          ref.read(businessSyncRevisionProvider.notifier).state++;
+          ref.read(businessBankRevisionProvider.notifier).state++;
+          ref.read(businessOperationsRevisionProvider.notifier).state++;
+          workNote = done.kept == 0
+              ? 'تم حفظ التعديلات وإلغاء ${done.cancelled} من عمليات الموظف'
+              : 'تم حفظ التعديلات وإلغاء ${done.cancelled} من عمليات الموظف، وبقيت ${done.kept} لأن عمليات أخرى مبنية عليها';
+        }
         if (!_linked && _draft.code != null)
           await api.invite(
             '${widget.initial['id']}',
@@ -247,6 +311,8 @@ class _EmployeeFormBodyState extends ConsumerState<_EmployeeFormBody> {
         context,
         inviteError != null
             ? 'تم حفظ الموظف، ولم يُرسل طلب الربط: $inviteError'
+            : workNote != null
+            ? workNote
             : _editing
             ? (!_linked && _draft.code != null
                 ? 'تم حفظ التعديلات وإرسال طلب الربط'

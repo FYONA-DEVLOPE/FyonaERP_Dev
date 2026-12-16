@@ -1240,13 +1240,41 @@ extension BusinessSyncEngine on DirectoryDatabase {
     Map<String, Object?>? row = rows.isEmpty
         ? null
         : Map<String, Object?>.from(jsonDecode(rows.single['new_row'] as String) as Map);
-    // No history here (e.g. a device that joined by snapshot): the record.
-    row ??= (await db.query(
-      'business_employees',
-      where: 'linked_user_id = ?',
-      whereArgs: [userId],
-      limit: 1,
-    )).singleOrNull;
+    if (row == null) {
+      // No history that far back (a device that holds a full copy: a new
+      // phone, a restore). Owner 16-12: the record as it is NOW was used —
+      // so removing a permission cancelled what the employee had done
+      // while they still had it. The record as it was at that point is
+      // what the first later change found (its «before»); only when
+      // nothing changed since is it the record itself.
+      final record = (await db.query(
+        'business_employees',
+        where: 'linked_user_id = ?',
+        whereArgs: [userId],
+        limit: 1,
+      )).singleOrNull;
+      final later = seq == null
+          ? const <Map<String, Object?>>[]
+          : await db.rawQuery(
+              '''
+              SELECT c.old_row FROM $_syncChanges c JOIN $_syncLog l ON l.op_id = c.op_id
+              WHERE c.tbl = 'business_employees' AND l.status = 'applied'
+                AND c.kind = 'update' AND c.old_row IS NOT NULL
+                AND json_extract(c.new_row, '\$.linked_user_id') = ?
+                AND COALESCE(l.seq, $_syncNever) > ?
+              ORDER BY COALESCE(l.seq, $_syncNever) ASC, l.applied_us ASC, c.ord ASC
+              LIMIT 1
+              ''',
+              [userId, seq],
+            );
+      row = record == null || later.isEmpty
+          ? record
+          : {
+              ...record,
+              // Columns a change left out (long, unchanged) are the record's.
+              ...Map<String, Object?>.from(jsonDecode(later.single['old_row'] as String) as Map),
+            };
+    }
     if (row == null || row['deleted_us'] != null) return null;
     row = employeeRowInBranch(row, branch);
     try {
@@ -2560,4 +2588,226 @@ bool _syncAllowed(Map<String, bool> permissions, String key) {
   const legacy = {'transactions': 'dashboard', 'income': 'reports', 'expenses': 'reports'};
   final enabled = permissions[parent] ?? permissions[legacy[parent]] ?? false;
   return enabled && (permissions[key] ?? enabled);
+}
+
+/// Owner 16-12: taking a permission away never touches what the employee
+/// did while they had it. The merchant is asked; only on «yes» is that work
+/// cancelled — here, on the merchant's device, as ordinary operations of
+/// the merchant's own (rows removed, amounts returned), so every other
+/// device simply receives them like any other work.
+extension BusinessEmployeeWorkCancel on DirectoryDatabase {
+  /// The employee's operations in this branch made with permissions that
+  /// [next] no longer gives (newest first). Read BEFORE the new permissions
+  /// are saved.
+  Future<List<String>> employeeWorkUnderRemoved(
+    DirectoryAccess access,
+    String employeeId,
+    Map<String, bool> next,
+  ) {
+    _requireOwnerWorkspace(access);
+    return _read((db) async {
+      final record = (await db.query(
+        'business_employees',
+        where: 'id = ?',
+        whereArgs: [employeeId],
+      )).singleOrNull;
+      final user = record?['linked_user_id'] as String?;
+      if (record == null || user == null) return const <String>[];
+      Map<String, bool> before;
+      try {
+        final raw = jsonDecode(
+          '${employeeRowInBranch(record, access.branchId)['permissions'] ?? '{}'}',
+        ) as Map;
+        before = {for (final e in raw.entries) '${e.key}': e.value == true};
+      } catch (_) {
+        return const <String>[];
+      }
+      final ops = await db.query(
+        _syncLog,
+        columns: ['op_id', 'branch_id'],
+        where: "status = 'applied' AND author_user = ? AND seq IS NOT NULL",
+        whereArgs: [user],
+        orderBy: 'seq DESC',
+      );
+      final out = <String>[];
+      for (final op in ops) {
+        final id = op['op_id'] as String;
+        final changes = await db.query(
+          _syncChanges,
+          where: 'op_id = ?',
+          whereArgs: [id],
+          orderBy: 'ord',
+        );
+        if (changes.isEmpty) continue; // older than this device's history
+        final branch = op['branch_id'] as String? ?? _syncBranch(changes);
+        if (branch != access.branchId) continue;
+        final needed = _syncRequiredPermission(changes);
+        if (needed == null ||
+            !_syncAllowed(before, needed) ||
+            _syncAllowed(next, needed)) {
+          continue;
+        }
+        if (await _syncWorkStands(db, changes)) out.add(id);
+      }
+      return out;
+    });
+  }
+
+  /// Whether what the operation wrote is still as it wrote it (not already
+  /// cancelled, deleted or edited since).
+  Future<bool> _syncWorkStands(
+    DatabaseExecutor db,
+    List<Map<String, Object?>> changes,
+  ) async {
+    for (final c in changes) {
+      final table = c['tbl'] as String;
+      final keys = _syncTables[table];
+      if (keys == null) return false;
+      final current = await _syncCurrent(db, table, keys, jsonDecode(c['pk'] as String) as List);
+      switch (c['kind']) {
+        case 'insert':
+          if (current == null) return false;
+        case 'delete':
+          if (current != null) return false;
+        case 'update':
+          if (current == null || c['old_row'] == null || c['new_row'] == null) return false;
+          final old = jsonDecode(c['old_row'] as String) as Map;
+          final made = jsonDecode(c['new_row'] as String) as Map;
+          final counters = _syncCounters[table] ?? const <String>{};
+          for (final MapEntry(:key, :value) in made.entries) {
+            if (counters.contains(key) || old[key] == value) continue;
+            if (current[key] != value) return false;
+          }
+      }
+    }
+    return true;
+  }
+
+  /// Cancels [ops] (as returned by [employeeWorkUnderRemoved]). An operation
+  /// other work was built on since (its money already spent, its invoice
+  /// collected or returned, its customer used by someone else) stays.
+  Future<({int cancelled, int kept})> cancelEmployeeWork(
+    DirectoryAccess access,
+    List<String> ops,
+  ) async {
+    _requireOwnerWorkspace(access);
+    // The operations made by this very cancellation and those it cancelled:
+    // they are not «other work built on» the older ones.
+    final mine = <String>{};
+    var cancelled = 0;
+    for (final target in ops) {
+      final op = const Uuid().v4();
+      try {
+        final made = await _io.synchronized(
+          () => _db.transaction((txn) async {
+            await _syncBegin(txn, op);
+            await _syncUndoWork(txn, target, mine);
+            await _syncRederive(txn);
+            return _syncSeal(txn, op);
+          }, exclusive: true),
+        );
+        if (made) {
+          businessSyncLocalWrites.add(op);
+          mine..add(op)..add(target);
+          cancelled++;
+        }
+      } catch (_) {
+        // Undone whole: this operation stays exactly as it was. The capture
+        // context is cleared by the next write.
+      }
+    }
+    return (cancelled: cancelled, kept: ops.length - cancelled);
+  }
+
+  Future<void> _syncUndoWork(Transaction txn, String target, Set<String> mine) async {
+    final log = (await txn.query(_syncLog, where: 'op_id = ?', whereArgs: [target])).singleOrNull;
+    final changes = await txn.query(
+      _syncChanges,
+      where: 'op_id = ?',
+      whereArgs: [target],
+      orderBy: 'ord DESC',
+    );
+    if (log == null || log['status'] != 'applied' || changes.isEmpty) {
+      throw StateError('not cancellable');
+    }
+    if (!await _syncWorkStands(txn, changes)) throw StateError('changed since');
+    final seq = log['seq'] as int? ?? _syncNever;
+    await txn.execute('PRAGMA defer_foreign_keys = ON');
+    for (final c in changes) {
+      final table = c['tbl'] as String;
+      final keys = _syncTables[table]!;
+      final pk = jsonDecode(c['pk'] as String) as List;
+      final current = await _syncCurrent(txn, table, keys, pk);
+      final old = c['old_row'] == null
+          ? null
+          : Map<String, Object?>.from(jsonDecode(c['old_row'] as String) as Map);
+      final counters = _syncCounters[table] ?? const <String>{};
+      switch (c['kind']) {
+        case 'insert':
+          // Work of someone else on what this operation created keeps it.
+          final later = await txn.rawQuery(
+            '''
+            SELECT c.op_id FROM $_syncChanges c JOIN $_syncLog l ON l.op_id = c.op_id
+            WHERE c.tbl = ? AND c.pk = ? AND l.status = 'applied' AND c.op_id != ?
+              AND COALESCE(l.seq, $_syncNever) >= ?
+            ''',
+            [table, c['pk'], target, seq],
+          );
+          if (later.any((row) => !mine.contains(row['op_id']))) {
+            throw StateError('used since');
+          }
+          final made = jsonDecode(c['new_row'] as String) as Map;
+          final id = made['id'];
+          if (id is String && isDirectoryId(id) && table != 'business_ledger_commands') {
+            // Later work that points at it (an invoice for this customer…).
+            final users = await txn.rawQuery(
+              '''
+              SELECT DISTINCT c.op_id FROM $_syncChanges c JOIN $_syncLog l ON l.op_id = c.op_id
+              WHERE l.status = 'applied' AND c.op_id != ?
+                AND COALESCE(l.seq, $_syncNever) >= ? AND c.new_row LIKE ?
+              ''',
+              [target, seq, '%"$id"%'],
+            );
+            if (users.any((row) => !mine.contains(row['op_id']))) {
+              throw StateError('used since');
+            }
+          }
+          await _syncDeleteRow(txn, table, keys, current!);
+        case 'update':
+          final moves = {
+            for (final col in counters) col: _syncEventDelta(c, col),
+          }..removeWhere((_, v) => v == 0);
+          final made = Map<String, Object?>.from(jsonDecode(c['new_row'] as String) as Map);
+          final restore = <String, Object?>{
+            for (final MapEntry(:key, :value) in old!.entries)
+              if (!keys.contains(key) &&
+                  !counters.contains(key) &&
+                  made.containsKey(key) &&
+                  made[key] != value)
+                key: value,
+          };
+          final set = [
+            for (final col in restore.keys) '"$col" = ?',
+            for (final col in moves.keys) '"$col" = "$col" - ?',
+          ];
+          if (set.isEmpty) break;
+          await txn.rawUpdate(
+            'UPDATE "$table" SET ${set.join(', ')} WHERE ${keys.map((k) => '"$k" IS ?').join(' AND ')}',
+            [...restore.values, ...moves.values, for (final k in keys) current![k]],
+          );
+          // Its money or stock was used since: taking it back would leave
+          // less than nothing there.
+          for (final MapEntry(key: col, value: move) in moves.entries) {
+            final had = _syncInt(current![col]);
+            if (had >= 0 && had - move < 0) throw StateError('used since');
+          }
+        case 'delete':
+          final columns = (await _syncColumns(txn, table)).toSet();
+          await txn.insert(table, {
+            for (final MapEntry(:key, :value) in old!.entries)
+              if (columns.contains(key)) key: value,
+          });
+      }
+    }
+  }
 }

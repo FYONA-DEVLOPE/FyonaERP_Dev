@@ -30,7 +30,64 @@ class _Employees extends EmployeeApi {
   Future<Map<String, dynamic>> update(String id, Map<String, dynamic> body) async => body;
 }
 
+/// A linked employee who already did two operations with permissions that
+/// are being removed (owner 16-12).
+class _Worked extends EmployeeApi {
+  _Worked() : super(ApiClient(dio: Dio()));
+  final calls = <String>[];
+  @override
+  Future<List<Map<String, dynamic>>> list() async => [
+    {'id': 'e', 'full_name': 'Worker', 'status': 'linked', 'branch_ids': ['b1'],
+      'permissions': {'income': true, 'expenses': true}},
+  ];
+  @override
+  Future<List<String>> workUnderRemoved(String id, Map<String, bool> permissions) async => ['o1', 'o2'];
+  @override
+  Future<Map<String, dynamic>> update(String id, Map<String, dynamic> body) async {
+    calls.add('update');
+    return body;
+  }
+  @override
+  Future<({int cancelled, int kept})> cancelWork(List<String> ops) async {
+    calls.add('cancel ${ops.length}');
+    return (cancelled: ops.length, kept: 0);
+  }
+}
+
 void main() {
+  for (final (button, expected) in [
+    ('employee-cancel-work-no', ['update']),
+    ('employee-cancel-work-yes', ['update', 'cancel 2']),
+    ('employee-cancel-work-back', <String>[]),
+  ]) {
+    testWidgets('owner 16-12: saving with work under removed permissions asks '
+        'the merchant first ($button)', (tester) async {
+      final api = _Worked();
+      final router = GoRouter(initialLocation: '/', routes: [
+        GoRoute(path: '/', builder: (_, _) => const Scaffold()),
+        GoRoute(path: '/edit', builder: (_, _) => const EmployeeFormPage(id: 'e')),
+      ]);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(ProviderScope(overrides: [
+        employeeApiProvider.overrideWithValue(api),
+        branchApiProvider.overrideWithValue(TestBranches()),
+        branchAccessProvider.overrideWith((ref) async => []),
+      ], child: MaterialApp.router(routerConfig: router)));
+      await tester.pumpAndSettle();
+      router.push('/edit'); await tester.pumpAndSettle();
+      final save = find.widgetWithText(FilledButton, 'حفظ الموظف');
+      await tester.scrollUntilVisible(save, 300,
+        scrollable: find.descendant(of: find.byType(ListView).first,
+          matching: find.byType(Scrollable)).first);
+      await tester.tap(save); await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('employee-cancel-work-dialog')), findsOneWidget);
+      expect(api.calls, isEmpty, reason: 'nothing is saved before the answer');
+      await tester.tap(find.byKey(ValueKey(button))); await tester.pumpAndSettle();
+      expect(api.calls, expected);
+      expect(find.byKey(const ValueKey('employee-cancel-work-dialog')), findsNothing);
+    });
+  }
+
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     BranchScope.branchId = 'b1';

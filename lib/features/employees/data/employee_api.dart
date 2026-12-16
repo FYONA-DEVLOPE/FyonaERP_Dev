@@ -287,6 +287,19 @@ class EmployeeApi {
     return _data(r.data);
   }
 
+  /// Owner 16-12: what the employee did with permissions being removed
+  /// (device records only; empty when there is nothing to ask about).
+  Future<List<String>> workUnderRemoved(String id, Map<String, bool> permissions) async {
+    try {
+      return await _records()?.workUnderRemoved(id, permissions) ?? const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<({int cancelled, int kept})> cancelWork(List<String> ops) async =>
+      await _records()?.cancelWork(ops) ?? (cancelled: 0, kept: ops.length);
+
   Future<Map<String, dynamic>> invite(
     String id,
     String code,
