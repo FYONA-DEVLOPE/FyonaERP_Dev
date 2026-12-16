@@ -48,6 +48,8 @@ REFRESH_DAYS = 120
 _login_limiter = RateLimiter(requests=8, window_seconds=900, key_prefix="rl_partner_login")
 _ip_limiter = RateLimiter(requests=40, window_seconds=900, key_prefix="rl_partner_ip")
 _otp_limiter = RateLimiter(requests=6, window_seconds=3600, key_prefix="rl_partner_otp")
+# Live check of a typed code: enough for typing, not for guessing codes.
+_code_limiter = RateLimiter(requests=30, window_seconds=900, key_prefix="rl_partner_code")
 VISIBLE = ("pending_review", "approved", "rejected", "refunded")
 
 
@@ -700,6 +702,12 @@ async def notifications_read(body: ReadIn, p: Partner = Depends(current_partner)
 
 @router.get("/codes/{code}/check")
 async def check_code(code: str, user_id: UUID = Depends(get_current_user_uuid), db: AsyncSession = Depends(get_db)):
+    try:
+        await _code_limiter.check(str(user_id))
+    except HTTPException:
+        raise HTTPException(status_code=429, detail={"code": "rate_limited", "message_ar": "محاولات كثيرة، حاول بعد قليل",
+                                                     "message_en": "Too many tries, try again shortly",
+                                                     "message": "محاولات كثيرة، حاول بعد قليل"})
     try:
         await core.resolve_code(db, code, user_id=user_id)
     except core.PartnerError as exc:
