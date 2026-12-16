@@ -1,3 +1,4 @@
+import 'dart:async';
 import '../../../../core/bank_logos/bank_logo_widgets.dart';
 import 'package:flutter/material.dart';
 import '../../../../shared/widgets/premium_switch_transition.dart';
@@ -101,6 +102,45 @@ class BusinessBankCards extends ConsumerWidget {
   /// The branch whose cards are on screen.
   static String? _shownScope;
 
+  // Owner 16-12 (first entry on a second phone: «إعادة المحاولة» over the
+  // cash card, and one press showed it): the first read can fail while the
+  // account's copy is still arriving on this device. The card then asks
+  // again by itself, quietly, and only says «retry» if that keeps failing.
+  static const autoRetryDelays = [400, 800, 1500, 2500, 4000, 6000, 8000, 10000];
+  static int _autoTries = 0;
+  static Timer? _autoTimer;
+  static String? _autoScope;
+
+  @visibleForTesting
+  static void resetAutoRetryForTest() {
+    _autoTimer?.cancel();
+    _autoTimer = null;
+    _autoTries = 0;
+    _autoScope = null;
+  }
+
+  /// True while the card still tries by itself (shown as «on their way»).
+  static bool _retryQuietly(BuildContext context, String scope) {
+    if (_autoScope != scope) {
+      _autoScope = scope;
+      _autoTries = 0;
+      _autoTimer?.cancel();
+      _autoTimer = null;
+    }
+    if (_autoTries >= autoRetryDelays.length) return false;
+    if (_autoTimer == null) {
+      final container = ProviderScope.containerOf(context, listen: false);
+      _autoTimer = Timer(Duration(milliseconds: autoRetryDelays[_autoTries]), () {
+        _autoTimer = null;
+        _autoTries++;
+        try {
+          container.invalidate(businessAccountsProvider);
+        } catch (_) {}
+      });
+    }
+    return true;
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final balances = ref.watch(employeeCanProvider('banks.balances'));
@@ -117,7 +157,12 @@ class BusinessBankCards extends ConsumerWidget {
     final sameScope = _shownScope == scope;
     if (accountsAsync.hasValue && !accountsAsync.isLoading) {
       _shownScope = scope;
+      _autoTries = 0;
     }
+    final failed = accountsAsync.hasError && !accountsAsync.hasValue;
+    // While an automatic attempt is being read the card stays «on its way».
+    final quiet = failed &&
+        (accountsAsync.isLoading ? _autoScope == scope : _retryQuietly(context, scope));
     final cards = accountsAsync.when(
         skipLoadingOnRefresh: true,
         // Owner 09-12 (cards vanishing, an empty red card, then
@@ -158,11 +203,15 @@ class BusinessBankCards extends ConsumerWidget {
         // Never «no bank accounts / 0» for data that is not here
         // yet, or whose source is briefly closed (owner, 05-12).
         loading: () => const BusinessAccountsPendingCard(),
-        error: (_, _) => BusinessAccountsPendingCard(
-          unavailable: true,
-          onRetry: () =>
-              ref.invalidate(businessAccountsProvider),
-        ),
+        error: (_, _) => quiet
+            ? const BusinessAccountsPendingCard()
+            : BusinessAccountsPendingCard(
+                unavailable: true,
+                onRetry: () {
+                  _autoTries = 0;
+                  ref.invalidate(businessAccountsProvider);
+                },
+              ),
       );
     if (desktopScale == null || accountsAsync.hasValue) return cards;
     // The «on their way» card keeps a card's size on the computer.

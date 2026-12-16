@@ -35,6 +35,7 @@ import 'shared/providers/theme_provider.dart';
 import 'shared/providers/locale_provider.dart';
 import 'shared/providers/current_user_provider.dart';
 import 'core/services/section_scope.dart';
+import 'shared/widgets/theme_cloud_overlay.dart';
 import 'shared/widgets/theme_reveal_overlay.dart';
 import 'shared/widgets/theme_smoke_overlay.dart';
 import 'shared/services/notification_service.dart';
@@ -74,7 +75,10 @@ class FYONAApp extends ConsumerWidget {
         valueListenable: AuthForcedDark.listenable(router),
         builder: (_, forceDark, _) {
         final effectiveMode = forceDark ? ThemeMode.dark : themeMode;
-        AppColors.setLightMode(effectiveMode == ThemeMode.light);
+        // The user's own mode; the sign-in flow's dark is held by the
+        // palette itself (AppColors.setForcedDark, set by the route).
+        AppColors.setForcedDark(forceDark);
+        AppColors.setLightMode(themeMode == ThemeMode.light);
         return ValueListenableBuilder<int>(
         valueListenable: moneyFormatRevision,
         builder: (_, __, ___) => MaterialApp.router(
@@ -142,9 +146,12 @@ class _ThemeTransitionOverlayState
     extends ConsumerState<_ThemeTransitionOverlay>
     with SingleTickerProviderStateMixin {
   final _screen = GlobalKey();
-  // Owner 16-12: quick and light on every edition (ThemeRevealOverlay).
-  late final AnimationController _reveal =
-      AnimationController(vsync: this, duration: const Duration(milliseconds: 460));
+  // Phones (owner 16-12, again): the rising bank of clouds, exactly as it
+  // was, with its own sound. The computer keeps its quick, light circle.
+  static const _clouds = Duration(milliseconds: 1150);
+  late final AnimationController _reveal = AnimationController(
+      vsync: this,
+      duration: DesktopEdition.enabled ? const Duration(milliseconds: 460) : _clouds);
 
   /// Where the screen was last pressed: the new theme opens from there.
   Offset? _pressed;
@@ -288,7 +295,9 @@ class _ThemeTransitionOverlayState
         RepaintBoundary(key: _screen, child: widget.child),
         if (shot != null)
           Positioned.fill(
-            child: Builder(builder: (context) {
+            child: !DesktopEdition.enabled
+                ? ThemeCloudOverlay(shot: shot, progress: _reveal, toLight: toLight)
+                : Builder(builder: (context) {
               final box = context.findRenderObject();
               final at = _pressed;
               return ThemeRevealOverlay(

@@ -842,13 +842,7 @@ async def social(body: SocialIn, request: Request, db: AsyncSession = Depends(ge
             await _ensure_slot(db, known, dev["id"])
             return await _needs_verification(db, known, dev, ident.provider, link={
                 "provider": ident.provider, "subject": ident.subject, "email": ident.email})
-        name = None
-        if body.full_name:
-            try:
-                name = a2.check_name(body.full_name)
-            except AuthError:
-                name = None
-        name = name or (ident.name and " ".join(ident.name.split())[:200]) or None
+        name = " ".join((body.full_name or ident.name or "").split())[:200] or None
         rt_enc = None
         if ident.provider == "apple" and body.authorization_code:
             rt = await social_auth.apple_exchange_code(body.authorization_code)
@@ -858,7 +852,8 @@ async def social(body: SocialIn, request: Request, db: AsyncSession = Depends(ge
             "email_verified": ident.email_verified, "private": ident.is_private_email,
             "name": name, "rt": rt_enc, "dev": dev,
         }, SOCIAL_SESSION_TTL)
-        return {"needs_phone": True, "social_session": session, "name_required": not name,
+        # The name never stops the account (see a2.social_name).
+        return {"needs_phone": True, "social_session": session, "name_required": False,
                 "expires_in": SOCIAL_SESSION_TTL}
     except (AuthError, OtpError) as err:
         _raise(err)
@@ -869,11 +864,7 @@ async def social_phone_start(body: SocialPhoneStartIn, request: Request,
                              db: AsyncSession = Depends(get_db)):
     try:
         tok = a2.read_token("social_session", body.social_session)
-        name = tok.get("name")
-        if body.full_name:
-            name = a2.check_name(body.full_name)
-        if not name:
-            raise AuthError("invalid_name")
+        name = a2.social_name(body.full_name, tok.get("name"), tok.get("email"), bool(tok.get("private")))
         info = a2.normalize(body.phone_e164)
         if await a2.phone_in_use(db, info.e164):
             raise AuthError("phone_taken", 409, extra={"hint": "login_then_link"})
@@ -904,11 +895,7 @@ async def social_phone_complete(body: SocialPhoneCompleteIn, request: Request,
         dev = tok["dev"]
         await _proof(db, public_key=dev["public_key"], device_id=dev["id"],
                      purpose="social_phone_verify", nonce=body.nonce, signature=body.signature)
-        name = tok.get("name")
-        if body.full_name:
-            name = a2.check_name(body.full_name)
-        if not name:
-            raise AuthError("invalid_name")
+        name = a2.social_name(body.full_name, tok.get("name"), tok.get("email"), bool(tok.get("private")))
         info = a2.normalize(body.phone_e164)
         try:
             await _register_limiter.check(_ip(request) or "unknown")

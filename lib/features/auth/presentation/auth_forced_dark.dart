@@ -4,6 +4,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/router/route_names.dart';
+import '../../../core/theme/app_colors.dart';
 
 /// The sign-in flow (login + its directly related public screens: create
 /// account, e-mail OTP verification, forgot-password OTP/reset) always
@@ -48,12 +49,14 @@ class _ForcedDarkListenable extends ValueNotifier<bool> {
   final GoRouter _router;
 
   static bool _compute(GoRouter r) {
+    var forced = false;
     try {
-      return AuthForcedDark.isForcedPath(
+      forced = AuthForcedDark.isForcedPath(
           r.routerDelegate.currentConfiguration.uri.path);
-    } catch (_) {
-      return false;
-    }
+    } catch (_) {}
+    // The palette follows the route at once, before any rebuild.
+    AppColors.setForcedDark(forced);
+    return forced;
   }
 
   void _sync() {

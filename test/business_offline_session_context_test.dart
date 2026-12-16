@@ -420,26 +420,55 @@ void main() {
     });
 
     testWidgets(
-      'a briefly unavailable source is not «no bank accounts»; a tap retries',
+      'first entry on a new phone: a read that fails is asked again by itself — no «retry» to press',
       (tester) async {
+        BusinessBankCards.resetAutoRetryForTest();
+        var reads = 0;
+        await pump(tester, () async {
+          reads++;
+          if (reads <= 2) throw const DirectoryAccessDenied();
+          return [
+            PersonalBankAccount(id: 'c', bankName: 'الكاش', balance: 0, currency: 'YER', accountType: 'cash'),
+          ];
+        });
+        for (var i = 0; i < 12; i++) {
+          await tester.pump(const Duration(milliseconds: 300));
+          // never the «retry» card while it is still trying by itself
+          expect(find.text(AppLocalizations.t('retry')), findsNothing);
+          expect(find.text(AppLocalizations.t('noBankAccounts')), findsNothing);
+        }
+        expect(reads, 3);
+        expect(find.byKey(const ValueKey('business-accounts-pending')), findsNothing);
+        expect(find.text('الكاش'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+        BusinessBankCards.resetAutoRetryForTest();
+      },
+    );
+
+    testWidgets(
+      'a source that stays unavailable: «retry» only after the quiet attempts; a tap asks again',
+      (tester) async {
+        BusinessBankCards.resetAutoRetryForTest();
         var reads = 0;
         await pump(tester, () async {
           reads++;
           throw const DirectoryAccessDenied();
         });
-        await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey('business-accounts-pending')),
-          findsOneWidget,
-        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.byKey(const ValueKey('business-accounts-pending')), findsOneWidget);
+        expect(find.text(AppLocalizations.t('retry')), findsNothing);
+        for (var i = 0; i < BusinessBankCards.autoRetryDelays.length + 3; i++) {
+          await tester.pump(const Duration(milliseconds: 10100));
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(reads, BusinessBankCards.autoRetryDelays.length + 1);
+        expect(find.text(AppLocalizations.t('retry')), findsOneWidget);
         expect(find.text(AppLocalizations.t('noBankAccounts')), findsNothing);
-        expect(reads, 1);
-        await tester.tap(
-          find.byKey(const ValueKey('business-accounts-pending')),
-        );
-        await tester.pumpAndSettle();
-        expect(reads, 2);
+        await tester.tap(find.byKey(const ValueKey('business-accounts-pending')));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(reads, BusinessBankCards.autoRetryDelays.length + 2);
         await tester.pumpWidget(const SizedBox.shrink());
+        BusinessBankCards.resetAutoRetryForTest();
       },
     );
   });

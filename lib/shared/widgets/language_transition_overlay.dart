@@ -79,7 +79,9 @@ class _LanguageTransitionOverlayState
     _fallback = Timer(_total + const Duration(milliseconds: 900), _finish);
     // Silent on the computer (owner, 16-12); phones keep their sound.
     if (!DesktopEdition.enabled) {
-      unawaited(playMotionSound('audio/language_switch.wav', volume: .55));
+      // Owner 16-12: the turning-globe sound was loud and tiring — a calm
+      // breath and two soft notes instead, the length of the phone's motion.
+      unawaited(playMotionSound('audio/language_switch_soft.wav', volume: .4));
     }
     // Rebuild on the new controller: without it the stage would stay on the
     // stopped animation until something else happened to rebuild the app.

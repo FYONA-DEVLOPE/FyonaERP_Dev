@@ -16,7 +16,7 @@ from app.core.security import hash_password, verify_password
 from app.domain.entities.auth2_entities import AuthDevice, AuthIdentity, OtpChallenge
 from app.domain.entities.auth_entities import User, UserSession
 from app.domain.entities.notification_entities import AppNotification
-from app.domain.services import device_proof, social_auth
+from app.domain.services import auth2_service as a2, device_proof, social_auth
 from app.domain.services.otp import engine
 
 from tests.unit.auth2_support import (  # noqa: F401
@@ -684,6 +684,35 @@ class TestSocial:
             "device": other.payload(), "nonce": n, "signature": other.sign(n, "social")})
         assert r.status_code == 200 and r.json()["access_token"]
         assert env.wa.sent == []
+
+    async def test_apple_without_a_name_still_opens_the_account(self, env, issuer):
+        """Owner 16-12 (iPhone): «الاسم الكامل يجب أن يكون حرفين» must never
+        stop an Apple account — Apple often sends no name at all."""
+        dev = DeviceKey()
+        n = await nonce(env, dev)
+        now = int(time.time())
+        claims = {"iss": "https://appleid.apple.com", "aud": social_auth.settings.APPLE_BUNDLE_ID,
+                  "sub": "apple-noname", "email": "h7@privaterelay.appleid.com",
+                  "email_verified": "true", "is_private_email": "true",
+                  "nonce": hashlib.sha256(n.encode()).hexdigest(), "iat": now, "exp": now + 600}
+        r = await env.client.post("/auth2/social", json={
+            "provider": "apple", "id_token": issuer.token(claims), "nonce": n, "device": dev.payload()})
+        assert r.status_code == 200, r.text
+        assert r.json()["needs_phone"] and r.json()["name_required"] is False
+        session = r.json()["social_session"]
+        # the path that showed the warning (code by message) and the one without a code
+        r = await env.client.post("/auth2/social/phone/start", json={"social_session": session, "phone_e164": PHONE})
+        assert r.status_code == 200, r.text
+        r = await env.client.post("/auth2/social/phone/complete", json={
+            "social_session": session, "phone_e164": PHONE, **(await proof(env, dev, "social_phone_verify"))})
+        assert r.status_code == 200, r.text
+        assert r.json()["user"]["full_name"] == a2.DEFAULT_NAME
+
+    def test_any_name_is_taken_as_it_is(self):
+        assert a2.social_name("م", None) == "م"
+        assert a2.social_name("  ", "Sara  Ali") == "Sara Ali"
+        assert a2.social_name(None, None, "ali.saleh@example.com") == "ali saleh"
+        assert a2.social_name(None, None, "x1@privaterelay.appleid.com", True) == a2.DEFAULT_NAME
 
     async def test_social_phone_taken(self, env, issuer):
         await register(env, DeviceKey())

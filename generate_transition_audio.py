@@ -122,3 +122,13 @@ bell(s, .40, 329.63, .05, 12, partials=((1, 1), (2, .2)))
 bell(s, 1.98, 523.25, .15, 4.0)
 bell(s, 2.10, 783.99, .12, 3.8)
 save('language_switch.wav', s)
+
+# Language on phones (owner 16-12: «صوت هادئ»): no hum, no ticks — a soft
+# breath of air that rises and settles with the 1.8 s motion, and two quiet
+# warm notes when the new language lands.
+d = 1.8
+s = air(d, 11, lambda t: 500 + 900 * swell(t, d), lambda t: .55 * swell(t, d, 1.8))
+pad(s, .10, 1.55, 220.0, 261.63, .10)
+bell(s, 1.02, 392.00, .11, 4.2, partials=((1, 1), (2, .14)))
+bell(s, 1.20, 523.25, .09, 4.0, partials=((1, 1), (2, .12)))
+save('language_switch_soft.wav', s)

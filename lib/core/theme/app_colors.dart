@@ -8,9 +8,23 @@ class AppColors {
   /// provider and the app root — every widget rebuild then re-reads the
   /// correct palette, so toggling dark/light repaints the whole app.
   /// Brand/semantic colors stay identical in both modes.
+  static bool _wantLight = false;
+  static bool _forcedDark = false;
   static bool _isLight = false;
   static bool get isLightMode => _isLight;
-  static void setLightMode(bool value) => _isLight = value;
+  static void setLightMode(bool value) {
+    _wantLight = value;
+    _isLight = value && !_forcedDark;
+  }
+
+  /// The sign-in screens are always dark. While one of them is on screen the
+  /// palette stays dark whoever sets the mode — the saved theme loading, the
+  /// section changing at sign-out — so the screen can never turn white
+  /// (owner 16-12, iPhone: white sign-in after being signed out).
+  static void setForcedDark(bool value) {
+    _forcedDark = value;
+    _isLight = _wantLight && !_forcedDark;
+  }
 
   // ── Core Palette (identical in both modes) ──
   static const Color primary = Color(0xFFA01530);

@@ -138,6 +138,27 @@ def check_name(name: Optional[str]) -> str:
     return clean
 
 
+DEFAULT_NAME = "مستخدم FYONA"
+
+
+def social_name(given: Optional[str], known: Optional[str], email: Optional[str] = None,
+                private_email: bool = False) -> str:
+    """The name of an account opened with Apple or Google. It is never a
+    reason to stop: Apple gives the name only on the very first sign-in (and
+    lets the person hide it), so whatever is there is taken as it is — even
+    one letter — then the part of a real e-mail before «@», then a plain
+    default the person can change from the profile (owner 16-12)."""
+    for v in (given, known):
+        clean = " ".join((v or "").split())[:200]
+        if clean:
+            return clean
+    if email and not private_email:
+        local = " ".join(email.split("@")[0].replace(".", " ").replace("_", " ").split())[:200]
+        if local:
+            return local
+    return DEFAULT_NAME
+
+
 def parse_device(raw: Optional[dict]) -> dict:
     """Validated device payload: {id, public_key, key_fp, name, model, ...}."""
     if not isinstance(raw, dict):
