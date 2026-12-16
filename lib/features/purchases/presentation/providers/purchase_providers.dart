@@ -5,6 +5,7 @@ import '../../../core_business/data/local_commerce/local_commerce_api.dart';
 import '../../../core_business/presentation/providers/business_ledger_session.dart';
 import '../../data/purchase_api.dart';
 import '../../../sales/domain/sale_totals.dart';
+import '../../../sales/presentation/providers/invoice_defaults.dart';
 
 import '../../../sales/presentation/providers/sale_providers.dart'
     show SaleItem, SalePaymentRow, newIdempotencyKey, businessPaymentRows;
@@ -106,7 +107,7 @@ class PurchaseDraft {
       // A new invoice starts on the cash supplier and the Cash account
       // (owner 15-12): those defaults alone are not something entered.
       (supplier != null && !supplier!.isCash) ||
-      payments.any((p) => p.accountId.isNotEmpty && p.method != 'cash') ||
+      payments.any((p) => p.accountId.isNotEmpty && p.method != 'cash' && !invoiceDefaultAccountIds.contains(p.accountId)) ||
       (notes ?? '').trim().isNotEmpty;
 
   PurchaseDraft copyWith({

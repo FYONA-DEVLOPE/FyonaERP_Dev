@@ -58,12 +58,16 @@ void main() {
       var online = false;
       final registered = <Map>[];
       final restored = <List>[];
+      List? emptySent;
       dio.interceptors.add(InterceptorsWrapper(onRequest: (request, handler) {
         if (!online) {
           return handler.reject(DioException.connectionError(requestOptions: request, reason: 'no network'));
         }
         if (request.method == 'POST' && request.path == '/branches') registered.add(request.data as Map);
-        if (request.path == '/branches/restore-device-branches') restored.add((request.data as Map)['branches'] as List);
+        if (request.path == '/branches/restore-device-branches') {
+          restored.add((request.data as Map)['branches'] as List);
+          emptySent = (request.data as Map)['empty'] as List?;
+        }
         handler.resolve(Response(requestOptions: request, data: {
           'data': {
             if (request.path == '/business/media-transit') 'items': <Map<String, dynamic>>[],
@@ -99,17 +103,25 @@ void main() {
       online = false;
       await expectLater(
         api.restoreDeviceBranches([
-          {'id': 'b-2', 'name': 'الفرع الثاني'},
+          {'id': 'b-2', 'name': 'الفرع الثاني', 'is_default': true},
         ]),
         throwsA(isA<DioException>()),
       );
       online = true;
       await api.flushPendingBranches();
+      // The backup's main branch is still named as such (owner 16-12).
       expect(restored.single, [
-        {'id': 'b-2', 'name': 'الفرع الثاني'},
+        {'id': 'b-2', 'name': 'الفرع الثاني', 'is_default': true},
       ]);
       await api.flushPendingBranches();
       expect(restored, hasLength(1));
+      // Online: the branches with no record here go with the request.
+      await api.restoreDeviceBranches([
+        {'id': 'b-3', 'name': 'الثالث'},
+      ], empty: const [
+        'fresh-main'
+      ]);
+      expect(emptySent, ['fresh-main']);
     },
   );
 

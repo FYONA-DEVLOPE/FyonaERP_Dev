@@ -16,6 +16,7 @@ import '../../../../../core/utils/amount_input_formatter.dart';
 import '../../../../../shared/widgets/business_selection_sheet.dart';
 import '../../../../../features/dashboard/presentation/pages/widgets/business_icon_theme.dart';
 import '../providers/sale_providers.dart';
+import 'invoice_defaults_sheet.dart';
 import 'sale_field.dart';
 import 'sale_section_card.dart';
 import '../../../employees/presentation/providers/employee_providers.dart';
@@ -109,6 +110,20 @@ class SalePaymentSection extends ConsumerWidget {
     const modeTitles = ['salePaidFull', 'salePaidPartial', 'salePaidCredit'];
     return SaleSectionCard(
       titleKey: 'salePayment',
+      // The pencil (owner 16-12): what every new sale invoice starts with.
+      trailing: !allowedModes.contains('full')
+          ? null
+          : InvoiceDefaultsPencil(
+              kind: 'sale',
+              accounts: () => ref.refresh(saleAccountsProvider.future),
+              onSaved: (chosen, row) {
+                final mode = chosen.mode ?? 0;
+                notifier.setPayMode(mode);
+                if (row == null) return;
+                notifier.setCurrencyAndPayments(row.currency, mode == 2 ? const [] : [row]);
+                applySaleInvoiceCurrency(ref, row.currency);
+              },
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

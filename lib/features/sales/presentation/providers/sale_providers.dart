@@ -7,6 +7,7 @@ import '../../../core_business/presentation/providers/business_ledger_session.da
 import '../../data/sales_api.dart';
 import '../../domain/sale_totals.dart';
 import '../../../branches/data/branch_epoch.dart';
+import 'invoice_defaults.dart';
 
 final salesApiProvider = Provider<SalesApi>(
   (ref) => localCommerceApi<SalesApi>(
@@ -276,7 +277,7 @@ class SaleDraft {
       // A new invoice starts on the cash customer and the Cash account
       // (owner 15-12): those defaults alone are not something entered.
       (customer != null && !customer!.isCash) ||
-      payments.any((p) => p.accountId.isNotEmpty && p.method != 'cash') ||
+      payments.any((p) => p.accountId.isNotEmpty && p.method != 'cash' && !invoiceDefaultAccountIds.contains(p.accountId)) ||
       (notes ?? '').trim().isNotEmpty;
 
   SaleDraft copyWith({

@@ -156,7 +156,10 @@ Future<Map<String, dynamic>> businessBackupExtras(BackupRead read) async {
     final rows = await read(branchApiProvider).list().timeout(const Duration(seconds: 6));
     out['branches'] = [
       for (final b in rows)
-        if (b['id'] != null && b['is_archived'] != true) {'id': '${b['id']}', 'name': '${b['name'] ?? ''}'},
+        if (b['id'] != null && b['is_archived'] != true)
+          // The main branch is named (owner 16-12): a restore gives it its
+          // place back whatever happened to the account in between.
+          {'id': '${b['id']}', 'name': '${b['name'] ?? ''}', 'is_default': b['is_default'] == true},
     ];
   } catch (_) {
     // Offline: the next run adds them.

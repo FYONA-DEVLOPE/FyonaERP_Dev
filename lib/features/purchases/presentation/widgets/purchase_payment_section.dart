@@ -15,6 +15,7 @@ import '../../../../../core/utils/amount_input_formatter.dart';
 import '../../../../../shared/widgets/business_selection_sheet.dart';
 import '../../../sales/presentation/providers/sale_providers.dart'
     show SalePaymentRow, SaleItem;
+import '../../../sales/presentation/widgets/invoice_defaults_sheet.dart';
 import '../../../sales/presentation/widgets/sale_field.dart';
 import '../../../sales/presentation/widgets/sale_payment_section.dart'
     show openBankCurrencyPicker;
@@ -92,6 +93,22 @@ class PurchasePaymentSection extends ConsumerWidget {
     const modeTitles = ['salePaidFull', 'salePaidPartial', 'salePaidCredit'];
     return SaleSectionCard(
       titleKey: 'salePayment',
+      // The pencil (owner 16-12): what every new purchase invoice starts
+      // with — its own choice, apart from the sale invoice's.
+      trailing: !allowedModes.contains('full')
+          ? null
+          : InvoiceDefaultsPencil(
+              kind: 'purchase',
+              accounts: () => ref.refresh(purchaseAccountsProvider.future),
+              onSaved: (chosen, row) {
+                final notifier = ref.read(purchaseDraftProvider.notifier);
+                final mode = chosen.mode ?? 0;
+                notifier.setPayMode(mode);
+                if (row == null) return;
+                notifier.setCurrencyAndPayments(row.currency, mode == 2 ? const [] : [row]);
+                applyPurchaseInvoiceCurrency(ref, row.currency);
+              },
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

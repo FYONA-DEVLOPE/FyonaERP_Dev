@@ -379,7 +379,15 @@ async def reset_all_business(
 
     actor = await _require_owner(db, user_id, org_id)
     device = await _reset_device(db, user_id, body)
-    if await qa_business_ledger.contains_registered_ledger(db, UUID(org_id)):
+    from app.core import business_local_mode
+    # Owner 16-12: an account whose every branch lives on its devices (no
+    # per-branch registration) took the other path below — its main branch
+    # was deleted and made again with a NEW id at every reset, so a backup
+    # restored afterwards put its records under a branch that no longer
+    # existed and nothing appeared. It is a device account like the others:
+    # the main branch stays, with its id.
+    has_registered = await qa_business_ledger.contains_registered_ledger(db, UUID(org_id))
+    if has_registered or await business_local_mode.organization_enabled(db, UUID(org_id)):
         # The data lives on the devices: drop what is still on its way and
         # tell every other device of the account (the owner's other phones,
         # each employee's copy of this workspace) to empty its copy. The
@@ -391,7 +399,7 @@ async def reset_all_business(
         registered = (await db.execute(text(
             f"SELECT branch_id, slot FROM {qa_business_ledger.SCOPE_TABLE} "
             "WHERE organization_id = :o ORDER BY slot"
-        ), {"o": UUID(org_id)})).all()
+        ), {"o": UUID(org_id)})).all() if has_registered else []
         keep = {registered[0].branch_id} if registered else set()
         for row in registered[1:]:
             for table in ("public.fyona_qa_directory_scope", qa_business_ledger.SCOPE_TABLE):
@@ -472,12 +480,97 @@ async def _push_reset_notices(db: AsyncSession, notices: list) -> None:
 class RestoredBranch(BaseModel):
     id: UUID
     name: str = Field(min_length=1, max_length=120)
+    # The account's main branch when the backup was made (backups from
+    # 16-12 on say it; older ones are read by name and order).
+    is_default: Optional[bool] = None
 
 
 class RestoreBranchesIn(BaseModel):
     # Every branch the backup knew (owner, 01-12: the third one, «الصافيه»,
     # was cut off when only two were sent).
     branches: List[RestoredBranch] = Field(max_length=200)
+    # Branches of the account that hold no record on the restoring device.
+    empty: List[UUID] = Field(default_factory=list, max_length=200)
+
+
+async def _restore_local_account_branches(db: AsyncSession, org: UUID,
+                                          body: RestoreBranchesIn) -> dict:
+    """The branches of a backup, for an account whose every branch lives on
+    its devices: each missing one comes back with the id it had.
+
+    The main branch too (owner 16-12): resets before this date replaced it
+    with a new, empty one under another id, and the backup's records belong
+    to the old id. That replacement — made by the reset, absent from the
+    backup, empty on the restoring device — gives its place back to the
+    backup's main branch. A replacement that already has records stays as
+    an ordinary branch; nothing is ever deleted with records in it."""
+    from app.domain.services import business_reset_events as resets
+    from app.domain.services.branch_service import clean_branch_name
+
+    rows = list((await db.execute(select(Branch).where(
+        Branch.organization_id == org))).scalars().all())
+    here = {b.id: b for b in rows}
+    wanted = {b.id for b in body.branches}
+    missing = []
+    for b in body.branches:
+        if b.id in here:
+            continue
+        other = (await db.execute(select(Branch.organization_id).where(
+            Branch.id == b.id))).scalar_one_or_none()
+        if other is not None:
+            raise HTTPException(403, detail="غير مصرح")
+        missing.append(b)
+    current = next((b for b in rows if b.is_default), None)
+    event = await resets.latest(db, org)
+    made = getattr(current, "created_at", None)
+    if made is not None and made.tzinfo is None:
+        from datetime import timezone
+        made = made.replace(tzinfo=timezone.utc)
+    replaced = (
+        current is not None and current.id not in wanted and bool(missing)
+        and event is not None and event.get("at_ts") and made is not None
+        and made.timestamp() >= float(event["at_ts"]) - 300)
+    main = None
+    if replaced or current is None:
+        main = (next((b for b in missing if b.is_default), None)
+                or next((b for b in missing if current is not None and
+                         (clean_branch_name(b.name) or b.name) == current.name), None)
+                or missing[0] if missing else None)
+    removed = None
+    if main is not None and current is not None:
+        current.is_default = False
+        if current.id in set(body.empty):
+            await lifecycle._purge(db, org, current, keep_memberships=False)
+            await lifecycle._delete_branch_row(db, current.id)
+            removed = current.id
+            here.pop(current.id, None)
+        await db.flush()
+    if main is not None and current is not None and removed is None:
+        # It has records: it stays, and leaves its name to the main branch.
+        taken = {b.name for b in here.values() if b.id != current.id}
+        base, n = current.name, 2
+        if base == (clean_branch_name(main.name) or main.name):
+            while f"{base} {n}" in taken:
+                n += 1
+            current.name = f"{base} {n}"
+            await db.flush()
+    names = {b.name for b in here.values()}
+    restored = [str(b.id) for b in body.branches if b.id in here]
+    for b in missing:
+        base = clean_branch_name(b.name) or b.name
+        name, n = base, 2
+        while name in names:
+            name = f"{base} {n}"
+            n += 1
+        names.add(name)
+        db.add(Branch(id=b.id, organization_id=org, name=name,
+                      is_default=main is not None and b.id == main.id,
+                      is_active=True, is_archived=False))
+        await db.flush()
+        restored.append(str(b.id))
+    return {"branches": restored,
+            "main": str(main.id) if main is not None else None,
+            "removed": str(removed) if removed is not None else None}
 
 
 @router.post("/restore-device-branches", summary="إرجاع فروع الجهاز من نسخة احتياطية")
@@ -494,11 +587,15 @@ async def restore_device_branches(
     they were made). Branches that exist are left as they are."""
     owner = await _require_owner(db, user_id, org_id)
     org = UUID(org_id)
-    if not await qa_business_ledger.contains_registered_ledger(db, org):
+    from app.core import business_local_mode
+    whole = None
+    if await business_local_mode.organization_enabled(db, org):
+        whole = await _restore_local_account_branches(db, org, body)
+    elif not await qa_business_ledger.contains_registered_ledger(db, org):
         raise HTTPException(409, detail="لا يوجد دفتر أعمال على الجهاز")
     from app.domain.services.branch_service import clean_branch_name
     restored = []
-    for b in body.branches:
+    for b in ([] if whole is not None else body.branches):
         branch = (await db.execute(select(Branch).where(Branch.id == b.id))).scalar_one_or_none()
         if branch is not None and branch.organization_id != org:
             raise HTTPException(403, detail="غير مصرح")
@@ -538,6 +635,10 @@ async def restore_device_branches(
                 await _push_invitation(db, invitation, base_url=str(request.base_url))
             except Exception:
                 pass
+    if whole is not None:
+        from app.core import relay_wake
+        await relay_wake.notify(relay_wake.business_key(org_id))
+        return ok({**whole, "employees_invited": len(invitations)})
     return ok({"branches": restored, "employees_invited": len(invitations)})
 
 

@@ -451,6 +451,29 @@ extension BusinessSyncEngine on DirectoryDatabase {
         return out;
       });
 
+  /// The branches something was really done in: a record other than what
+  /// every new branch starts with (its empty cash accounts, their commands
+  /// and the sync bookkeeping). Owner 16-12: the empty main branch a reset
+  /// had made gives its place back to the backup's main branch.
+  Future<Set<String>> branchesWithActivity() => _transactionRaw((txn) async {
+        final out = <String>{};
+        final tables = [
+          for (final r in await txn.rawQuery(
+              "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'android_%'"))
+            r['name'] as String,
+        ];
+        for (final t in tables) {
+          if (t == BusinessLedger._commands || t == BusinessLedger._policy || t.startsWith('business_sync_')) continue;
+          final cols = await txn.rawQuery('PRAGMA table_info("$t")');
+          if (!cols.any((c) => c['name'] == 'branch_id')) continue;
+          final where = t == BusinessLedger._accounts ? ' AND balance_minor != 0' : '';
+          for (final r in await txn.rawQuery('SELECT DISTINCT branch_id AS b FROM "$t" WHERE branch_id IS NOT NULL$where')) {
+            out.add('${r['b']}');
+          }
+        }
+        return out;
+      });
+
   /// Who appears as the author of the operations made on this device.
   Future<void> syncSetAuthor({required String userId, required String name}) =>
       _transactionRaw((txn) async {

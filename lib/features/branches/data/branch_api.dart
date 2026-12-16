@@ -587,16 +587,30 @@ class BranchApi {
 
   /// A whole-account backup restored after a reset: its branches (id and
   /// name) come back on the server with the same ids.
-  Future<void> restoreDeviceBranches(List<Map<String, dynamic>> branches) async {
-    if (branches.isEmpty) return;
-    final rows = [for (final b in branches) {'id': b['id'], 'name': b['name']}];
+  ///
+  /// [empty]: the account's branches that hold no record on this device.
+  /// Answer: `main` — the backup's main branch when it took its place back
+  /// (owner 16-12: a reset had replaced it with a new empty one, so the
+  /// restored records were under a branch that no longer existed and
+  /// nothing appeared), `removed` — that empty replacement.
+  Future<Map<String, dynamic>> restoreDeviceBranches(List<Map<String, dynamic>> branches,
+      {List<String> empty = const []}) async {
+    if (branches.isEmpty) return const {};
+    final rows = [
+      for (final b in branches)
+        {'id': b['id'], 'name': b['name'], if (b['is_default'] is bool) 'is_default': b['is_default']},
+    ];
+    Map<String, dynamic> answer = const {};
     try {
-      await _client.post('/branches/restore-device-branches', data: {
+      final r = await _client.post('/branches/restore-device-branches', data: {
         // Every branch of the backup (owner, 01-12: only two were sent, so
         // the third branch «الصافيه» never came back); the server brings back
         // the missing ones and leaves the others as they are.
         'branches': rows,
+        if (empty.isNotEmpty) 'empty': empty,
       });
+      final d = _data(r);
+      if (d is Map) answer = Map<String, dynamic>.from(d);
     } catch (e) {
       // Owner 15-12: a backup restored while the server could not be
       // reached brought the records back but never their branches — the
@@ -614,6 +628,7 @@ class BranchApi {
       final sp = await SharedPreferences.getInstance();
       await sp.remove(_branchRestoreKey + _scope);
     } catch (_) {}
+    return answer;
   }
 
   /// The branches of a restored backup that still wait for the server

@@ -14,6 +14,7 @@ import '../../../features/personal/domain/services/backup_service.dart';
 import '../../../features/personal/di/personal_providers.dart';
 import '../../../features/branches/data/branch_epoch.dart';
 import '../../../features/branches/data/branch_api.dart';
+import '../../../features/branches/data/branch_scope.dart';
 import '../../../features/ai/domain/agent/chat_persistence.dart';
 import '../../../features/core_business/data/local_directory/directory_database.dart';
 import '../../../features/core_business/data/local_directory/directory_scope.dart';
@@ -452,9 +453,21 @@ class _BusinessBackupHomeState extends ConsumerState<BusinessBackupHome> {
           for (final b in (copy.extras?['branches'] as List?) ?? const [])
             if (b is Map) Map<String, dynamic>.from(b),
         ];
+        String? mainBack;
         if (branches.isNotEmpty) {
           try {
-            await _box.read(branchApiProvider).restoreDeviceBranches(branches);
+            // The branches with no record here: a main branch a reset made
+            // in place of the backup's one gives that place back.
+            var empty = const <String>[];
+            try {
+              final used = await _box.read(directoryPilotStoreProvider).withSync(scope, (db) => db.branchesWithActivity());
+              empty = [
+                for (final b in await _box.read(branchApiProvider).list())
+                  if (b['id'] != null && !used.contains('${b['id']}')) '${b['id']}',
+              ];
+            } catch (_) {}
+            final answer = await _box.read(branchApiProvider).restoreDeviceBranches(branches, empty: empty);
+            if (answer['main'] != null) mainBack = '${answer['main']}';
           } catch (e) {
             // This device still works on the account of before a reset
             // (owner 15-12: «restored» and nothing changed — the branches
@@ -478,6 +491,12 @@ class _BusinessBackupHomeState extends ConsumerState<BusinessBackupHome> {
           onProgress: stage,
         );
         await _restoreSara(copy.extras?['sara_business']);
+        if (mainBack != null && mainBack != BranchScope.branchId) {
+          // The screens open on the main branch that came back.
+          try {
+            await _box.read(branchApiProvider).select(branchId: mainBack);
+          } catch (_) {}
+        }
         // The account's other devices (phones, computers, employees) take
         // the restored data as a fresh full copy.
         await announceBusinessRestore(scope.workspace.storageId);

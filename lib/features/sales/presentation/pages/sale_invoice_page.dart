@@ -111,37 +111,43 @@ class _SaleInvoicePageState extends ConsumerState<SaleInvoicePage>
       final notifier = ref.read(saleDraftProvider.notifier);
       if (needParty) notifier.setCustomer(SaleCustomer.cash);
       if (first.payMode != null) return;
-      notifier.setPayMode(0);
       final place = _placeNow();
+      // What the merchant chose with the pencil beside «الدفع» (16-12);
+      // nothing chosen: paid in full into the Cash account.
+      final chosen = await loadInvoiceDefaults('sale', place);
+      if (!mounted || place != _placeNow() || ref.read(saleDraftProvider).payMode != null) return;
+      final mode = chosen.mode ?? 0;
+      notifier.setPayMode(mode);
       List<Map<String, String>> accounts = const [];
       try {
         accounts = await ref.read(saleAccountsProvider.future);
       } catch (_) {}
       if (!mounted || place != _placeNow()) return;
       final now = ref.read(saleDraftProvider);
-      if (now.payMode != 0 ||
+      if (now.payMode != mode ||
           now.currency.isNotEmpty ||
           now.payments.any((p) => p.accountId.isNotEmpty)) {
         return;
       }
-      final row = await defaultCashRow(accounts, place);
+      final row = await defaultPaymentRow(accounts, place, 'sale', chosen);
       if (!mounted || place != _placeNow()) return;
       final again = ref.read(saleDraftProvider);
-      if (again.payMode != 0 ||
+      if (again.payMode != mode ||
           again.currency.isNotEmpty ||
           again.payments.any((p) => p.accountId.isNotEmpty)) {
         return;
       }
       if (row == null) {
         // No Cash account in this branch: the account field waits, empty.
-        if (again.payments.isEmpty) {
+        if (mode != 2 && again.payments.isEmpty) {
           notifier.setPayments(const [
             SalePaymentRow(accountId: '', accountName: '', amount: 0),
           ]);
         }
         return;
       }
-      notifier.setCurrencyAndPayments(row.currency, [row]);
+      // Credit: no payment row, the invoice is in the account's currency.
+      notifier.setCurrencyAndPayments(row.currency, mode == 2 ? const [] : [row]);
       applySaleInvoiceCurrency(ref, row.currency);
     } finally {
       _defaulting = false;
@@ -626,7 +632,7 @@ class _ExtraOptionsState extends ConsumerState<_ExtraOptions> {
                     Expanded(
                       child: SaleField(
                         value: _kindLabel(draft.discountType),
-                        placeholder: l10n.translate('saleTapToSelect'),
+                        placeholder: l10n.translate('saleDiscountKindHint'),
                         onTap: () => _pickKind(
                           context,
                           'saleHeaderDiscount',
@@ -661,7 +667,7 @@ class _ExtraOptionsState extends ConsumerState<_ExtraOptions> {
                     Expanded(
                       child: SaleField(
                         value: _kindLabel(draft.taxType),
-                        placeholder: l10n.translate('saleTapToSelect'),
+                        placeholder: l10n.translate('saleTaxKindHint'),
                         onTap: () => _pickKind(
                           context,
                           'saleTax',
