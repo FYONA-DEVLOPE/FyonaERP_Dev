@@ -104,7 +104,11 @@ class WhatsNewInfo {
 class UpdateCheck {
   final AppUpdateInfo? update;
   final WhatsNewInfo? whatsNew;
-  const UpdateCheck(this.update, this.whatsNew);
+
+  /// Where the app's experience reports go (`{url, key, window_s}`), or null
+  /// when they are switched off.
+  final Object? experience;
+  const UpdateCheck(this.update, this.whatsNew, [this.experience]);
 }
 
 typedef UpdateFetcher = Future<Map<String, dynamic>> Function(
@@ -180,6 +184,7 @@ class AppUpdateService {
       return UpdateCheck(
         update != null && update.build > build ? update : null,
         WhatsNewInfo.fromJson(data['whats_new']),
+        data['experience'],
       );
     } catch (_) {
       return null;

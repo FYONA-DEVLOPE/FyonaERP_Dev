@@ -1,6 +1,7 @@
 import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
+import 'package:fyona_flutter/core/update/update_gate.dart' show PendingUpdateButton;
 import 'package:fyona_flutter/shared/widgets/fyona_dev_credit.dart';
 import '../../../../core/utils/app_restart.dart';
 import 'package:fyona_flutter/features/subscription/presentation/widgets/apple_store_section.dart' show fyonaPrivacyUrl;
@@ -499,8 +500,11 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             // the connection dot in the header already shows its state.
             _buildBackupSection(isOnline),
           ],
+          // An optional update not installed yet (nothing when there is none).
+          const SizedBox(height: 18),
+          const PendingUpdateButton(),
           if (!_employee) ...[
-            const SizedBox(height: 28),
+            const SizedBox(height: 10),
             _buildLogoutButton(),
           ],
           const SizedBox(height: 10),

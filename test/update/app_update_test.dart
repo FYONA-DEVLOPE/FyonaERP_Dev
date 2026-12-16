@@ -26,11 +26,15 @@ class _Host extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) => Scaffold(
         body: Center(
-          child: ElevatedButton(
-            key: const Key('go'),
-            onPressed: () => runUpdateGate(context, ref, buildOverride: appBuild, platformOverride: 'android', probe: probe),
-            child: const Text('go'),
-          ),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            ElevatedButton(
+              key: const Key('go'),
+              onPressed: () => runUpdateGate(context, ref, buildOverride: appBuild, platformOverride: 'android', probe: probe),
+              child: const Text('go'),
+            ),
+            // as at the end of the profile
+            const SizedBox(width: 360, child: PendingUpdateButton()),
+          ]),
         ),
       );
 }
@@ -92,6 +96,34 @@ void main() {
     resetUpdateGateForTest();
     await pump(t, (_, _, _) async => reply(update: _rel), 6193);
     expect(find.byKey(const Key('update-optional')), findsNothing);
+  });
+
+  testWidgets('optional and not installed: «التحديثات» waits in the profile, opens the details, leaves once updated', (t) async {
+    await pump(t, (_, _, _) async => reply(), 6193);
+    expect(find.byKey(const Key('profile-updates')), findsNothing); // nothing to install
+    resetUpdateGateForTest();
+    await pump(t, (_, _, _) async => reply(update: _rel), 6193);
+    await t.tap(find.byKey(const Key('update-later')));
+    await t.pumpAndSettle(const Duration(seconds: 1));
+    // put off — the button stays, and brings the same details back
+    expect(find.byKey(const Key('profile-updates')), findsOneWidget);
+    expect(find.text('التحديثات'), findsOneWidget);
+    await t.tap(find.byKey(const Key('profile-updates')));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.byKey(const Key('update-optional')), findsOneWidget);
+    expect(find.text('أسرع'), findsOneWidget);
+    await t.tap(find.byKey(const Key('update-later')));
+    await t.pumpAndSettle(const Duration(seconds: 1));
+    // the newer copy is running now: the server offers nothing → no button
+    resetUpdateGateForTest();
+    await pump(t, (_, _, _) async => reply(), 6200);
+    expect(find.byKey(const Key('profile-updates')), findsNothing);
+  });
+
+  testWidgets('a required update never becomes a profile button', (t) async {
+    await pump(t, (_, _, _) async => reply(update: {..._rel, 'kind': 'forced'}), 6193);
+    expect(find.byKey(const Key('update-forced')), findsOneWidget);
+    expect(find.byKey(const Key('profile-updates')), findsNothing);
   });
 
   testWidgets('forced: no «later», back does not close it', (t) async {

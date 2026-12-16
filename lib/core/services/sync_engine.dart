@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:fyona_flutter/core/experience/experience_monitor.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../database/database_helper.dart';
@@ -183,6 +184,7 @@ class SyncEngine {
       }
     } catch (e) {
       SyncLogger.error('processQueue', e);
+      ExperienceMonitor.I.problem('sync_fail', screen: '*', action: 'queue');
       _updateStatus(SyncState.syncError);
     } finally {
       _isSyncing = false;
@@ -351,6 +353,7 @@ class SyncEngine {
         _updateStatus(SyncState.offline);
       } else {
         SyncLogger.error('dispatch', e, {'op': op.operationId});
+        ExperienceMonitor.I.problem('sync_fail', screen: '*', action: entityType);
         await SyncOutbox.markFailed(op.id, e.toString());
       }
     }

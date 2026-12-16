@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../desktop/desktop_edition.dart';
+import '../experience/experience_monitor.dart';
 import '../network/api_client.dart';
 import '../theme/app_colors.dart';
 import 'app_update_service.dart';
@@ -77,11 +78,18 @@ Future<void> runUpdateGate(BuildContext context, WidgetRef ref,
   final platform = platformOverride ?? updatePlatform();
   if (platform == null) return;
   try {
-    final build = buildOverride ?? int.tryParse((await PackageInfo.fromPlatform()).buildNumber) ?? 0;
+    final pkg = buildOverride == null ? await PackageInfo.fromPlatform() : null;
+    final build = buildOverride ?? int.tryParse(pkg!.buildNumber) ?? 0;
     if (build <= 0) return;
     final svc = ref.read(appUpdateServiceProvider);
     await svc.recordLaunch(build);
     final res = await svc.check(platform: platform, build: build);
+    if (res != null && pkg != null) {
+      // The server's word on the experience reports: where they go, or off.
+      ExperienceMonitor.I
+        ..identify(version: pkg.version, installId: await svc.installId())
+        ..configure(res.experience);
+    }
     if (res == null || !context.mounted) return; // offline / error: nothing
     if (await svc.whatsNewDue(build)) {
       final w = res.whatsNew;
@@ -91,9 +99,18 @@ Future<void> runUpdateGate(BuildContext context, WidgetRef ref,
       await svc.markWhatsNewShown(); // answered by the server: never again
     }
     final u = res.update;
-    if (u == null || !context.mounted || await svc.snoozed(u)) return;
+    if (u == null) {
+      ref.read(pendingOptionalUpdateProvider.notifier).state = null;
+      return;
+    }
+    if (!context.mounted) return;
     final route = await probe(platform, u);
-    if (route == null || !context.mounted || _promptOpen) return;
+    // An optional update the user has not installed stays reachable from the
+    // end of the profile («التحديثات») until it is installed (owner 16-12).
+    ref.read(pendingOptionalUpdateProvider.notifier).state =
+        route == null || u.forced ? null : PendingUpdate(u, route);
+    if (route == null || !context.mounted || _promptOpen || await svc.snoozed(u)) return;
+    if (!context.mounted) return;
     _promptOpen = true;
     try {
       await showUpdatePrompt(context, ref, u, route);
@@ -102,6 +119,89 @@ Future<void> runUpdateGate(BuildContext context, WidgetRef ref,
     }
   } catch (_) {
     // Never let the update check disturb the app.
+  }
+}
+
+/// An optional update that waits for the user, with the way to install it.
+class PendingUpdate {
+  const PendingUpdate(this.info, this.route);
+  final AppUpdateInfo info;
+  final UpdateRoute route;
+}
+
+/// Null when there is nothing to install, when the update is required (its
+/// own window cannot be left), or once the newer copy is running.
+final pendingOptionalUpdateProvider = StateProvider<PendingUpdate?>((_) => null);
+
+/// «التحديثات» at the end of the profile: shown only while an optional
+/// update waits. It opens the same burgundy window with the details.
+class PendingUpdateButton extends ConsumerWidget {
+  const PendingUpdateButton({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pending = ref.watch(pendingOptionalUpdateProvider);
+    if (pending == null) return const SizedBox.shrink();
+    final ar = _ar(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Material(
+        key: const Key('profile-updates'),
+        color: Colors.transparent,
+        child: Ink(
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.topRight,
+              end: Alignment.bottomLeft,
+              colors: [Color(0xFFC01838), AppColors.primary, Color(0xFF7A1020)],
+            ),
+            borderRadius: BorderRadius.circular(16),
+            boxShadow: [BoxShadow(color: AppColors.primary.withAlpha(70), blurRadius: 14, offset: const Offset(0, 6))],
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () async {
+              if (_promptOpen) return;
+              _promptOpen = true;
+              try {
+                await showUpdatePrompt(context, ref, pending.info, pending.route);
+              } finally {
+                _promptOpen = false;
+              }
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+              child: Row(children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(color: Colors.white.withAlpha(34), borderRadius: BorderRadius.circular(12)),
+                  alignment: Alignment.center,
+                  child: const Icon(Icons.download_for_offline_rounded, color: Colors.white, size: 21),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(ar ? 'التحديثات' : 'Updates',
+                        style: const TextStyle(fontFamily: 'Cairo', color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
+                    Text(ar ? 'إصدار جديد ${pending.info.version} — اضغط لرؤية التفاصيل والتحديث' : 'New version ${pending.info.version} — tap for details and update',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontFamily: 'Cairo', color: Colors.white.withAlpha(225), fontSize: 11.5)),
+                  ]),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(9)),
+                  child: Text(ar ? 'جديد' : 'New',
+                      style: const TextStyle(fontFamily: 'Cairo', color: AppColors.primaryDark, fontWeight: FontWeight.w800, fontSize: 11)),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

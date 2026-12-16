@@ -140,6 +140,39 @@ async def test_upload_publishes_a_required_update(env, monkeypatch, tmp_path):
         u = (await c.get("/app/update", params={"platform": platform, "build": 21})).json()["data"]["update"]
         assert u["kind"] == "forced" and u["file_ext"] == ext and u["build"] == 22
     assert (await c.get("/app/update", params={"platform": "windows", "build": 6232})).json()["data"]["update"] is None
+    # owner 16-12: the users' computer edition may be optional; the admin app never is
+    r = await c.post("/admin/app-releases/upload", headers=h, data={"notes_ar": "تحسينات", "kind": "optional"},
+                     files={"package": ("FYONA-ERP-Setup-1.4.141-6240.exe", b"MZ" + b"\2" * 99, "application/octet-stream")})
+    assert r.status_code == 200 and r.json()["data"]["release"]["kind"] == "optional", r.text
+    assert (await c.get("/app/update", params={"platform": "windows", "build": 6232})).json()["data"]["update"]["kind"] == "optional"
+    r = await c.post("/admin/app-releases/upload", headers=h, data={"notes_ar": "أدمن", "kind": "optional"},
+                     files={"package": ("FYONA_Control_Setup-1.7.9-23.exe", b"MZ9", "application/octet-stream")})
+    assert r.json()["data"]["release"]["kind"] == "forced"
+    assert (await c.post("/admin/app-releases/upload", headers=h, data={"notes_ar": "x", "kind": "sometimes"},
+                         files={"package": ("FYONA-ERP-Setup-1.4.142-6241.exe", b"MZ", "application/octet-stream")})).status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_experience_reports_are_set_by_the_admin_and_handed_to_the_users_app_only(env, monkeypatch):
+    await register(env, DeviceKey())
+    c = env.client
+    q = {"platform": "android", "build": 6100}
+    assert (await c.get("/app/update", params=q)).json()["data"]["experience"] is None     # nothing set: nothing sent
+    body = {"enabled": True, "url": "https://control.example/ingest/v1/client", "key": "app-id-1", "window_s": 900}
+    assert (await c.put("/admin/experience-reports", json=body)).status_code in (401, 403)
+    h = await _as_admin(env, monkeypatch)
+    assert (await c.put("/admin/experience-reports", headers=h, json={**body, "url": "http://plain"})).status_code == 400
+    r = await c.put("/admin/experience-reports", headers=h, json=body)
+    assert r.status_code == 200, r.text
+    # the admin side reads back a fingerprint of the key, never the key
+    seen = (await c.get("/admin/experience-reports", headers=h)).json()["data"]
+    assert seen["enabled"] is True and seen["key_id"] and "key" not in seen
+    assert (await c.get("/app/update", params=q)).json()["data"]["experience"] == {
+        "url": body["url"], "key": "app-id-1", "window_s": 900}
+    assert "experience" not in (await c.get("/app/update", params={"platform": "admin_windows", "build": 1})).json()["data"]
+    # switched off from the admin app: the next check tells every device to stop
+    await c.put("/admin/experience-reports", headers=h, json={**body, "enabled": False})
+    assert (await c.get("/app/update", params=q)).json()["data"]["experience"] is None
 
 
 @pytest.mark.asyncio

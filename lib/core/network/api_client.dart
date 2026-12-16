@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/experience/experience_monitor.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import '../media/r2_relay.dart';
 import 'dart:async';
@@ -213,6 +214,11 @@ final dioProvider = Provider<Dio>((ref) {
         ? BusinessResetNotice.fromError(e.response?.data)
         : null;
     if (notice != null) unawaited(RemoteBusinessReset.handle(notice));
+    // The server itself failed the request (500, not «away» 502–504 which
+    // the app treats as offline): one count for the monitoring centre.
+    if (e.response?.statusCode == 500) {
+      ExperienceMonitor.I.loadFailed(e.requestOptions.method, e.requestOptions.uri.path);
+    }
     handler.next(e);
   }));
   if (DirectoryPilotBuild.enabled) {

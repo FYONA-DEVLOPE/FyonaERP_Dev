@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'package:fyona_flutter/core/experience/experience_monitor.dart';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -293,6 +294,11 @@ class BackupService {
     await dir.create(recursive: true);
     try {
       return await _run(db, state, extras, newSet, dir, failed);
+    } catch (_) {
+      // The run itself broke (not a destination that is away — those are
+      // reported in [failed]): counted, then raised exactly as before.
+      ExperienceMonitor.I.problem('backup_fail', screen: '*');
+      rethrow;
     } finally {
       if (await dir.exists()) await dir.delete(recursive: true);
     }

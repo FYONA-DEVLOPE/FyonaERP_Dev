@@ -1,4 +1,5 @@
 import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
+import 'package:fyona_flutter/core/experience/experience_monitor.dart';
 import 'package:fyona_flutter/core/desktop/desk_background.dart';
 import 'core/logging/release_output.dart';
 import 'package:fyona_flutter/features/subscription/presentation/providers/apple_iap_provider.dart';
@@ -227,14 +228,23 @@ Future<void> main() async {
       StartupLogger.log('FLUTTER_ERROR_SUPPRESSED', details.exception.toString());
       return;
     }
+    ExperienceMonitor.I.error(details.exception, details.stack);
     FlutterError.presentError(details);
   };
+  // Errors outside the framework (async work): counted for the monitoring
+  // centre, then handled exactly as before (false = not swallowed here).
+  PlatformDispatcher.instance.onError = (error, stack) {
+    ExperienceMonitor.I.error(error, stack);
+    return false;
+  };
+  ExperienceMonitor.I.start();
 
   // A build failure must never leave a BLIND black screen. Show a calm, on-brand
   // fallback with a short code so the user can report the exact issue instead of
   // staring at a black page; the full detail is logged for support.
   ErrorWidget.builder = (FlutterErrorDetails details) {
     StartupLogger.error('ERROR_WIDGET', details.exception, details.stack);
+    ExperienceMonitor.I.error(details.exception, details.stack, screenLost: true);
     // Guarded to never itself throw (no Directionality/MediaQuery/Theme
     // dependency): a fallback that crashes would just be black again.
     return Directionality(

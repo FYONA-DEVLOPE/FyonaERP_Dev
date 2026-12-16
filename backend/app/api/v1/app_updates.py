@@ -119,7 +119,10 @@ async def check_update(
 ):
     if platform not in PLATFORMS:
         raise HTTPException(400, detail="منصة غير معروفة")
-    return ok(decide(await _load(db), platform, build, install_id))
+    out = decide(await _load(db), platform, build, install_id)
+    if not platform.startswith("admin_"):
+        out["experience"] = await experience_for_app(db)
+    return ok(out)
 
 
 @router.get("/app/update/package/{release_id}")
@@ -356,13 +359,20 @@ async def upload_release(
     package: UploadFile = File(...),
     notes_ar: str = Form("", max_length=8000),
     notes_en: str = Form("", max_length=8000),
+    kind: str = Form("forced", max_length=20),
     db: AsyncSession = Depends(get_db),
     _=Depends(require_admin_perm("admin_controls", "update")),
 ):
     """Upload the build file, write what changed (one change per line),
-    publish. Always a required update: every older copy stops at the update
-    window until it has installed this one."""
+    publish. The admin app is always a required update: every older copy
+    stops at the update window until it has installed this one. The users'
+    computer edition may be published as optional (owner 16-12): it then
+    waits in the profile under «التحديثات» until the user installs it."""
     found = detect_package(package.filename or "")
+    if kind not in KINDS:
+        raise HTTPException(400, detail="نوع التحديث غير معروف")
+    if found["platform"].startswith("admin_"):
+        kind = "forced"
     notes = _bullets(notes_ar)
     if not notes:
         raise HTTPException(400, detail="اكتب وصف التعديلات — كل تعديل في سطر")
@@ -373,12 +383,66 @@ async def upload_release(
     rid = uuid.uuid4().hex[:12]
     pkg = await _store(package, rid, found["ext"])
     rel = {"id": rid, "platform": found["platform"], "version": found["version"], "build": found["build"],
-           "kind": "forced", "notes_ar": notes, "notes_en": _bullets(notes_en), "rollout": 100,
+           "kind": kind, "notes_ar": notes, "notes_en": _bullets(notes_en), "rollout": 100,
            "status": "active", "store_url": None, "created_at": _now(), "package": pkg}
     rows = await _load(db)
     rows.append(rel)
     await _save(db, rows)
     return ok({"release": rel, "app": found["app"]})
+
+
+# ── experience reports: where the app sends its summaries ───────────────────
+#
+# The app carries no address or key for the monitoring server. Both are set
+# here by the admin server and handed to the app with its update check, so the
+# reports are switched on or off for every device without a new build. The
+# summaries are counters about the app itself (screens, freezes, failures) —
+# never names, amounts or anything a user typed — and go straight from the
+# device to the monitoring server; nothing of them is stored here.
+
+EXPERIENCE_KEY = "app_experience_reports_v1"
+
+
+class ExperienceIn(BaseModel):
+    enabled: bool
+    url: str = Field("", max_length=300)
+    key: str = Field("", max_length=200)
+    window_s: int = Field(900, ge=60, le=3600)
+
+
+async def _experience(db: AsyncSession) -> dict:
+    v = await AdminSettingsService(db)._get_json(EXPERIENCE_KEY, {})
+    return v if isinstance(v, dict) else {}
+
+
+async def experience_for_app(db: AsyncSession) -> Optional[dict]:
+    v = await _experience(db)
+    if not v.get("enabled") or not v.get("url") or not v.get("key"):
+        return None
+    return {"url": v["url"], "key": v["key"], "window_s": int(v.get("window_s") or 900)}
+
+
+def _experience_public(v: dict) -> dict:
+    import hashlib
+    key = str(v.get("key") or "")
+    return {"enabled": bool(v.get("enabled")), "url": v.get("url") or "", "window_s": int(v.get("window_s") or 900),
+            "key_id": hashlib.sha256(key.encode()).hexdigest()[:12] if key else ""}
+
+
+@router.get("/admin/experience-reports")
+async def get_experience(db: AsyncSession = Depends(get_db), _=Depends(require_admin_perm("admin_controls", "read"))):
+    return ok(_experience_public(await _experience(db)))
+
+
+@router.put("/admin/experience-reports")
+async def set_experience(body: ExperienceIn, db: AsyncSession = Depends(get_db),
+                         _=Depends(require_admin_perm("admin_controls", "update"))):
+    url = body.url.strip()
+    if url and not url.startswith("https://"):
+        raise HTTPException(400, detail="عنوان التقارير يجب أن يبدأ بـ https://")
+    v = {"enabled": body.enabled, "url": url, "key": body.key.strip(), "window_s": body.window_s}
+    await AdminSettingsService(db)._set_json(EXPERIENCE_KEY, v)
+    return ok(_experience_public(v))
 
 
 # ── one sync rule on every device ───────────────────────────────────────────

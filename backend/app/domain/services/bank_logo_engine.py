@@ -634,6 +634,14 @@ async def institution(conn: AsyncConnection, inst_id: str) -> Optional[dict]:
     return dict(row) if row else None
 
 
+def _upsert(conn: AsyncConnection):
+    if conn.dialect.name == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert
+    else:
+        from sqlalchemy.dialects.sqlite import insert
+    return insert(logo_cache)
+
+
 async def logo(conn: AsyncConnection, inst_id: str, *, client=None) -> Optional[dict]:
     """{sha, png, source} for a verified logo, or None. One fetch per
     institution at a time; the result (also «none») is cached."""
@@ -664,11 +672,13 @@ async def logo(conn: AsyncConnection, inst_id: str, *, client=None) -> Optional[
             return {"sha": row["sha"], "png": row["png"], "source": row["source"]}
         else:
             values.update(status="none", png=None, sha=None, source=None, source_url=None)
-        if row is None:
-            await conn.execute(logo_cache.insert().values(institution_id=inst_id, **values))
-        else:
-            await conn.execute(logo_cache.update().where(
-                logo_cache.c.institution_id == inst_id).values(**values))
+        # One statement that stores the result whether or not the row exists.
+        # The row read above may be stale by now: another worker (a second
+        # server process, where the lock above does not reach) can have
+        # stored this institution while this request was looking for the
+        # logo, and a plain insert then failed on the primary key (500).
+        await conn.execute(_upsert(conn).values(institution_id=inst_id, **values)
+                           .on_conflict_do_update(index_elements=["institution_id"], set_=values))
         if values["status"] == "ok":
             return {"sha": values["sha"], "png": values["png"], "source": values["source"]}
         return None

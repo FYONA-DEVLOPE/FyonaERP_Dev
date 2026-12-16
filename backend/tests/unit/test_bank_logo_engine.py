@@ -312,3 +312,20 @@ def test_backend_and_app_ship_the_same_directory():
     a = json.loads((root / "assets/banks/bank_directory.json").read_text(encoding="utf-8"))
     b = json.loads((root / "backend/app/data/bank_directory.json").read_text(encoding="utf-8"))
     assert a == b
+
+
+async def test_another_worker_storing_the_same_logo_meanwhile_is_not_an_error(conn, monkeypatch):
+    """Production 16-12: two server processes looked for the same bank's logo
+    at once; the second one's plain insert broke on the primary key (500)."""
+    async def other_worker_wins(e, client):
+        # the second process stores its answer while this one is still looking
+        await conn.execute(eng.logo_cache.insert().values(
+            institution_id=KURAIMI, status="none", checked_us=1))
+        return _png(), "appstore", "https://is1.example.test/0/"
+
+    monkeypatch.setattr(eng, "_discover", other_worker_wins)
+    got = await eng.logo(conn, KURAIMI)
+    assert got and got["source"] == "appstore"
+    monkeypatch.setattr(eng, "_discover", lambda e, client: (_ for _ in ()).throw(AssertionError("cached")))
+    again = await eng.logo(conn, KURAIMI)
+    assert again and again["sha"] == got["sha"]

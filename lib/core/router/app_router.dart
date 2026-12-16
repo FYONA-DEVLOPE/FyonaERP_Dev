@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/experience/experience_monitor.dart';
 import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import 'package:fyona_flutter/core/desktop/desktop_frame.dart';
 import 'package:fyona_flutter/core/desktop/desktop_sessions.dart';
@@ -2100,6 +2101,15 @@ final goRouterProvider = Provider<GoRouter>((ref) {
       }
     });
   }
+  // The monitoring centre counts screens by their pattern (`/x/:id`), never
+  // by the opened address.
+  void seen() {
+    try {
+      ExperienceMonitor.I.screen(router.routerDelegate.currentConfiguration.fullPath);
+    } catch (_) {}
+  }
+  router.routerDelegate.addListener(seen);
+  ref.onDispose(() => router.routerDelegate.removeListener(seen));
   return router;
 });
 
