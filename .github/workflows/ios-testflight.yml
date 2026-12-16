@@ -19,6 +19,13 @@ on:
       build_number:
         description: 'CFBundleVersion (must be higher than every earlier upload)'
         required: true
+      server:
+        description: 'Server the build talks to'
+        type: choice
+        options:
+          - 'https://qa.fyonacompany.com:18443/api/v1'
+          - 'https://api.fyonacompany.com/api/v1'
+        default: 'https://qa.fyonacompany.com:18443/api/v1'
 
 permissions:
   contents: read
@@ -75,7 +82,7 @@ jobs:
           --obfuscate --split-debug-info=build/ios-symbols
           --dart-define=FYONA_DIRECTORY_PILOT=true
           --dart-define=FYONA_DIRECTORY_PILOT_SIGNUP=true
-          --dart-define=FYONA_DIRECTORY_SETUP_URL=https://qa.fyonacompany.com:18443/api/v1
+          --dart-define=FYONA_DIRECTORY_SETUP_URL=${{ inputs.server }}
           --dart-define=FYONA_BUSINESS_LEDGER_QA=true
           --dart-define=FYONA_BUSINESS_CASH_RELAY_QA=true
           --dart-define=FYONA_BUSINESS_EMPLOYEE_FINANCE_QA=true
