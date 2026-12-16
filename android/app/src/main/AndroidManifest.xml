@@ -47,7 +47,7 @@
          Set android:usesCleartextTraffic="false" only once the backend
          serves HTTPS. -->
     <application
-        android:label="FYONA ERP"
+        android:label="${appLabel}"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"

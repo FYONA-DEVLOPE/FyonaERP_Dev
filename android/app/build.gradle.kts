@@ -46,11 +46,17 @@ android {
     }
 
     defaultConfig {
-        applicationId = if (directoryPilot) {
+        // Marketers test copy (16-12): talks to the partners development
+        // server and installs beside the QA app (a Firebase-registered id).
+        val partnersTest = System.getenv("FYONA_PARTNERS_TEST_APK") == "1"
+        applicationId = if (partnersTest) {
+            "com.fyona.erp.fyona_flutter.test"
+        } else if (directoryPilot) {
             "com.fyona.erp.fyona_flutter.directorypilot"
         } else {
             "com.fyona.erp.fyona_flutter"
         }
+        manifestPlaceholders["appLabel"] = if (partnersTest) "FYONA مسوقين تجربة" else "FYONA ERP"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

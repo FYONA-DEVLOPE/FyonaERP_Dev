@@ -1,0 +1,76 @@
+name: FYONA Partners app
+
+# The marketers app (partners_app/). Tests on every change of it; the
+# Windows setup is built on a manual run only (unsigned = internal test).
+on:
+  push:
+    paths: ['partners_app/**', '.github/workflows/partners-app.yml']
+  workflow_dispatch:
+    inputs:
+      server:
+        description: 'Partners API (empty = the development copy)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: "3.47.9"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: partners_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze --no-pub
+      - run: flutter test --no-pub
+
+  windows:
+    needs: test
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: partners_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Build Windows
+        shell: bash
+        env:
+          CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+          SERVER: ${{ inputs.server || 'https://qa.fyonacompany.com:18843/api/v1' }}
+        run: flutter build windows --release --split-debug-info=build/windows-symbols --dart-define=PARTNERS_API=$SERVER
+      - name: Setup file
+        shell: pwsh
+        run: |
+          $r = 'build/windows/x64/runner/Release'
+          Get-ChildItem $r -Recurse -Include *.lib,*.exp,*.pdb,*.ilk | Remove-Item -Force
+          foreach ($d in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') { Copy-Item "$env:WINDIR\System32\$d" $r -Force }
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          $ver = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9.]+)').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$ver" windows\installer\partners_setup.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash build\windows\installer\FYONA-Partners-Setup.exe -Algorithm SHA256 | ForEach-Object { $_.Hash.ToLower() + '  FYONA-Partners-Setup.exe' } | Set-Content build\windows\installer\FYONA-Partners-Setup.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fyona-partners-windows-setup
+          path: partners_app/build/windows/installer/*
+          retention-days: 14
