@@ -607,6 +607,20 @@ const List<HelpEntry> kHelpOperations = [
     ar: 'تطلع وتترك التعديلات بدون حفظ.',
     en: 'Leave and drop your changes.',
   ),
+  HelpEntry(
+    id: 'o.emp.cancelWorkYes',
+    texts: ['نعم، ألغِها'],
+    icon: Icons.undo_rounded,
+    ar: 'يلغي العمليات اللي نفذها الموظف بالصلاحيات اللي أوقفتها. اللي انبنت عليه عمليات ثانية يبقى.',
+    en: 'Cancels what the employee did with the permissions you removed. Work that other operations were built on stays.',
+  ),
+  HelpEntry(
+    id: 'o.emp.cancelWorkNo',
+    texts: ['لا، أبقِها'],
+    icon: Icons.check_rounded,
+    ar: 'يحفظ الصلاحيات الجديدة ويترك عمليات الموظف السابقة كما هي.',
+    en: 'Saves the new permissions and leaves the employee\'s past operations as they are.',
+  ),
 
   // Employee debts & salary
   HelpEntry(
