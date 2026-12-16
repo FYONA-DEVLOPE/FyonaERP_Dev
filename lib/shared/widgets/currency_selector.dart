@@ -382,14 +382,21 @@ class _CurrencySelectorState extends ConsumerState<CurrencySelector> {
           onChanged: _filter,
         ),
         SizedBox(height: 8),
-        Builder(builder: (ctx) {
-          final rows = (_filtered.length / 2).ceil();
-          final h = (rows * 52.0 + 12).clamp(80.0, 280.0);
+        LayoutBuilder(builder: (ctx, box) {
+          // Owner 16-12 (computer, adding a bank): on a wide form the two
+          // tiles grew into large half-cut boxes. Every tile now has one
+          // fixed height, and a wide form simply shows more per row.
+          final columns = box.maxWidth.isFinite ? (box.maxWidth / 200).floor().clamp(2, 5) : 2;
+          final rows = (_filtered.length / columns).ceil();
+          final h = (rows * 48.0 + 4).clamp(52.0, 280.0);
           return SizedBox(
             height: h,
-            child: GridView.count(
-              crossAxisCount: 2,
-              childAspectRatio: 3.5,
+            child: GridView(
+              padding: EdgeInsets.zero,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                mainAxisExtent: 48,
+              ),
               children: _filtered
                 .map(
                   (e) => DeskTap(
