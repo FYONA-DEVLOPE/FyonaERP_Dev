@@ -4,39 +4,69 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../core/api.dart';
+import '../core/currencies.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
+import '../core/prefs.dart';
 import '../core/session.dart';
+import '../core/settings_state.dart';
 import '../core/theme.dart';
 import '../widgets/balance_cards.dart';
+import '../widgets/bank.dart';
+import '../widgets/earnings.dart';
 import '../widgets/ui.dart';
 import 'accounts.dart';
 import 'operations.dart';
 import 'payouts.dart';
 import 'shell.dart';
 
-class HomeTab extends ConsumerWidget {
+class HomeTab extends ConsumerStatefulWidget {
   const HomeTab({super.key});
+  @override
+  ConsumerState<HomeTab> createState() => _HomeTabState();
+}
+
+class _HomeTabState extends ConsumerState<HomeTab> {
+  bool _switching = false;
+
+  Future<void> _display(String c) async {
+    setState(() => _switching = true);
+    try {
+      await ref.read(apiProvider).put('/partners/me/display-currency', {'currency': c});
+      await ref.read(sessionProvider.notifier).reload();
+    } on ApiError catch (e) {
+      if (mounted) toast(context, e.message, error: true);
+    } finally {
+      if (mounted) setState(() => _switching = false);
+    }
+  }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final s = ref.watch(sessionProvider);
     final me = s.me;
+    final ar = ref.watch(localeProvider) != 'en';
+    final dark = ref.watch(darkProvider);
     final bal = map(me['balances']);
-    final usd = map(bal['usd']);
+    final bank = map(s.partner['bank']);
+    final bankId = str(bank['method'], 'jaib');
     final curs = maps(bal['currencies']);
-    List<(String, double)> lines(String k) => [
-          for (final c in curs)
-            if (num0(c[k]).abs() > 0) (str(c['currency']), num0(c[k])),
-        ];
+    final have = [for (final c in curs) str(c['currency'])];
     final cards = [
-      BalanceCardData(title: ref.tr('available'), usd: num0(usd['available']), lines: lines('available'), icon: kCardIcons.available),
-      BalanceCardData(title: ref.tr('pending'), usd: num0(usd['pending']), lines: lines('pending'), icon: kCardIcons.pending),
-      BalanceCardData(title: ref.tr('earned'), usd: num0(usd['earned']), lines: lines('earned'), icon: kCardIcons.earned),
-      BalanceCardData(title: ref.tr('paid'), usd: num0(usd['paid']), lines: lines('paid'), icon: kCardIcons.paid),
+      for (final c in curs)
+        BalanceCardData(
+          bank: bankId,
+          bankLabel: bankName(bankId, ar),
+          currency: str(c['currency']),
+          currencyName: currencyName(str(c['currency']), ar),
+          available: num0(c['available']),
+          pending: num0(c['pending']),
+        ),
+      BalanceCardData(bank: bankId, bankLabel: '', currency: '', currencyName: '', available: 0, add: true, addLabel: ref.tr('addCurrency')),
     ];
     final code = str(s.partner['code']);
-    final held = num0(usd['held']);
+    final rates = map(me['rates']);
     return SafeArea(
       bottom: false,
       child: RefreshIndicator(
@@ -48,37 +78,59 @@ class HomeTab extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.only(bottom: 110),
           children: [
-            TabHeader(ref.tr('appName')),
+            TabHeader(ref.tr('appName'), actions: [
+              RoundIcon(dark ? HugeIcons.strokeRoundedSun03 : HugeIcons.strokeRoundedMoon02,
+                  key: const ValueKey('home-theme'),
+                  tooltip: ref.tr(dark ? 'light' : 'dark'), onTap: () {
+                HapticFeedback.selectionClick();
+                Prefs.dark = !dark;
+                ref.read(darkProvider.notifier).state = !dark;
+              }),
+            ]),
             if (s.offline)
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 0, 18, 6),
                 child: Text(ref.tr('offline'), style: const TextStyle(color: Fy.warning, fontWeight: FontWeight.w700, fontSize: 12.5)),
               ),
             const SizedBox(height: 8),
-            BalanceCards(cards: cards),
-            if (held > 0)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text('${ref.tr('held')}: ${fmtUsd(held)}', textAlign: TextAlign.center,
-                    style: TextStyle(color: context.fy.text2, fontSize: 12.5, fontWeight: FontWeight.w700)),
-              ),
-            const SizedBox(height: 18),
-            Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: _CodeCard(code: code)),
+            BalanceCards(
+              cards: cards,
+              pendingLabel: ref.tr('pending'),
+              onAdd: () => addCurrency(context, ref, have),
+            ),
             const SizedBox(height: 16),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: EarningsPanel(
+                display: map(bal['display']),
+                ar: ar,
+                busy: _switching,
+                onCurrency: _display,
+                labels: (
+                  title: ref.tr('earningsTitle'),
+                  net: ref.tr('netProfit'),
+                  paid: ref.tr('paid'),
+                  pending: ref.tr('pending'),
+                  available: ref.tr('available'),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 18),
               child: Row(children: [
                 Expanded(
                   child: QuickAction(
+                    key: const ValueKey('qa-request'),
                     icon: HugeIcons.strokeRoundedMoneySend02,
                     label: ref.tr('requestPayout'),
-                    highlight: true,
                     onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PayoutRequestScreen())),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: QuickAction(
+                    key: const ValueKey('qa-payouts'),
                     icon: HugeIcons.strokeRoundedTransactionHistory,
                     label: ref.tr('payouts'),
                     onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PayoutsScreen())),
@@ -87,18 +139,22 @@ class HomeTab extends ConsumerWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: QuickAction(
+                    key: const ValueKey('qa-bank'),
                     icon: HugeIcons.strokeRoundedBank,
-                    label: ref.tr('payoutAccounts'),
+                    label: ref.tr('myBank'),
                     onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccountsScreen())),
                   ),
                 ),
               ]),
             ),
+            const SizedBox(height: 16),
+            Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: _CodeCard(code: code)),
             const SizedBox(height: 10),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 22),
               child: Text(
-                '${ref.tr('minPayout', {'v': fmtUsd(num0(bal['min_payout_usd']))})} · ${ref.tr('ratesNote')}',
+                '${ref.tr('minPayout', {'v': fmtUsd(num0(bal['min_payout_usd']))})}'
+                '${rates.isEmpty ? '' : ' · ${ref.tr('yourRates', {'m': str(rates['mobile']), 'd': str(rates['desktop'])})}'}',
                 style: TextStyle(color: context.fy.text3, fontSize: 11.5, height: 1.5),
               ),
             ),

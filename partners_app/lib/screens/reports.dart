@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:intl/intl.dart';
+import 'package:printing/printing.dart';
 
 import '../core/api.dart';
 import '../core/format.dart';
+import '../core/report_pdf.dart';
 import '../core/l10n.dart';
 import '../core/theme.dart';
 import '../widgets/ui.dart';
@@ -17,17 +20,22 @@ class Period {
   final DateTime from, to;
 }
 
-Period periodFor(String key) {
-  final now = DateTime.now();
-  final today = DateTime(now.year, now.month, now.day);
+Period periodFor(String key, [DateTime? at]) {
+  final now = at ?? DateTime.now();
+  final day = DateTime(now.year, now.month, now.day);
   return switch (key) {
-    'week' => Period(key, today.subtract(Duration(days: (today.weekday + 1) % 7)), today), // week starts Saturday
-    'month' => Period(key, DateTime(now.year, now.month, 1), today),
-    _ => Period('today', today, today),
+    'month' => Period(key, DateTime(now.year, now.month, 1), DateTime(now.year, now.month + 1, 0)),
+    _ => Period('day', day, day),
   };
 }
 
-final reportPeriod = StateProvider<Period>((_) => periodFor('today'));
+String periodLabel(Period p, String lang) => switch (p.key) {
+      'day' => fmtDate(p.from, lang),
+      'month' => DateFormat('MMMM y', lang == 'en' ? 'en' : 'ar').format(p.from),
+      _ => '${fmtDate(p.from, lang)} — ${fmtDate(p.to, lang)}',
+    };
+
+final reportPeriod = StateProvider<Period>((_) => periodFor('month'));
 final reportStatus = StateProvider<String>((_) => 'all');
 
 final reportProvider = FutureProvider.autoDispose<Map<String, dynamic>>((ref) async {
@@ -58,6 +66,49 @@ class ReportsTab extends ConsumerWidget {
     if (r != null) ref.read(reportPeriod.notifier).state = Period('range', r.start, r.end);
   }
 
+  Future<void> _pickDay(BuildContext context, WidgetRef ref) async {
+    final d = await showDatePicker(
+      context: context,
+      firstDate: DateTime(2025),
+      lastDate: DateTime.now(),
+      initialDate: ref.read(reportPeriod).from,
+      builder: (c, child) => Theme(data: Theme.of(c).copyWith(colorScheme: Theme.of(c).colorScheme.copyWith(primary: Fy.primary)), child: child!),
+    );
+    if (d != null) ref.read(reportPeriod.notifier).state = periodFor('day', d);
+  }
+
+  Future<void> _pickMonth(BuildContext context, WidgetRef ref) async {
+    final lang = ref.read(localeProvider);
+    final now = DateTime.now();
+    final months = [for (var i = 0; i < 24; i++) DateTime(now.year, now.month - i, 1)];
+    final m = await sheet<DateTime>(context, title: ref.tr('chooseMonth'), builder: (c) => SizedBox(
+          height: MediaQuery.sizeOf(c).height * .5,
+          child: ListView(children: [
+            for (final d in months)
+              ListTile(
+                title: Text(DateFormat('MMMM y', lang == 'en' ? 'en' : 'ar').format(d), style: const TextStyle(fontWeight: FontWeight.w700)),
+                trailing: const Icon(Icons.chevron_left),
+                onTap: () => Navigator.of(c).pop(d),
+              ),
+          ]),
+        ));
+    if (m != null) ref.read(reportPeriod.notifier).state = periodFor('month', m);
+  }
+
+  Future<void> _pdf(BuildContext context, WidgetRef ref) async {
+    final lang = ref.read(localeProvider);
+    final period = ref.read(reportPeriod);
+    final status = ref.read(reportStatus);
+    final r = ref.read(reportProvider).valueOrNull;
+    if (r == null) return;
+    try {
+      final bytes = await buildReportPdf(lang: lang, report: r, periodText: periodLabel(period, lang), statusKey: status);
+      await Printing.sharePdf(bytes: bytes, filename: 'FYONA-Partners-${isoDay(period.from)}_${isoDay(period.to)}.pdf');
+    } catch (e) {
+      if (context.mounted) toast(context, '$e', error: true);
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final lang = ref.watch(localeProvider);
@@ -73,9 +124,13 @@ class ReportsTab extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 18),
             child: PillRow(
-              items: {'today': ref.tr('today'), 'week': ref.tr('thisWeek'), 'month': ref.tr('thisMonth'), 'range': ref.tr('between')},
+              items: {'day': ref.tr('aDay'), 'month': ref.tr('aMonth'), 'range': ref.tr('between')},
               value: period.key,
-              onChanged: (k) => k == 'range' ? _pickRange(context, ref) : ref.read(reportPeriod.notifier).state = periodFor(k),
+              onChanged: (k) => switch (k) {
+                'range' => _pickRange(context, ref),
+                'day' => _pickDay(context, ref),
+                _ => _pickMonth(context, ref),
+              },
             ),
           ),
           const SizedBox(height: 6),
@@ -98,9 +153,18 @@ class ReportsTab extends ConsumerWidget {
             child: Row(children: [
               Ic(HugeIcons.strokeRoundedCalendar03, size: 18, color: context.fy.text2),
               const SizedBox(width: 6),
-              Text('${ref.tr('from')} ${fmtDate(period.from, lang)}  ${ref.tr('to')} ${fmtDate(period.to, lang)}',
-                  style: TextStyle(color: context.fy.text2, fontWeight: FontWeight.w700)),
+              Expanded(
+                child: Text(periodLabel(period, lang), maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: context.fy.text2, fontWeight: FontWeight.w700)),
+              ),
             ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 6, 18, 4),
+            child: Btn(ref.tr('pdfExport'),
+                key: const ValueKey('report-pdf'),
+                icon: HugeIcons.strokeRoundedPdf02,
+                onPressed: v.hasValue ? () => _pdf(context, ref) : null),
           ),
           v.when(
             skipLoadingOnRefresh: true,

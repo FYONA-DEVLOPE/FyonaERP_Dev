@@ -10,6 +10,7 @@ import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
+import '../widgets/bank.dart';
 import '../widgets/ui.dart';
 import 'accounts.dart';
 
@@ -26,7 +27,7 @@ Color payoutColor(String s) => switch (s) {
     };
 
 /// «طلب صرف المستحقات»: all or part of the available balance (in USD),
-/// to one of the marketer's receiving accounts. The amount is held at once.
+/// to the marketer's one bank. The amount is held at once.
 class PayoutRequestScreen extends ConsumerStatefulWidget {
   const PayoutRequestScreen({super.key});
   @override
@@ -35,7 +36,6 @@ class PayoutRequestScreen extends ConsumerStatefulWidget {
 
 class _PayoutRequestScreenState extends ConsumerState<PayoutRequestScreen> {
   final _amount = TextEditingController();
-  String? _account;
   bool _busy = false;
   // One key per screen: a double tap or a retry after a lost answer never
   // makes a second request.
@@ -49,7 +49,7 @@ class _PayoutRequestScreenState extends ConsumerState<PayoutRequestScreen> {
 
   Future<void> _send(double available, double min) async {
     final v = double.tryParse(_amount.text.trim().replaceAll(',', '.'));
-    if (v == null || v <= 0 || _account == null) {
+    if (v == null || v <= 0) {
       toast(context, ref.tr('fillAll'), error: true);
       return;
     }
@@ -59,7 +59,7 @@ class _PayoutRequestScreenState extends ConsumerState<PayoutRequestScreen> {
     }
     setState(() => _busy = true);
     try {
-      await ref.read(apiProvider).post('/partners/payouts', {'amount_usd': v.toStringAsFixed(2), 'account_id': _account, 'idem_key': _idem});
+      await ref.read(apiProvider).post('/partners/payouts', {'amount_usd': v.toStringAsFixed(2), 'idem_key': _idem});
       HapticFeedback.heavyImpact();
       ref.invalidate(payoutsProvider);
       await ref.read(sessionProvider.notifier).reload();
@@ -119,44 +119,25 @@ class _PayoutRequestScreenState extends ConsumerState<PayoutRequestScreen> {
             ),
           ),
           const SizedBox(height: 18),
-          Row(children: [
-            Expanded(child: Text(ref.tr('receiveTo'), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16))),
-            TextButton.icon(
-              onPressed: () async {
-                await editAccount(context, ref);
-                ref.invalidate(accountsProvider);
-              },
-              icon: const Icon(Icons.add),
-              label: Text(ref.tr('addAccount')),
-            ),
-          ]),
+          Text(ref.tr('receiveTo'), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+          const SizedBox(height: 8),
           accounts.when(
             loading: () => const Loading(),
             error: (e, _) => ErrorView('$e', onRetry: () => ref.invalidate(accountsProvider), retryLabel: ref.tr('retry')),
             data: (d) {
-              final items = maps(d['items']).where((a) => a['method_enabled'] == true).toList();
-              if (items.isEmpty) return Empty(ref.tr('noAccounts'), icon: HugeIcons.strokeRoundedBank);
-              _account ??= str((items.firstWhere((a) => a['is_default'] == true, orElse: () => items.first))['id']);
-              final lang = ref.watch(localeProvider);
-              return RadioGroup<String>(
-                groupValue: _account,
-                onChanged: (v) => setState(() => _account = v),
-                child: Column(children: [
-                  for (final a in items)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Box(
-                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                        onTap: () => setState(() => _account = str(a['id'])),
-                        child: RadioListTile<String>(
-                          value: str(a['id']),
-                          activeColor: Fy.primary,
-                          title: Text('${str(a[lang == 'en' ? 'method_en' : 'method_ar'])} · ${str(a['provider_name'])}',
-                              style: const TextStyle(fontWeight: FontWeight.w800)),
-                          subtitle: Text('${str(a['holder_name'])} · ${str(a['account_no'])}'),
-                        ),
-                      ),
-                    ),
+              final bank = map(d['bank']);
+              if (bank.isEmpty) return Empty(ref.tr('noBank'), icon: HugeIcons.strokeRoundedBank);
+              return Box(
+                child: Row(children: [
+                  BankLogo(str(bank['method']), size: 44),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(bankName(str(bank['method']), ref.watch(localeProvider) != 'en'), style: const TextStyle(fontWeight: FontWeight.w900)),
+                      Text('${str(bank['holder_name'])} · ${str(bank['account_no'])}', style: TextStyle(color: context.fy.text2, fontSize: 12.5)),
+                    ]),
+                  ),
+                  const Icon(Icons.check_circle, color: Fy.success),
                 ]),
               );
             },

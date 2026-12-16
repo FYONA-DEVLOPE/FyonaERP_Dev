@@ -117,7 +117,7 @@ class SettingsTab extends ConsumerWidget {
             const SizedBox(height: 14),
             item(HugeIcons.strokeRoundedMoneySend02, ref.tr('payouts'),
                 () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PayoutsScreen()))),
-            item(HugeIcons.strokeRoundedBank, ref.tr('payoutAccounts'),
+            item(HugeIcons.strokeRoundedBank, ref.tr('myBank'),
                 () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccountsScreen()))),
             item(HugeIcons.strokeRoundedNotification03, ref.tr('notifications'),
                 () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen()))),

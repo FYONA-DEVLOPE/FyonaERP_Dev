@@ -11,6 +11,7 @@ import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
+import '../widgets/bank.dart';
 import '../widgets/ui.dart';
 import 'settings.dart' show LanguageThemeRow;
 
@@ -28,6 +29,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   final _name = TextEditingController();
   final _phone = TextEditingController();
   final _pass = TextEditingController();
+  final _acct = TextEditingController();
+  String? _bank;
   bool _busy = false;
   bool _show = false;
   String? _error;
@@ -50,7 +53,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   @override
   void dispose() {
     _timer?.cancel();
-    for (final c in [_name, _phone, _pass, _code, _newPass]) {
+    for (final c in [_name, _phone, _pass, _acct, _code, _newPass]) {
       c.dispose();
     }
     super.dispose();
@@ -112,6 +115,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       setState(() => _error = ref.tr(_mode == _Mode.register && _pass.text.isNotEmpty && _pass.text.length < 8 ? 'passwordHint' : 'fillAll'));
       return;
     }
+    if (_mode == _Mode.register && (_bank == null || _acct.text.trim().length < 3)) {
+      setState(() => _error = ref.tr(_bank == null ? 'chooseBank' : 'accountNoNeeded'));
+      return;
+    }
     await _run(() async {
       switch (_mode) {
         case _Mode.login:
@@ -124,6 +131,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
             'password': _pass.text,
             'locale': lang,
             'idempotency_key': _idem,
+            'payout_method': _bank,
+            'account_no': _acct.text.replaceAll(RegExp(r'\s'), ''),
+            'holder_name': _name.text.trim(),
           }));
           setState(() => _challenge = str(r['challenge_id']));
           _countdown(r['resend_after']);
@@ -163,10 +173,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
             const LanguageThemeRow(compact: true),
             const SizedBox(height: 8),
             Center(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(30),
-                child: Image.asset('assets/images/partners_logo.jpg', width: 118, height: 118, fit: BoxFit.cover),
-              ),
+              child: SizedBox(width: 128, height: 128, child: FrameLessLogo(size: 128, dark: p.dark)),
             ),
             const SizedBox(height: 14),
             Text(ref.tr('welcome'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
@@ -207,6 +214,26 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                           helperText: _mode == _Mode.register ? ref.tr('passwordHint') : null,
                           prefixIcon: const Icon(Icons.lock_outline),
                           suffixIcon: IconButton(icon: Icon(_show ? Icons.visibility_off : Icons.visibility), onPressed: () => setState(() => _show = !_show)),
+                        ),
+                      ),
+                    ],
+                    if (_mode == _Mode.register) ...[
+                      const SizedBox(height: 16),
+                      Text(ref.tr('receiveBank'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 2),
+                      Text(ref.tr('receiveBankHint'), style: TextStyle(color: p.text3, fontSize: 11.5)),
+                      const SizedBox(height: 10),
+                      BankChoice(value: _bank, ar: ref.read(localeProvider) != 'en', onChanged: (b) => setState(() => _bank = b)),
+                      const SizedBox(height: 12),
+                      TextField(
+                        key: const ValueKey('account-no'),
+                        controller: _acct,
+                        keyboardType: TextInputType.number,
+                        textDirection: TextDirection.ltr,
+                        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9A-Za-z\-]'))],
+                        decoration: InputDecoration(
+                          labelText: _bank == null ? ref.tr('accountNo') : '${ref.tr('accountNo')} — ${bankName(_bank!, ref.read(localeProvider) != 'en')}',
+                          prefixIcon: const Icon(Icons.account_balance_outlined),
                         ),
                       ),
                     ],

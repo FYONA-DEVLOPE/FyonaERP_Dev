@@ -6,9 +6,10 @@ import 'package:flutter/material.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
 
-/// Motion intro: the partners logo exactly as supplied (never redrawn), on
-/// black like its own background. A bordeaux light opens, the logo rises out
-/// of the blur, a sweep crosses it, the name writes itself, then the app.
+/// Motion intro: the partners logo exactly as supplied (never redrawn), cut
+/// out of its black square (clean edges, no frame). A bordeaux light opens,
+/// the logo turns in from depth out of the blur and settles, a light sweep
+/// crosses the logo only, the name writes itself, then the app.
 class IntroScreen extends StatefulWidget {
   const IntroScreen({super.key, required this.onDone});
   final VoidCallback onDone;
@@ -50,7 +51,7 @@ class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStat
       behavior: HitTestBehavior.opaque,
       onTap: () => _c.value > .45 ? _finish() : null,
       child: Scaffold(
-        backgroundColor: Colors.black,
+        backgroundColor: const Color(0xFF0B0708),
         body: AnimatedBuilder(
           animation: _c,
           builder: (context, _) {
@@ -76,17 +77,23 @@ class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStat
                     ], stops: const [0, .45, 1]),
                   ),
                 ),
-                // rotating ring
-                Transform.rotate(
-                  angle: _c.value * math.pi * 1.2,
-                  child: Opacity(
-                    opacity: (glow * (1 - name)).clamp(0, 1),
-                    child: CustomPaint(size: Size.square(logo * 1.18), painter: _RingPainter(progress: _seg(0, .55))),
-                  ),
-                ),
                 Column(mainAxisSize: MainAxisSize.min, children: [
-                  Transform.scale(
-                    scale: .72 + .28 * rise,
+                  Stack(alignment: Alignment.center, clipBehavior: Clip.none, children: [
+                  // rotating ring around the logo only
+                  Transform.rotate(
+                    angle: _c.value * math.pi * 1.2,
+                    child: Opacity(
+                      opacity: (glow * (1 - name)).clamp(0, 1),
+                      child: CustomPaint(size: Size.square(logo * 1.12), painter: _RingPainter(progress: _seg(0, .55))),
+                    ),
+                  ),
+                  Transform(
+                    alignment: Alignment.center,
+                    transform: Matrix4.identity()
+                      ..setEntry(3, 2, 0.0012)
+                      ..rotateY((1 - rise) * -0.9)
+                      ..rotateX((1 - rise) * 0.25)
+                      ..scaleByDouble(.7 + .3 * rise, .7 + .3 * rise, 1, 1),
                     child: Opacity(
                       opacity: sharp,
                       child: ImageFiltered(
@@ -100,11 +107,12 @@ class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStat
                             stops: [sweep - .15, sweep, sweep + .15].map((x) => x.clamp(0.0, 1.0)).toList(),
                             colors: [Colors.transparent, Colors.white.withValues(alpha: sweep > 0 && sweep < 1 ? .35 : 0), Colors.transparent],
                           ).createShader(r),
-                          child: Image.asset('assets/images/partners_logo.jpg', width: logo, height: logo, fit: BoxFit.contain),
+                          child: Image.asset('assets/images/partners_logo.png', width: logo, height: logo, fit: BoxFit.contain, filterQuality: FilterQuality.high),
                         ),
                       ),
                     ),
                   ),
+                  ]),
                   const SizedBox(height: 6),
                   Opacity(
                     opacity: name,

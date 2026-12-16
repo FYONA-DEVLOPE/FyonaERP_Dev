@@ -32,7 +32,8 @@ final _op = {
 };
 final _rej = {..._op, 'id': 'o2', 'ref_no': 'MK-20261216-0002', 'status': 'rejected', 'reject_reason': 'الإيصال غير واضح', 'product': 'desktop', 'plan': 'desktop', 'currency': 'USD', 'amount': '25', 'commission': '2.5'};
 final _me = {
-  'partner': {'id': 'p1', 'full_name': 'أحمد المسوق', 'phone': '+967771234567', 'status': 'approved', 'code': 'FY7K2Q', 'approved_at': '2026-12-01T00:00:00Z', 'reject_reason': 'سبب', 'suspend_reason': 'سبب'},
+  'partner': {'id': 'p1', 'full_name': 'أحمد المسوق', 'phone': '+967771234567', 'status': 'approved', 'code': 'FY7K2Q', 'approved_at': '2026-12-01T00:00:00Z', 'reject_reason': 'سبب', 'suspend_reason': 'سبب', 'bank': {'method': 'kuraimi', 'account_no': '3001234567', 'holder_name': 'أحمد المسوق'}, 'display_currency': 'YER_OLD'},
+  'rates': {'mobile': '12.5', 'desktop': '8'},
   'unread': 3,
   'balances': {
     'currencies': [
@@ -41,6 +42,7 @@ final _me = {
       {'currency': 'SAR', 'available': '0', 'pending': '0', 'held': '0', 'earned': '0', 'paid': '0'},
     ],
     'usd': {'available': '268.75', 'pending': '8.10', 'held': '10.00', 'earned': '362.00', 'paid': '83.15'},
+    'display': {'available': '143331', 'pending': '4320', 'held': '5333', 'earned': '193066', 'paid': '44346', 'currency': 'YER_OLD'},
     'min_payout_usd': '50.00', 'can_request_payout': true,
   },
 };
@@ -60,9 +62,10 @@ List<Override> _overrides(Stage stage) => [
               'rejected': {'count': 1, 'by_currency': [{'currency': 'USD', 'amount': '2.5'}]},
             },
             'items': [_op, _rej],
+            'partner': {'name': 'أحمد المسوق', 'code': 'FY7K2Q'},
           }),
       payoutsProvider.overrideWith((ref) async => [_payout, {..._payout, 'id': 'x2', 'status': 'paid', 'reject_reason': null}]),
-      accountsProvider.overrideWith((ref) async => {'items': [_acc], 'methods': [{'id': 'jaib', 'ar': 'جيب', 'en': 'Jaib', 'enabled': true}]}),
+      accountsProvider.overrideWith((ref) async => {'bank': {'method': 'kuraimi', 'account_no': '3001234567', 'holder_name': 'أحمد المسوق'}, 'currencies': ['YER_OLD', 'USD', 'SAR']}),
       notificationsProvider.overrideWith((ref) async => [
             {'id': 'n1', 'kind': 'referral_approved', 'sound': 'money', 'title': 'عمولة جديدة', 'body': 'أضيفت 3000 ريال إلى رصيدك', 'read': false, 'created_at': '2026-12-16T10:00:00Z'},
             {'id': 'n2', 'kind': 'payout_rejected', 'sound': 'reject', 'title': 'رُفض طلب الصرف', 'body': 'رقم الحساب خطأ', 'read': true, 'created_at': '2026-12-16T09:00:00Z'},
@@ -105,6 +108,40 @@ void main() {
     'accounts': (const AccountsScreen(), Stage.approved),
     'notifications': (const NotificationsScreen(), Stage.approved),
   };
+
+  testWidgets('home: payout buttons same size and colour, theme toggle, earnings panel', (t) async {
+    t.view.physicalSize = const Size(360 * 3, 900 * 3);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(_app(const Shell(), Stage.approved, 'ar', false));
+    await t.pump(const Duration(milliseconds: 600));
+    final a = t.getSize(find.byKey(const ValueKey('qa-request')));
+    final b = t.getSize(find.byKey(const ValueKey('qa-payouts')));
+    expect(a, b);
+    expect(find.byKey(const ValueKey('earnings-panel')), findsOneWidget);
+    expect(find.byKey(const ValueKey('display-YER_OLD')), findsOneWidget);
+    expect(find.text('طلب الصرف'), findsOneWidget);
+    expect(find.text('طلبات الصرف'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('home-theme')));
+    await t.pump(const Duration(milliseconds: 400));
+    expect(t.container().read(darkProvider), isTrue);
+  });
+
+  testWidgets('register: choose ONE bank (Jaib or Al-Kuraimi) and an account number', (t) async {
+    t.view.physicalSize = const Size(360 * 3, 1400 * 3);
+    t.view.devicePixelRatio = 3;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(_app(const AuthScreen(), Stage.signedOut, 'ar', false));
+    await t.pump(const Duration(milliseconds: 400));
+    await t.tap(find.text('إنشاء حساب مسوق').last);
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('bank-jaib')), findsOneWidget);
+    expect(find.byKey(const ValueKey('bank-kuraimi')), findsOneWidget);
+    expect(find.byKey(const ValueKey('account-no')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('bank-kuraimi')));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('الكريمي'), findsWidgets);
+  });
 
   for (final lang in ['ar', 'en']) {
     for (final dark in [true, false]) {

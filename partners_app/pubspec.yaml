@@ -22,6 +22,13 @@ dependencies:
   firebase_core: ^3.12.1
   firebase_messaging: ^15.2.5
   flutter_local_notifications: ^22.1.0
+  pdf: ^3.13.1
+  printing: ^5.15.0
+
+# Arabic word spacing fix (same patched copy as FYONA HR 4.6.19).
+dependency_overrides:
+  pdf:
+    path: third_party/pdf
 
 dev_dependencies:
   flutter_test:
@@ -32,6 +39,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
+    - assets/images/banks/
     - assets/sounds/
   fonts:
     - family: Cairo

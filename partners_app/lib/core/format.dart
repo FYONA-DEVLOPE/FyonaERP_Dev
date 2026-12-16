@@ -25,8 +25,9 @@ String fmtMoney(double v, String cur) {
 String fmtUsd(double v) => '\$${NumberFormat.decimalPatternDigits(locale: 'en', decimalDigits: 2).format(v)}';
 
 String curLabel(String c) => switch (c.toUpperCase()) {
-      'YER_OLD' => 'YER',
-      'YER_NEW' => 'YER*',
+      // Same names as the users app: YER = new rial, YER_OLD = old rial.
+      'YER_OLD' => 'YER old',
+      'YER' || 'YER_NEW' => 'YER new',
       final x => x,
     };
 

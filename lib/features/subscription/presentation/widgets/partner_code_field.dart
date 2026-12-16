@@ -7,8 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/di/providers.dart' show apiClientProvider;
 import '../../../../core/localization/app_localizations.dart';
-import '../../../../core/responsive/r_api.dart';
-import '../../../../core/theme/app_radius.dart';
 
 /// FYONA Partners (owner 16-12): the optional «كود المسوق» a customer may
 /// type before paying. One value for every way of paying (bank receipt,
@@ -36,6 +34,9 @@ class PartnerCodeField extends ConsumerStatefulWidget {
 class _PartnerCodeFieldState extends ConsumerState<PartnerCodeField> {
   late final TextEditingController _c = TextEditingController(text: ref.read(partnerCodeProvider));
   _Check _state = _Check.idle;
+  // Owner 16-12b: hidden by default — a small strip the customer opens and
+  // closes himself (open by itself only when a code is already typed).
+  late bool _open = _c.text.isNotEmpty;
   String? _error;
   Timer? _debounce;
   int _seq = 0;
@@ -103,93 +104,133 @@ class _PartnerCodeFieldState extends ConsumerState<PartnerCodeField> {
 
   @override
   Widget build(BuildContext context) {
-    // Owner 16-12: one elegant liver-red card with white writing, always
-    // visible, clearly marked «اختياري» so nobody thinks it is required.
+    // Owner 16-12b: a small, neat liver-red rectangle with white writing,
+    // clearly «اختياري», closed until the customer opens it.
     final l10n = AppLocalizations.of(context);
     const liver = [Color(0xFF9A1B33), Color(0xFF6E0F21)];
     const ok = Color(0xFF7CF0A6);
     const bad = Color(0xFFFFC2CB);
     final (Color tone, Widget? suffix, String hint) = switch (_state) {
       _Check.checking => (Colors.white70,
-          const Padding(padding: EdgeInsets.all(14), child: SizedBox(width: 16, height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))), l10n.translate('partnerCodeOptional')),
-      _Check.valid => (ok, const Icon(Icons.verified_rounded, color: ok), l10n.translate('partnerCodeValid')),
-      _Check.invalid => (bad, const Icon(Icons.error_outline_rounded, color: bad),
+          const Padding(padding: EdgeInsets.all(10), child: SizedBox(width: 14, height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))), ''),
+      _Check.valid => (ok, const Icon(Icons.verified_rounded, color: ok, size: 20), l10n.translate('partnerCodeValid')),
+      _Check.invalid => (bad, const Icon(Icons.error_outline_rounded, color: bad, size: 20),
           _error ?? l10n.translate('partnerCodeInvalid')),
-      _Check.offline => (Colors.white70, const Icon(Icons.cloud_off_rounded, size: 20, color: Colors.white70),
+      _Check.offline => (Colors.white70, const Icon(Icons.cloud_off_rounded, size: 18, color: Colors.white70),
           l10n.translate('partnerCodeLater')),
-      _Check.idle => (Colors.white70, null, l10n.translate('partnerCodeOptional')),
+      _Check.idle => (Colors.white70, null, ''),
     };
-    final r = BorderRadius.circular(AppRadius.md);
+    final r = BorderRadius.circular(10);
     OutlineInputBorder border(Color c, [double w = 1]) =>
         OutlineInputBorder(borderRadius: r, borderSide: BorderSide(color: c, width: w));
-    return Container(
-      key: const Key('partner-code-card'),
-      padding: EdgeInsets.fromLTRB(R.spacing(context, 14), R.spacing(context, 12), R.spacing(context, 14), R.spacing(context, 12)),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: liver),
-        borderRadius: BorderRadius.circular(AppRadius.cardRadius),
-        border: Border.all(color: Colors.white.withValues(alpha: widget.glass ? 0.18 : 0.08)),
-        boxShadow: [BoxShadow(color: liver.last.withValues(alpha: 0.28), blurRadius: 16, offset: const Offset(0, 6))],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(children: [
-            Container(
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(9)),
-              child: const Icon(Icons.campaign_rounded, size: 18, color: Colors.white),
-            ),
-            SizedBox(width: R.spacing(context, 10)),
-            Expanded(
-              child: Text(l10n.translate('partnerCodeAsk'),
-                  style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 15),
-                      fontWeight: FontWeight.w800, color: Colors.white)),
-            ),
-            Container(
-              key: const Key('partner-code-optional'),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(99)),
-              child: Text(l10n.translate('partnerCodeOptionalTag'),
-                  style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 12),
-                      fontWeight: FontWeight.w800, color: liver.last, height: 1.3)),
-            ),
-          ]),
-          SizedBox(height: R.spacing(context, 10)),
-          TextField(
-            key: const Key('partner-code-field'),
-            controller: _c,
-            onChanged: _schedule,
-            textCapitalization: TextCapitalization.characters,
-            textDirection: TextDirection.ltr,
-            textAlign: TextAlign.center,
-            maxLength: 16,
-            autocorrect: false,
-            enableSuggestions: false,
-            cursorColor: Colors.white,
-            inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9\- ]'))],
-            style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 17), letterSpacing: 3,
-                fontWeight: FontWeight.w800, color: Colors.white),
-            decoration: InputDecoration(
-              counterText: '',
-              isDense: true,
-              hintText: l10n.translate('partnerCodeHint'),
-              hintStyle: TextStyle(fontFamily: 'Cairo', color: Colors.white.withValues(alpha: 0.5),
-                  letterSpacing: 0, fontWeight: FontWeight.w600, fontSize: R.fontSize(context, 14)),
-              suffixIcon: suffix,
-              filled: true,
-              fillColor: Colors.white.withValues(alpha: 0.12),
-              border: border(Colors.white.withValues(alpha: 0.3)),
-              enabledBorder: border(_state == _Check.invalid ? bad : Colors.white.withValues(alpha: 0.3)),
-              focusedBorder: border(_state == _Check.invalid ? bad : Colors.white, 1.5),
-            ),
+    final filled = _state == _Check.valid;
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: AnimatedContainer(
+        key: const Key('partner-code-card'),
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+        constraints: BoxConstraints(maxWidth: _open ? 420 : 260),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(begin: AlignmentDirectional.topStart, end: AlignmentDirectional.bottomEnd, colors: liver),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.white.withValues(alpha: widget.glass ? 0.18 : 0.08)),
+          boxShadow: [BoxShadow(color: liver.last.withValues(alpha: 0.22), blurRadius: 10, offset: const Offset(0, 3))],
+        ),
+        child: AnimatedSize(
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+          alignment: AlignmentDirectional.topStart,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // the strip: tap to show / hide
+              InkWell(
+                key: const Key('partner-code-toggle'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _open = !_open);
+                },
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 7, 10, 7),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    const Icon(Icons.campaign_rounded, size: 17, color: Colors.white),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(l10n.translate('partnerCodeAsk'), maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontFamily: 'Cairo', fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white)),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      key: const Key('partner-code-optional'),
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(99)),
+                      child: Text(l10n.translate('partnerCodeOptionalTag'),
+                          style: TextStyle(fontFamily: 'Cairo', fontSize: 10.5, fontWeight: FontWeight.w800, color: liver.last, height: 1.35)),
+                    ),
+                    if (filled && !_open) ...[
+                      const SizedBox(width: 6),
+                      const Icon(Icons.verified_rounded, color: ok, size: 16),
+                    ],
+                    const SizedBox(width: 4),
+                    AnimatedRotation(
+                      turns: _open ? .5 : 0,
+                      duration: const Duration(milliseconds: 240),
+                      child: const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.white, size: 20),
+                    ),
+                  ]),
+                ),
+              ),
+              if (_open)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 9),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+                    SizedBox(
+                      height: 40,
+                      child: TextField(
+                        key: const Key('partner-code-field'),
+                        controller: _c,
+                        onChanged: _schedule,
+                        textCapitalization: TextCapitalization.characters,
+                        textDirection: TextDirection.ltr,
+                        textAlign: TextAlign.center,
+                        textAlignVertical: TextAlignVertical.center,
+                        maxLength: 16,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        cursorColor: Colors.white,
+                        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9\- ]'))],
+                        style: const TextStyle(fontFamily: 'Cairo', fontSize: 15, letterSpacing: 2.5,
+                            fontWeight: FontWeight.w800, color: Colors.white),
+                        decoration: InputDecoration(
+                          counterText: '',
+                          isDense: true,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          hintText: l10n.translate('partnerCodeHint'),
+                          hintStyle: TextStyle(fontFamily: 'Cairo', color: Colors.white.withValues(alpha: 0.5),
+                              letterSpacing: 0, fontWeight: FontWeight.w600, fontSize: 12.5),
+                          suffixIcon: suffix,
+                          suffixIconConstraints: const BoxConstraints(minWidth: 34, minHeight: 34),
+                          filled: true,
+                          fillColor: Colors.white.withValues(alpha: 0.12),
+                          border: border(Colors.white.withValues(alpha: 0.3)),
+                          enabledBorder: border(_state == _Check.invalid ? bad : Colors.white.withValues(alpha: 0.3)),
+                          focusedBorder: border(_state == _Check.invalid ? bad : Colors.white, 1.4),
+                        ),
+                      ),
+                    ),
+                    if (hint.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(hint, style: TextStyle(fontFamily: 'Cairo', fontSize: 11, color: tone, height: 1.35)),
+                    ],
+                  ]),
+                ),
+            ],
           ),
-          SizedBox(height: R.spacing(context, 8)),
-          Text(hint, style: TextStyle(fontFamily: 'Cairo', fontSize: R.font(context, 'caption'), color: tone, height: 1.45)),
-        ],
+        ),
       ),
     );
   }

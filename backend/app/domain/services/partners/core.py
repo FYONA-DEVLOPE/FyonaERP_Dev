@@ -288,11 +288,19 @@ async def reject(db: AsyncSession, ref: PartnerReferral, *, reason: Optional[str
 
 async def _say_pending(db: AsyncSession, partner: Partner, ref: PartnerReferral) -> None:
     await notify.add(db, partner, "referral_pending",
-                     ar=(f"⏳ عملية جديدة قيد المراجعة {ref.ref_no}",
-                         f"رفع العميل {ref.customer_name or ''} سند اشتراك {_kind_ar(ref)}، وتُحتسب العمولة بعد اعتماد الإدارة."),
-                     en=(f"⏳ New operation under review {ref.ref_no}",
-                         f"{ref.customer_name or 'A customer'} sent a {_kind_en(ref)} payment receipt; the commission counts once approved."),
+                     ar=("لديك طلب جديد قيد المراجعة",
+                         f"العميل: {ref.customer_name or '—'}{' — ' + ref.customer_phone if ref.customer_phone else ''}\n"
+                         f"اشتراك {_kind_ar(ref)}{' — ' + _amount(ref) if ref.amount else ''} — رقم العملية {ref.ref_no}\n"
+                         "تُضاف عمولتك فور اعتماد الإدارة."),
+                     en=("You have a new request under review",
+                         f"Customer: {ref.customer_name or '—'}{' — ' + ref.customer_phone if ref.customer_phone else ''}\n"
+                         f"{_kind_en(ref)} subscription{' — ' + _amount(ref) if ref.amount else ''} — operation {ref.ref_no}\n"
+                         "Your commission is added once the administration approves."),
                      data={"ref_no": ref.ref_no, "referral_id": str(ref.id)})
+
+
+def _amount(ref: PartnerReferral) -> str:
+    return f"{format(Decimal(str(ref.amount)).normalize(), 'f')} {ref.currency or ''}".strip()
 
 
 def _kind_ar(ref: PartnerReferral) -> str:

@@ -41,6 +41,7 @@ class Push {
 
   final _local = FlutterLocalNotificationsPlugin();
   bool _ready = false;
+  bool get ready => _ready;
   String? _token;
 
   /// The app listens to this: a tapped or arriving notification.
@@ -48,8 +49,18 @@ class Push {
 
   bool get _supported => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
-  Future<void> init() async {
-    if (!_supported || _ready) return;
+  Future<void>? _initing;
+
+  /// One setup only: every caller waits for the same one (the app start and
+  /// a sign-in used to race, and the loser silently skipped registering).
+  Future<void> init() {
+    if (!_supported || _ready) return Future.value();
+    return _initing ??= _init().whenComplete(() {
+      if (!_ready) _initing = null; // failed: the next call tries again
+    });
+  }
+
+  Future<void> _init() async {
     try {
       await _local.initialize(
         settings: const InitializationSettings(
@@ -120,22 +131,39 @@ class Push {
   }
 
   /// Ask permission once signed in, then give the device token to the server.
+  bool _listening = false;
+
   Future<void> register(Ref ref) async {
+    // A few tries: a phone that just woke up may have no network yet.
+    for (final wait in const [0, 4, 20, 60]) {
+      if (wait > 0) await Future<void>.delayed(Duration(seconds: wait));
+      if (await _registerOnce(ref)) return;
+    }
+  }
+
+  Future<bool> _registerOnce(Ref ref) async {
     await init();
-    if (!_ready) return;
+    if (!_ready) return false;
     try {
       await FirebaseMessaging.instance.requestPermission(alert: true, sound: true, badge: true);
       if (Platform.isAndroid) {
         await _local.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.requestNotificationsPermission();
       }
+      _token = null; // always ask Firebase (a cached token may be stale)
       final t = await token();
-      if (t != null) await ref.read(apiProvider).post('/partners/devices', {'token': t, 'platform': Platform.operatingSystem});
-      FirebaseMessaging.instance.onTokenRefresh.listen((t) {
-        _token = t;
-        ref.read(apiProvider).post('/partners/devices', {'token': t, 'platform': Platform.operatingSystem}).catchError((_) => null);
-      });
+      if (t == null) return false;
+      await ref.read(apiProvider).post('/partners/devices', {'token': t, 'platform': Platform.operatingSystem});
+      if (!_listening) {
+        _listening = true;
+        FirebaseMessaging.instance.onTokenRefresh.listen((t) {
+          _token = t;
+          ref.read(apiProvider).post('/partners/devices', {'token': t, 'platform': Platform.operatingSystem}).catchError((_) => null);
+        });
+      }
+      return true;
     } catch (e) {
       debugPrint('push register: $e');
+      return false;
     }
   }
 }

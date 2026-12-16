@@ -37,11 +37,12 @@ class _ShellState extends ConsumerState<Shell> {
   @override
   void initState() {
     super.initState();
-    // The computer has no push service: while the app is open it looks for
-    // new notices itself and rings their sound.
-    if (!(Platform.isAndroid || Platform.isIOS)) {
-      _poll = Timer.periodic(const Duration(seconds: 20), (_) => _check());
-    }
+    // The computer has no push service, and a phone may lack it (no Google
+    // services, permission refused): while the app is open it then looks for
+    // new notices itself and rings their sound (money / reject / review).
+    _poll = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (!(Platform.isAndroid || Platform.isIOS) || !Push.instance.ready) _check();
+    });
   }
 
   @override
