@@ -56,7 +56,7 @@ android {
         } else {
             "com.fyona.erp.fyona_flutter"
         }
-        manifestPlaceholders["appLabel"] = if (partnersTest) "FYONA مسوقين تجربة" else "FYONA ERP"
+        manifestPlaceholders["appLabel"] = if (partnersTest) "FYONA ERP تجربة" else "FYONA ERP"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

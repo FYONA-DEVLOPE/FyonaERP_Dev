@@ -464,6 +464,8 @@ StripePaymentIntent? createdIntent;
             if (_renewKnownEnabled) _renewEnabledBanner(),
             if (_renewKnownEnabled)
               SizedBox(height: R.spacing(context, AppSpacing.md)),
+            // The marketer code (optional), last thing before paying.
+            const PartnerCodeField(key: Key('card-partner-code')),
             SizedBox(height: R.spacing(context, AppSpacing.lg)),
             _payButton(accent, onAccent),
             if (_phase.isNotEmpty) ...[

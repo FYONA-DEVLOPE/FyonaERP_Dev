@@ -232,10 +232,6 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
               _buildMethodSelector(context, methods, method),
               SizedBox(height: R.spacing(context, AppSpacing.lg)),
             ],
-            if (method != null && !(method == _PaymentMethod.bank && hasPending)) ...[
-              const PartnerCodeField(key: Key('payment-partner-code')),
-              SizedBox(height: R.spacing(context, AppSpacing.md)),
-            ],
             if (method == null) ...[
               if (apple.loading)
                 const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
@@ -249,6 +245,8 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
                 planName: _planLabel,
                 renew: widget.renew,
               ),
+              SizedBox(height: R.spacing(context, AppSpacing.lg)),
+              const PartnerCodeField(key: Key('payment-partner-code')),
             ] else if (method == _PaymentMethod.bank && hasPending) ...[
               _buildPendingNotice(),
             ] else if (method == _PaymentMethod.bank) ...[
@@ -265,6 +263,9 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
               ..._buildCountrySections(),
               SizedBox(height: R.spacing(context, AppSpacing.lg)),
               _buildUploadSection(),
+              // Owner 16-12: right under the receipt box, before sending.
+              SizedBox(height: R.spacing(context, AppSpacing.lg)),
+              const PartnerCodeField(key: Key('payment-partner-code')),
               SizedBox(height: R.spacing(context, AppSpacing.xl)),
               _buildSubmitButton(locked: !apple.externalVerified),
             ] else ...[
@@ -819,6 +820,10 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
         ),
         SizedBox(height: R.spacing(context, AppSpacing.lg)),
         _buildStripePayButton(locked: locked),
+        // Owner 16-12: under the pay button (it is read when the button is
+        // pressed, and again on the card screen that follows).
+        SizedBox(height: R.spacing(context, AppSpacing.lg)),
+        const PartnerCodeField(key: Key('payment-partner-code')),
       ],
     );
   }

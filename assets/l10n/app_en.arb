@@ -7408,10 +7408,12 @@
   "debtReportEmpty": "No debts in this period",
   "debtReportPartyCustomer": "Customer debt report",
   "debtReportPartySupplier": "Supplier debt report",
-  "partnerCodeAsk": "Have a marketer code?",
-  "partnerCodeLabel": "Marketer code (optional)",
-  "partnerCodeOptional": "Enter it if a FYONA marketer gave you one",
+  "partnerCodeAsk": "Marketer code",
+  "partnerCodeLabel": "Type the marketer code here",
+  "partnerCodeOptional": "If a FYONA marketer introduced you, enter their code — or leave it empty and pay",
   "partnerCodeValid": "Code is valid",
   "partnerCodeInvalid": "The marketer code is wrong or not active",
+  "partnerCodeOptionalTag": "Optional",
+  "partnerCodeHint": "e.g. FY7K2Q",
   "partnerCodeLater": "The code will be checked when you send the request"
 }

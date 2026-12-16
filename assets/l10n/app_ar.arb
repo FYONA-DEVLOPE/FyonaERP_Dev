@@ -7511,10 +7511,12 @@
   "debtReportEmpty": "لا توجد ديون في هذه المدة",
   "debtReportPartyCustomer": "تقرير ديون العميل",
   "debtReportPartySupplier": "تقرير ديون المورد",
-  "partnerCodeAsk": "لديك كود مسوق؟",
-  "partnerCodeLabel": "كود المسوق (اختياري)",
-  "partnerCodeOptional": "اكتب الكود إن أعطاك إياه أحد مسوقي فيونا",
+  "partnerCodeAsk": "كود المسوق",
+  "partnerCodeLabel": "اكتب كود المسوق هنا",
+  "partnerCodeOptional": "إذا عرّفك أحد مسوقي فيونا بالنظام اكتب كوده، أو اتركه فارغاً وأكمل الدفع",
   "partnerCodeValid": "الكود صحيح",
   "partnerCodeInvalid": "كود المسوق غير صحيح أو غير فعّال",
+  "partnerCodeOptionalTag": "اختياري",
+  "partnerCodeHint": "مثال: FY7K2Q",
   "partnerCodeLater": "سيُتحقق من الكود عند إرسال الطلب"
 }

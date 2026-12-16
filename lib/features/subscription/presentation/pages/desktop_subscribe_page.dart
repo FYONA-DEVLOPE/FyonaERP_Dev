@@ -392,9 +392,6 @@ class _DesktopSubscribePageState extends ConsumerState<DesktopSubscribePage> {
                                   ],
                                 ),
                                 const SizedBox(height: 16),
-                                if (_stage == _CardStage.idle || _stage == _CardStage.failed)
-                                  const PartnerCodeField(key: Key('desk-partner-code'), glass: true),
-                                const SizedBox(height: 16),
                                 AnimatedSwitcher(
                                   duration: const Duration(milliseconds: 260),
                                   child: method == _Method.bank
@@ -608,6 +605,9 @@ class _DesktopSubscribePageState extends ConsumerState<DesktopSubscribePage> {
           onPick: _pickProofs,
           onRemove: (f) => setState(() => _proofs.remove(f)),
         ),
+        // Owner 16-12: the optional marketer code, under the receipt box.
+        const SizedBox(height: 18),
+        const PartnerCodeField(key: Key('desk-partner-code'), glass: true),
         const SizedBox(height: 18),
         Align(
           alignment: AlignmentDirectional.centerStart,
@@ -851,6 +851,9 @@ class _DesktopSubscribePageState extends ConsumerState<DesktopSubscribePage> {
             header,
             const SizedBox(height: 16),
             details,
+            // The optional marketer code, right before paying.
+            const SizedBox(height: 16),
+            const PartnerCodeField(key: Key('desk-partner-code'), glass: true),
             const SizedBox(height: 14),
             line(Icons.autorenew_rounded, l10n.translate('deskCardRenewSaved')),
             const SizedBox(height: 18),
