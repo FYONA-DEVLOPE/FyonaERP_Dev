@@ -396,7 +396,10 @@ async def _desktop_status(request: Request, org_id: str, user_id: UUID, db: Asyn
     pending_req, rejected = await _desk.requests_state(db, org.id)
     result = _desk.project_status(result, org, cfg, pending=pending_req, last_rejected=rejected)
     verified = await _desk.device_verified(db, user_id, request.headers.get("X-Device-Id"))
-    entering = result["desktop"]["active"] or await _desk.member_of_any(db, user_id)
+    # The free plan never asks for the number's code (owner 16-12); a paid
+    # computer plan, or working in a merchant's store, does.
+    member = await _desk.member_of_any(db, user_id)
+    entering = (result["desktop"]["active"] and not _desk.free_only(org, cfg)) or member
     result["account_verification"] = {
         "verified": verified,
         "required": bool(user is not None and user.phone_e164 and entering and not verified),

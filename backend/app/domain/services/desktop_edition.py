@@ -276,6 +276,13 @@ def is_active(org, cfg: dict, now=None) -> bool:
     return access(org, cfg, now)["active"]
 
 
+def free_only(org, cfg: dict, now=None) -> bool:
+    """The account's own computer access is the free plan (the trial), not a
+    paid one. Owner 16-12: «التحقق حق الرقم فقط اذا اشترك في الباقه
+    المدفوعه» — the free plan never asks for the number's code."""
+    return org is not None and access(org, cfg, now)["plan"] == "trial"
+
+
 def activate(org, days: int, *, now=None, device_id: Optional[str] = None):
     """Open (or renew from its unexpired end) the paid computer period."""
     if days is None or days <= 0:
@@ -419,6 +426,8 @@ async def require_workspace(db, *, user_id, own_org_id, target_org_id, device_id
     if str(target_org_id) == str(own_org_id):
         if org is None or not is_active(org, cfg):
             raise HTTPException(status_code=403, detail=DESKTOP_REQUIRED)
+        if free_only(org, cfg):
+            return  # the free plan: no code (verification comes with payment)
     else:
         user = await db.get(User, user_id)
         if not await workspace_allowed(db, merchant_org=org, user=user, cfg=cfg):

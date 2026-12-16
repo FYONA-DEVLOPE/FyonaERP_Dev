@@ -677,6 +677,8 @@ async def _desktop_section_gate(db, request, u, org, effective_org_id, section, 
     if str(effective_org_id) == str(u.organization_id):
         if org is None or not _desk.is_active(org, cfg):
             raise HTTPException(status_code=403, detail=_desk.DESKTOP_REQUIRED)
+        if _desk.free_only(org, cfg):
+            return  # the free plan: no code (owner 16-12)
     else:
         if org is not None and not _desk.is_active(org, cfg):
             # The employee's own computer plan: the store itself must still run.

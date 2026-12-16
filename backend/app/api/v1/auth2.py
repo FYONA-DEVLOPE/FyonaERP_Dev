@@ -1527,7 +1527,9 @@ async def _verification_state(db: AsyncSession, user: User, request: Optional[Re
         # joining a merchant by an invitation.
         cfg = await desk.load_config(db)
         verified = await desk.device_verified(db, user.id, request.headers.get("X-Device-Id"))
-        entering = bool(org is not None and desk.is_active(org, cfg)) or await desk.member_of_any(db, user.id)
+        # The free plan never asks for the code (owner 16-12).
+        entering = (bool(org is not None and desk.is_active(org, cfg) and not desk.free_only(org, cfg))
+                    or await desk.member_of_any(db, user.id))
         return {"verified": verified, "required": bool(entering and not verified and user.phone_e164),
                 "paid_sections": ["business"] if entering else [], "phone_e164": user.phone_e164,
                 "desktop": True}

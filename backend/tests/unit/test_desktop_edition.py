@@ -260,3 +260,36 @@ async def test_a_trusted_computer_of_a_verified_number_is_not_asked_again(monkey
     assert await desk.device_verified(db_with(trusted, user), "u", None) is False
     gone = SimpleNamespace(trusted=True, revoked_at=NOW, desktop_verified_at=NOW)
     assert await desk.device_verified(db_with(gone, user), "u", "d1") is False
+
+
+@pytest.mark.asyncio
+async def test_the_free_plan_never_asks_for_the_number_code(monkeypatch):
+    """Owner 16-12: «اذا التاجر دخل واشترك بالمجانيه يطلب منه تحقق من رقمه …
+    التحقق فقط اذا اشترك في الباقه المدفوعه»."""
+    cfg = _cfg(enabled=True, days=5)
+    org = _org({})
+    org.id = "own"
+    desk.start_trial(org, cfg)
+    assert desk.free_only(org, cfg)
+
+    class _Db:
+        async def get(self, _model, _id):
+            return org
+
+    async def config(_db):
+        return cfg
+
+    async def unverified(_db, _user, _device):
+        return False
+
+    monkeypatch.setattr(desk, "load_config", config)
+    monkeypatch.setattr(desk, "device_verified", unverified)
+    # Free: the store opens on a computer that proved nothing.
+    await desk.require_workspace(_Db(), user_id="u", own_org_id="own", target_org_id="own", device_id="d1")
+    # Paid: the same computer is asked for the code.
+    desk.activate(org, 30)
+    assert not desk.free_only(org, cfg)
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as refused:
+        await desk.require_workspace(_Db(), user_id="u", own_org_id="own", target_org_id="own", device_id="d1")
+    assert refused.value.detail["code"] == "phone_verification_required"
