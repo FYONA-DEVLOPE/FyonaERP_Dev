@@ -56,7 +56,7 @@ VISIBLE = ("pending_review", "approved", "rejected", "refunded")
 def _fail(exc: Exception):
     if isinstance(exc, core.PartnerError):
         raise HTTPException(status_code=exc.status, detail={"code": exc.code, "message_ar": exc.message,
-                                                            "message_en": exc.message})
+                                                            "message_en": exc.en})
     if isinstance(exc, (AuthError, OtpError)):
         raise HTTPException(status_code=exc.status, detail=exc.detail())
     raise exc
@@ -188,7 +188,8 @@ async def register_start(body: RegisterStartIn, request: Request, db: AsyncSessi
     try:
         cfg = await config.load(db)
         if not cfg.get("registration_open", True):
-            raise core.PartnerError("التسجيل كمسوق متوقف حالياً", 403, "registration_closed")
+            raise core.PartnerError("التسجيل كمسوق متوقف حالياً", 403, "registration_closed",
+                                    "Marketer sign-up is closed right now")
         name = a2.check_name(body.full_name)
         a2.check_password_policy(body.password)
         info = a2.normalize(body.phone)
@@ -198,7 +199,8 @@ async def register_start(body: RegisterStartIn, request: Request, db: AsyncSessi
         except HTTPException:
             raise AuthError("rate_limited", 429, retry_after=900)
         if (await db.execute(select(Partner.id).where(Partner.phone_e164 == info.e164))).first():
-            raise core.PartnerError("هذا الرقم مسجل كمسوق — سجّل الدخول", 409, "phone_taken")
+            raise core.PartnerError("هذا الرقم مسجل كمسوق — سجّل الدخول", 409, "phone_taken",
+                                    "This number is already registered — sign in")
         ch = await engine.start(
             db, purpose="partner_signup", phone_e164=info.e164, locale=body.locale or "ar",
             ip=_ip(request), idempotency_key=body.idempotency_key, country=info.country,
@@ -228,7 +230,8 @@ async def register_verify(body: VerifyIn, db: AsyncSession = Depends(get_db)):
                                                   purposes={"partner_signup"})
         info = a2.normalize(phone)
         if (await db.execute(select(Partner.id).where(Partner.phone_e164 == info.e164))).first():
-            raise core.PartnerError("هذا الرقم مسجل كمسوق — سجّل الدخول", 409, "phone_taken")
+            raise core.PartnerError("هذا الرقم مسجل كمسوق — سجّل الدخول", 409, "phone_taken",
+                                    "This number is already registered — sign in")
         p = Partner(full_name=payload["full_name"], phone_e164=info.e164,
                     password_hash=payload["password_hash"], locale=payload.get("locale") or "ar",
                     status="pending")
@@ -271,10 +274,11 @@ async def login(body: LoginIn, request: Request, db: AsyncSession = Depends(get_
             raise AuthError("rate_limited", 429, retry_after=900)
         p = (await db.execute(select(Partner).where(Partner.phone_e164 == info.e164))).scalar_one_or_none()
         if p is None or not verify_password(body.password, p.password_hash):
-            raise core.PartnerError("رقم الهاتف أو كلمة المرور غير صحيحة", 401, "bad_credentials")
+            raise core.PartnerError("رقم الهاتف أو كلمة المرور غير صحيحة", 401, "bad_credentials",
+                                    "Wrong phone number or password")
         if p.status == "suspended":
-            raise core.PartnerError("تم إيقاف حسابك" + (f": {p.suspend_reason}" if p.suspend_reason else ""),
-                                    403, "partner_suspended")
+            why = f": {p.suspend_reason}" if p.suspend_reason else ""
+            raise core.PartnerError("تم إيقاف حسابك" + why, 403, "partner_suspended", "Your account is suspended" + why)
         p.last_seen_at = datetime.now(timezone.utc)
         await db.commit()
         return ok(_tokens(p))
@@ -293,7 +297,8 @@ async def password_start(body: PhoneIn, request: Request, db: AsyncSession = Dep
             raise AuthError("rate_limited", 429, retry_after=900)
         p = (await db.execute(select(Partner).where(Partner.phone_e164 == info.e164))).scalar_one_or_none()
         if p is None:
-            raise core.PartnerError("هذا الرقم غير مسجل كمسوق", 404, "phone_unknown")
+            raise core.PartnerError("هذا الرقم غير مسجل كمسوق", 404, "phone_unknown",
+                                    "This number is not registered as a marketer")
         ch = await engine.start(db, purpose="partner_reset", phone_e164=info.e164,
                                 locale=body.locale or "ar", ip=_ip(request), country=info.country,
                                 payload={"kind": "partner_reset", "partner_id": str(p.id)})
@@ -325,7 +330,7 @@ async def password_verify(body: VerifyIn, db: AsyncSession = Depends(get_db)):
 async def refresh(body: RefreshIn, db: AsyncSession = Depends(get_db)):
     p = await _load(db, _decode(body.refresh_token, "partner_refresh"))
     if p.status == "suspended":
-        _fail(core.PartnerError("تم إيقاف حسابك", 403, "partner_suspended"))
+        _fail(core.PartnerError("تم إيقاف حسابك", 403, "partner_suspended", "Your account is suspended"))
     return ok(_tokens(p))
 
 
@@ -698,5 +703,6 @@ async def check_code(code: str, user_id: UUID = Depends(get_current_user_uuid), 
     try:
         await core.resolve_code(db, code, user_id=user_id)
     except core.PartnerError as exc:
-        raise HTTPException(status_code=exc.status, detail=exc.message)
+        raise HTTPException(status_code=exc.status, detail={"code": exc.code, "message_ar": exc.message,
+                                                            "message_en": exc.en, "message": exc.message})
     return ok({"valid": True, "code": core.normalize_code(code)})

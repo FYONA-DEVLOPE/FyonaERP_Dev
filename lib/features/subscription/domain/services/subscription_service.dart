@@ -30,9 +30,12 @@ class SubscriptionServiceImpl {
     Uint8List? proofImage,
     String? proofFileName,
     List<Map<String, dynamic>>? proofFiles,
+    String? partnerCode,
   }) async {
     final formData = FormData();
     formData.fields.add(MapEntry('plan_id', '$planId'));
+    // FYONA Partners: the optional marketer code (checked again by the server).
+    if (partnerCode != null && partnerCode.isNotEmpty) formData.fields.add(MapEntry('partner_code', partnerCode));
     formData.fields.add(MapEntry('period', period ?? 'yearly'));
     // The exact currency (and optional amount) the user chose at checkout —
     // stored on the request so the admin always sees the REAL currency.
@@ -178,12 +181,14 @@ class SubscriptionServiceImpl {
     String period = 'yearly',
     String? currency,
     String? idempotencyKey,
+    String? partnerCode,
   }) async {
     final resp = await apiClient.postSafe<Map<String, dynamic>>(
       ApiEndpoints.stripePaymentIntent,
       data: {
         'plan_id': planId,
         'period': period,
+        if (partnerCode != null && partnerCode.isNotEmpty) 'partner_code': partnerCode,
         if (currency != null && currency.isNotEmpty) 'target_currency': currency,
         if (idempotencyKey != null && idempotencyKey.isNotEmpty) 'idempotency_key': idempotencyKey,
       },

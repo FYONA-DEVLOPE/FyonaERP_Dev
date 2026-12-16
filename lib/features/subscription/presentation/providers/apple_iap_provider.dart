@@ -1,3 +1,4 @@
+import '../widgets/partner_code_field.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import '../../../../core/diagnostics/client_diagnostics.dart';
 import '../../../../core/network/api_endpoints.dart';
@@ -268,7 +269,13 @@ class AppleIapController extends StateNotifier<AppleIapState> {
     }
     try {
       final r = await _ref.read(apiClientProvider).post<dynamic>('/payments/apple/transactions',
-          data: {'signed_transaction': t.jws, 'source': restore ? 'restore' : 'app'});
+          data: {
+            'signed_transaction': t.jws,
+            'source': restore ? 'restore' : 'app',
+            // FYONA Partners: a new purchase carries the optional marketer code.
+            if (!restore && _ref.read(partnerCodeProvider).trim().isNotEmpty)
+              'partner_code': _ref.read(partnerCodeProvider).trim().toUpperCase(),
+          });
       final data = r.data is Map && r.data['data'] is Map ? r.data['data'] as Map : const {};
       final outcome = switch ('${data['status']}') {
         'active' => AppleOutcome.activated,

@@ -1,3 +1,4 @@
+import '../widgets/partner_code_field.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -165,6 +166,7 @@ StripePaymentIntent? createdIntent;
         period: widget.period,
         currency: widget.displayCurrency,
         idempotencyKey: widget.idemKey,
+        partnerCode: partnerCodeOf(ref),
       );
       if (createdIntent.publishableKey == null ||
           createdIntent.publishableKey!.isEmpty) {

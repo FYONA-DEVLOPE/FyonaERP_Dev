@@ -1,3 +1,4 @@
+import '../widgets/partner_code_field.dart';
 import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'dart:math' as math;
 import 'dart:async';
@@ -64,6 +65,7 @@ class _DesktopSubscribePageState extends ConsumerState<DesktopSubscribePage> {
   final _cardCtl = DeskCardFieldsController();
   String _pk = '';
   String? _clientSecret;
+  String? _intentCode; // FYONA Partners: the code sent with that intent
   bool _cardComplete = false;
   String? _cardError;
   // No WebView2 on this PC: Stripe's secure page is the fallback.
@@ -153,6 +155,8 @@ class _DesktopSubscribePageState extends ConsumerState<DesktopSubscribePage> {
     setState(() => _busy = true);
     try {
       final form = FormData();
+      final code = partnerCodeOf(ref);
+      if (code != null) form.fields.add(MapEntry('partner_code', code));
       for (final f in _proofs) {
         form.files.add(
           MapEntry(
@@ -189,16 +193,20 @@ class _DesktopSubscribePageState extends ConsumerState<DesktopSubscribePage> {
       _cardError = null;
     });
     try {
-      // One PaymentIntent per visit: a declined card retries on the same one.
+      // One PaymentIntent per visit: a declined card retries on the same one
+      // (a changed marketer code opens a new one, so the code is the right one).
+      final code = partnerCodeOf(ref);
+      if (_clientSecret != null && code != _intentCode) _clientSecret = null;
       if (_clientSecret == null) {
         final res = await _api.postSafe<Map<String, dynamic>>(
           '/desktop/stripe/intent',
-          data: const {},
+          data: {if (code != null) 'partner_code': code},
           fromJson: (d) => Map<String, dynamic>.from(d as Map),
         );
         final data = res.data ?? const <String, dynamic>{};
         _paymentId = '${data['payment_id']}';
         _clientSecret = '${data['client_secret']}';
+        _intentCode = code;
       }
       if (!mounted) return;
       setState(() => _stage = _CardStage.paying);
@@ -237,7 +245,7 @@ class _DesktopSubscribePageState extends ConsumerState<DesktopSubscribePage> {
     try {
       final res = await _api.postSafe<Map<String, dynamic>>(
         '/desktop/stripe/checkout',
-        data: const {},
+        data: {if (partnerCodeOf(ref) != null) 'partner_code': partnerCodeOf(ref)},
         fromJson: (d) => Map<String, dynamic>.from(d as Map),
       );
       final data = res.data ?? const <String, dynamic>{};
@@ -383,7 +391,10 @@ class _DesktopSubscribePageState extends ConsumerState<DesktopSubscribePage> {
                                     ],
                                   ],
                                 ),
-                                const SizedBox(height: 20),
+                                const SizedBox(height: 16),
+                                if (_stage == _CardStage.idle || _stage == _CardStage.failed)
+                                  const PartnerCodeField(key: Key('desk-partner-code'), glass: true),
+                                const SizedBox(height: 16),
                                 AnimatedSwitcher(
                                   duration: const Duration(milliseconds: 260),
                                   child: method == _Method.bank

@@ -7407,5 +7407,11 @@
   "debtReportCreate": "Create PDF report",
   "debtReportEmpty": "No debts in this period",
   "debtReportPartyCustomer": "Customer debt report",
-  "debtReportPartySupplier": "Supplier debt report"
+  "debtReportPartySupplier": "Supplier debt report",
+  "partnerCodeAsk": "Have a marketer code?",
+  "partnerCodeLabel": "Marketer code (optional)",
+  "partnerCodeOptional": "Enter it if a FYONA marketer gave you one",
+  "partnerCodeValid": "Code is valid",
+  "partnerCodeInvalid": "The marketer code is wrong or not active",
+  "partnerCodeLater": "The code will be checked when you send the request"
 }

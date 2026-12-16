@@ -7510,5 +7510,11 @@
   "debtReportCreate": "إصدار التقرير PDF",
   "debtReportEmpty": "لا توجد ديون في هذه المدة",
   "debtReportPartyCustomer": "تقرير ديون العميل",
-  "debtReportPartySupplier": "تقرير ديون المورد"
+  "debtReportPartySupplier": "تقرير ديون المورد",
+  "partnerCodeAsk": "لديك كود مسوق؟",
+  "partnerCodeLabel": "كود المسوق (اختياري)",
+  "partnerCodeOptional": "اكتب الكود إن أعطاك إياه أحد مسوقي فيونا",
+  "partnerCodeValid": "الكود صحيح",
+  "partnerCodeInvalid": "كود المسوق غير صحيح أو غير فعّال",
+  "partnerCodeLater": "سيُتحقق من الكود عند إرسال الطلب"
 }

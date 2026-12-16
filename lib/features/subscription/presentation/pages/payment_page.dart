@@ -32,6 +32,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../providers/apple_iap_provider.dart';
 import '../../../../core/di/providers.dart' show apiClientProvider;
 import '../widgets/apple_store_section.dart';
+import '../widgets/partner_code_field.dart';
 import '../../data/payment_methods_cache.dart';
 import '../../data/payment_methods_config.dart';
 import '../../../../shared/providers/platform_controls_provider.dart';
@@ -230,6 +231,10 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
             if (methods.length > 1) ...[
               _buildMethodSelector(context, methods, method),
               SizedBox(height: R.spacing(context, AppSpacing.lg)),
+            ],
+            if (method != null && !(method == _PaymentMethod.bank && hasPending)) ...[
+              const PartnerCodeField(key: Key('payment-partner-code')),
+              SizedBox(height: R.spacing(context, AppSpacing.md)),
             ],
             if (method == null) ...[
               if (apple.loading)
@@ -889,6 +894,7 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
         'period': widget.period,
         'target_currency': _chargeCurrency.toLowerCase(),
         'idempotency_key': _idemKeyFor(planId),
+        if (partnerCodeOf(ref) != null) 'partner_code': partnerCodeOf(ref),
       });
       final d = r.data is Map ? (r.data['data'] ?? r.data) : null;
       final url = d is Map ? '${d['checkout_url'] ?? ''}' : '';
@@ -958,6 +964,7 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
           period: widget.period,
           currency: _chargeCurrency,
           idempotencyKey: _idemKeyFor(stripePlanId),
+          partnerCode: partnerCodeOf(ref),
         );
         if (pre.publishableKey != null && pre.publishableKey!.isNotEmpty) {
           Stripe.publishableKey = pre.publishableKey!;
@@ -1029,6 +1036,7 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
         period: widget.period,
         currency: _chargeCurrency,
         idempotencyKey: _idemKeyFor(plan.id!),
+        partnerCode: partnerCodeOf(ref),
       );
       if (createdIntent.publishableKey == null || createdIntent.publishableKey!.isEmpty) {
         throw _PaymentMessage(AppLocalizations.of(context).translate('subPayUnavailable'));
@@ -1963,6 +1971,7 @@ void _pickFile() async {
         currency: _chargeCurrency,
         amount: askedAmount,
         proofFiles: _proofFiles,
+        partnerCode: partnerCodeOf(ref),
       );
       if (!mounted) return;
       // Instant feedback: goto the pending/waiting screen (hourglass) instead

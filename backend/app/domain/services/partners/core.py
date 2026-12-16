@@ -36,9 +36,12 @@ PLAN_EN = {"personal": "Personal", "business": "Business", "premium": "Business 
 
 
 class PartnerError(Exception):
-    def __init__(self, message: str, status: int = 400, code: str = "partner_error"):
+    """message = Arabic, en = English (the partners app shows the user's language)."""
+
+    def __init__(self, message: str, status: int = 400, code: str = "partner_error", en: Optional[str] = None):
         super().__init__(message)
         self.message, self.status, self.code = message, status, code
+        self.en = en or message
 
 
 def now() -> datetime:
@@ -56,7 +59,7 @@ async def _unique(db: AsyncSession, column, make) -> str:
         cand = make()
         if (await db.execute(select(func.count()).where(column == cand))).scalar() == 0:
             return cand
-    raise PartnerError("تعذر إنشاء رقم فريد، حاول مرة أخرى", 503)
+    raise PartnerError("تعذر إنشاء رقم فريد، حاول مرة أخرى", 503, "busy", "Please try again")
 
 
 async def new_code(db: AsyncSession) -> str:
@@ -111,12 +114,14 @@ async def resolve_code(db: AsyncSession, raw: Optional[str], *, user_id=None) ->
         return None
     partner = (await db.execute(select(Partner).where(Partner.code == code))).scalar_one_or_none()
     if partner is None or partner.status != "approved":
-        raise PartnerError("كود المسوق غير صحيح أو غير فعّال", 400, "partner_code_invalid")
+        raise PartnerError("كود المسوق غير صحيح أو غير فعّال", 400, "partner_code_invalid",
+                           "The marketer code is wrong or not active")
     if user_id is not None:
         from app.domain.entities.auth_entities import User
         phone = (await db.execute(select(User.phone_e164).where(User.id == user_id))).scalar_one_or_none()
         if phone and phone == partner.phone_e164:
-            raise PartnerError("لا يمكن استخدام كود المسوق على حسابه الشخصي", 400, "partner_code_self")
+            raise PartnerError("لا يمكن استخدام كود المسوق على حسابه الشخصي", 400, "partner_code_self",
+                               "A marketer code cannot be used on the marketer's own account")
     return partner
 
 
@@ -366,17 +371,17 @@ async def balances(db: AsyncSession, partner_id) -> dict:
 async def lock_partner(db: AsyncSession, partner_id) -> Partner:
     p = (await db.execute(select(Partner).where(Partner.id == partner_id).with_for_update())).scalar_one_or_none()
     if p is None:
-        raise PartnerError("المسوق غير موجود", 404, "partner_not_found")
+        raise PartnerError("المسوق غير موجود", 404, "partner_not_found", "Marketer not found")
     return p
 
 
 async def request_payout(db: AsyncSession, partner_id, *, amount_usd, account_id, idem_key: str) -> PartnerPayout:
     partner = await lock_partner(db, partner_id)
     if partner.status != "approved":
-        raise PartnerError("حسابك غير مفعّل لطلب الصرف", 403, "partner_inactive")
+        raise PartnerError("حسابك غير مفعّل لطلب الصرف", 403, "partner_inactive", "Your account cannot request payouts")
     idem_key = (idem_key or "").strip()[:80]
     if not idem_key:
-        raise PartnerError("طلب غير صالح", 400)
+        raise PartnerError("طلب غير صالح", 400, "bad_request", "Invalid request")
     same = (await db.execute(select(PartnerPayout).where(PartnerPayout.partner_id == partner.id,
                                                          PartnerPayout.idem_key == idem_key))).scalar_one_or_none()
     if same is not None:
@@ -384,25 +389,27 @@ async def request_payout(db: AsyncSession, partner_id, *, amount_usd, account_id
     try:
         want = config.money(Decimal(str(amount_usd)), "USD")
     except Exception:  # noqa: BLE001
-        raise PartnerError("المبلغ غير صالح", 400)
+        raise PartnerError("المبلغ غير صالح", 400, "bad_amount", "Invalid amount")
     cfg = await config.load(db)
     min_usd = config.money(cfg["min_payout_usd"], "USD")
     if want <= 0:
-        raise PartnerError("المبلغ غير صالح", 400)
+        raise PartnerError("المبلغ غير صالح", 400, "bad_amount", "Invalid amount")
     if want < min_usd:
-        raise PartnerError(f"الحد الأدنى لطلب الصرف {min_usd} دولار", 400, "payout_below_minimum")
+        raise PartnerError(f"الحد الأدنى لطلب الصرف {min_usd} دولار", 400, "payout_below_minimum",
+                           f"The minimum payout is {min_usd} USD")
     try:
         acc_uuid = UUID(str(account_id))
     except (ValueError, TypeError):
-        raise PartnerError("اختر حساب الاستلام", 400, "payout_account_missing")
+        raise PartnerError("اختر حساب الاستلام", 400, "payout_account_missing", "Choose a receiving account")
     acc = (await db.execute(select(PartnerAccount).where(
         PartnerAccount.id == acc_uuid, PartnerAccount.partner_id == partner.id,
         PartnerAccount.deleted.is_(False)))).scalar_one_or_none()
     if acc is None:
-        raise PartnerError("اختر حساب الاستلام", 400, "payout_account_missing")
+        raise PartnerError("اختر حساب الاستلام", 400, "payout_account_missing", "Choose a receiving account")
     m = config.method(cfg, acc.method)
     if m is None or not m.get("enabled", True):
-        raise PartnerError("وسيلة الاستلام هذه غير متاحة حالياً، اختر حساباً آخر", 400, "payout_method_closed")
+        raise PartnerError("وسيلة الاستلام هذه غير متاحة حالياً، اختر حساباً آخر", 400, "payout_method_closed",
+                           "This receiving method is not available now; choose another account")
 
     # Available per currency (ledger) → allocate USD first, then the largest.
     avail = {c: Decimal(str(t or 0)) for c, t in (await db.execute(
@@ -419,7 +426,8 @@ async def request_payout(db: AsyncSession, partner_id, *, amount_usd, account_id
     pots.sort(key=lambda x: (x[0] != "USD", -x[3]))
     total_usd = config.money(sum((p[3] for p in pots), Decimal(0)), "USD")
     if want > total_usd:
-        raise PartnerError(f"الرصيد المتاح {total_usd} دولار فقط", 400, "payout_over_balance")
+        raise PartnerError(f"الرصيد المتاح {total_usd} دولار فقط", 400, "payout_over_balance",
+                           f"Only {total_usd} USD is available")
     remaining = want
     lines = []
     for c, a, r, a_usd in pots:
@@ -438,7 +446,8 @@ async def request_payout(db: AsyncSession, partner_id, *, amount_usd, account_id
                       "usd": str(config.money(take_usd, "USD"))})
         remaining -= take_usd
     if remaining > Decimal("0.01"):
-        raise PartnerError("تعذر حجز المبلغ بأسعار الصرف الحالية، حاول بمبلغ أقل", 400, "payout_allocation")
+        raise PartnerError("تعذر حجز المبلغ بأسعار الصرف الحالية، حاول بمبلغ أقل", 400, "payout_allocation",
+                           "The amount cannot be held at the current exchange rates; try a smaller amount")
 
     payout = PartnerPayout(
         ref_no=await new_ref(db, PartnerPayout.ref_no, "PO"), partner_id=partner.id,
@@ -467,10 +476,10 @@ async def _payout_locked(db: AsyncSession, payout_id) -> PartnerPayout:
     try:
         pid = UUID(str(payout_id))
     except (ValueError, TypeError):
-        raise PartnerError("الطلب غير موجود", 404)
+        raise PartnerError("الطلب غير موجود", 404, "not_found", "Request not found")
     p = (await db.execute(select(PartnerPayout).where(PartnerPayout.id == pid).with_for_update())).scalar_one_or_none()
     if p is None:
-        raise PartnerError("الطلب غير موجود", 404)
+        raise PartnerError("الطلب غير موجود", 404, "not_found", "Request not found")
     await lock_partner(db, p.partner_id)
     return p
 
@@ -480,7 +489,7 @@ async def approve_payout(db: AsyncSession, payout_id, *, actor: Optional[str] = 
     if p.status == "approved":
         return p
     if p.status != "requested":
-        raise PartnerError("لا يمكن قبول هذا الطلب في حالته الحالية", 409)
+        raise PartnerError("لا يمكن قبول هذا الطلب في حالته الحالية", 409, "bad_state", "This request cannot be approved now")
     p.status, p.decided_at, p.decided_by = "approved", now(), actor
     await notify.add(db, p.partner_id, "payout_approved",
                      ar=(f"✅ تمت الموافقة على طلب الصرف {p.ref_no}",
@@ -497,7 +506,7 @@ async def reject_payout(db: AsyncSession, payout_id, *, reason: Optional[str] = 
     if p.status == "rejected":
         return p
     if p.status not in OPEN_PAYOUT:
-        raise PartnerError("لا يمكن رفض طلب تم تحويله", 409)
+        raise PartnerError("لا يمكن رفض طلب تم تحويله", 409, "bad_state", "A transferred payout cannot be rejected")
     for line in json.loads(p.lines or "[]"):
         await _ledger(db, partner_id=p.partner_id, entry_type="payout_release",
                       amount=Decimal(line["amount"]), currency=line["currency"],
@@ -520,7 +529,7 @@ async def mark_paid(db: AsyncSession, payout_id, *, receipt_path: str, note: Opt
     if p.status == "paid":
         return p
     if p.status not in OPEN_PAYOUT:
-        raise PartnerError("لا يمكن تنفيذ طلب مرفوض", 409)
+        raise PartnerError("لا يمكن تنفيذ طلب مرفوض", 409, "bad_state", "A rejected payout cannot be paid")
     p.status, p.paid_at, p.receipt_path = "paid", now(), receipt_path
     p.decided_at = p.decided_at or p.paid_at
     p.decided_by = actor or p.decided_by
