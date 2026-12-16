@@ -795,6 +795,30 @@ const List<HelpEntry> kHelpBusiness = [
     en: 'Shows the debts for the period you pick.',
   ),
   HelpEntry(
+    id: 'b.debts.report',
+    keys: [
+      'debtReportButton',
+      'debtReportCreate',
+      'debtReportPartyCustomer',
+      'debtReportPartySupplier',
+      'debtReportAll',
+      'debtReportRange',
+    ],
+    icon: Icons.picture_as_pdf_outlined,
+    ar: 'تطلع تقرير PDF مرتب بالديون: الأسماء والمدفوع والمتبقي والتواريخ.',
+    en: 'Creates a tidy PDF debt report: names, paid, remaining and dates.',
+    arHow: [
+      'اختار المدة: تقرير كامل، هذا الشهر، أو بين تاريخين',
+      'اضغط «إصدار التقرير PDF»',
+      'افتح الملف أو شاركه أو نزّله',
+    ],
+    enHow: [
+      'Pick the period: full, this month, or between two dates',
+      'Tap «Create PDF report»',
+      'Open, share or save the file',
+    ],
+  ),
+  HelpEntry(
     id: 'b.debts.range',
     keys: ['debtFiltersRange'],
     icon: Icons.edit_calendar_rounded,

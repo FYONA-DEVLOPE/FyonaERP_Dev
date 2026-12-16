@@ -16,6 +16,7 @@ import '../../../purchases/presentation/providers/purchase_providers.dart';
 import '../../../personal/data/merchant_api.dart';
 import '../widgets/party_tracking.dart';
 import '../widgets/debt_widgets.dart';
+import '../widgets/debt_report_sheet.dart';
 import 'business_debts_page.dart';
 import '../widgets/add_party_debt_sheet.dart';
 import '../../../../shared/widgets/fyona_text_field.dart';
@@ -470,6 +471,13 @@ class _SuppliersPageState extends ConsumerState<SuppliersPage> {
                       ],
                     ),
                   ),
+                  if (watchDebtReportAllowed(ref, DirectoryPartyKind.supplier))
+                    DebtReportButton(
+                      key: const ValueKey('debt-report-all'),
+                      label: l10n.translate('debtReportButton'),
+                      onTap: () =>
+                          openDebtReport(context, DirectoryPartyKind.supplier),
+                    ),
                 ],
               ),
             ),

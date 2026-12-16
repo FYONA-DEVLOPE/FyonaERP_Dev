@@ -20,6 +20,7 @@ import '../../data/local_directory/directory_party.dart';
 import '../../data/local_directory/directory_pilot.dart';
 import '../../data/local_directory/directory_scope.dart';
 import '../widgets/debt_widgets.dart';
+import '../widgets/debt_report_sheet.dart';
 import '../widgets/debt_settlement.dart';
 import '../widgets/local_directory_actions.dart';
 import '../providers/business_ledger_session.dart';
@@ -410,6 +411,18 @@ class _PartyDebtsPageState extends ConsumerState<PartyDebtsPage>
                         ((_data?['fx_missing'] as List?) ?? const []).length,
                     title: l10n.translate('debtTotalTitle'),
                     subtitle: name,
+                    action: widget.localParty != null &&
+                            watchDebtReportAllowed(ref, widget.localParty!.kind)
+                        ? DebtReportButton(
+                            key: const ValueKey('debt-report-party'),
+                            onTap: () => openDebtReport(
+                              context,
+                              widget.localParty!.kind,
+                              party: widget.localParty,
+                              partyName: name,
+                            ),
+                          )
+                        : null,
                     paidLabel: l10n.translate('debtPaid'),
                     remainingLabel: l10n.translate('debtRemaining'),
                     fxGapText: l10n.translate('debtFxGap'),
@@ -1227,6 +1240,21 @@ class _PartySectionPageState extends ConsumerState<PartySectionPage>
                         ((_data?['fx_missing'] as List?) ?? const []).length,
                     title: l10n.translate('debtTotalTitle'),
                     subtitle: groupName,
+                    action: widget.localGroup != null &&
+                            watchDebtReportAllowed(
+                              ref,
+                              widget.localGroup!.party.kind,
+                            )
+                        ? DebtReportButton(
+                            key: const ValueKey('debt-report-party'),
+                            onTap: () => openDebtReport(
+                              context,
+                              widget.localGroup!.party.kind,
+                              party: widget.localGroup!.party,
+                              partyName: widget.name,
+                            ),
+                          )
+                        : null,
                     paidLabel: l10n.translate('debtPaid'),
                     remainingLabel: l10n.translate('debtRemaining'),
                     fxGapText: l10n.translate('debtFxGap'),

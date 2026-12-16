@@ -449,6 +449,9 @@ class DebtTotalHeroCard extends StatelessWidget {
   final String fxGapText;
   final String emptyText;
   final VoidCallback onPickCurrency;
+
+  /// Optional action drawn before the currency chip («التقارير»).
+  final Widget? action;
   const DebtTotalHeroCard({
     super.key,
     required this.currency,
@@ -463,6 +466,7 @@ class DebtTotalHeroCard extends StatelessWidget {
     required this.fxGapText,
     required this.emptyText,
     required this.onPickCurrency,
+    this.action,
   });
 
   @override
@@ -534,6 +538,7 @@ class DebtTotalHeroCard extends StatelessWidget {
                             color: Colors.white.withAlpha(120))),
                   ]),
             ),
+            if (action != null) ...[action!, const SizedBox(width: 6)],
             DeskTap(
               onTap: onPickCurrency,
               child: Container(
@@ -545,7 +550,7 @@ class DebtTotalHeroCard extends StatelessWidget {
                     border: Border.all(color: Colors.white.withAlpha(40))),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 175),
+                    constraints: BoxConstraints(maxWidth: action == null ? 175 : 100),
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       alignment: AlignmentDirectional.centerStart,

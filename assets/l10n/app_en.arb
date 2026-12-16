@@ -7394,5 +7394,18 @@
   "chatUnlinkedBody": "The link with this party was ended, so this conversation is not available now. It returns when you link again.",
   "bk2Err_reset_pending": "This device still holds data from before the account reset. Restart the app, then try again.",
   "bk2Err_server_unreachable": "The FYONA server cannot be reached now. Check the connection and try again.",
-  "bk2Err_server": "The FYONA server did not accept the request now (code {code}). Try again shortly."
+  "bk2Err_server": "The FYONA server did not accept the request now (code {code}). Try again shortly.",
+  "debtReportButton": "Reports",
+  "debtReportTitleCustomers": "Customers debt report",
+  "debtReportTitleSuppliers": "Suppliers debt report",
+  "debtReportTitleParty": "Debt report: {name}",
+  "debtReportHint": "A tidy PDF with names, amounts and dates",
+  "debtReportPeriod": "Report period",
+  "debtReportAll": "Full report",
+  "debtReportRange": "Between two dates",
+  "debtReportRangeValue": "From {from} to {to}",
+  "debtReportCreate": "Create PDF report",
+  "debtReportEmpty": "No debts in this period",
+  "debtReportPartyCustomer": "Customer debt report",
+  "debtReportPartySupplier": "Supplier debt report"
 }

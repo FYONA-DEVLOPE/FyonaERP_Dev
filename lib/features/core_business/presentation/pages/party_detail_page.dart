@@ -34,6 +34,7 @@ import '../../data/local_directory/directory_pilot.dart';
 import '../../data/local_directory/directory_scope.dart';
 import '../providers/business_ledger_session.dart';
 import '../widgets/debt_widgets.dart';
+import '../widgets/debt_report_sheet.dart';
 import '../widgets/party_tracking.dart';
 import '../providers/business_party_sharing_provider.dart';
 import '../providers/business_sync_provider.dart';
@@ -1800,6 +1801,20 @@ class _PartyDetailPageState extends ConsumerState<PartyDetailPage> {
                       ),
                     ],
                   ),
+                  if (widget.localParty != null &&
+                      watchDebtReportAllowed(ref, widget.localParty!.kind)) ...[
+                    const SizedBox(height: 12),
+                    DebtReportTile(
+                      key: const ValueKey('party-debt-report'),
+                      supplier: widget.isSupplier,
+                      onTap: () => openDebtReport(
+                        context,
+                        widget.localParty!.kind,
+                        party: widget.localParty,
+                        partyName: shownTitle,
+                      ),
+                    ),
+                  ],
                   ],
                   const SizedBox(height: 14),
                   if (!DesktopEdition.enabled)
