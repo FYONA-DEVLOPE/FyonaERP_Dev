@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/bank_logos/bank_logo_widgets.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'business_number_field.dart';
@@ -623,10 +624,15 @@ class _SettlementSheetState extends State<_SettlementSheet> {
           ),
           child: Row(
             children: [
-              Icon(
-                Icons.account_balance_outlined,
-                size: 20,
-                color: selected ? DebtStyle.red : Colors.grey,
+              BizBankPickLogo(
+                bankName: bank,
+                size: 26,
+                radius: 7,
+                fallback: Icon(
+                  Icons.account_balance_outlined,
+                  size: 20,
+                  color: selected ? DebtStyle.red : Colors.grey,
+                ),
               ),
               const SizedBox(width: 10),
               Expanded(

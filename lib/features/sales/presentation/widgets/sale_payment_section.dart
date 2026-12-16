@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/bank_logos/bank_logo_widgets.dart';
 import 'package:fyona_flutter/features/core_business/data/invoice_rate_lookup.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
@@ -1172,10 +1173,17 @@ class _BankRow extends StatelessWidget {
                 color: bizIconChip(context),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Icon(
-                Icons.account_balance_outlined,
-                size: 22,
-                color: bizIconRed(context),
+              child: BizBankPickLogo(
+                bankName: name == 'cash' ? '' : name,
+                size: 42,
+                radius: 12,
+                fallback: Center(
+                  child: Icon(
+                    Icons.account_balance_outlined,
+                    size: 22,
+                    color: bizIconRed(context),
+                  ),
+                ),
               ),
             ),
             const SizedBox(width: 12),

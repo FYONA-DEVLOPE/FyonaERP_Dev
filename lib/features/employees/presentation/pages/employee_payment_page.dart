@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/bank_logos/bank_logo_widgets.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'dart:math';
@@ -721,12 +722,17 @@ class _EmployeePaymentPageState extends ConsumerState<EmployeePaymentPage> {
             const Divider(height: 1),
             for (final b in _bankNames(accounts))
               ListTile(
-                leading: CircleAvatar(
-                  backgroundColor: AppColors.primary.withAlpha(16),
-                  child: const Icon(
-                    Icons.account_balance_rounded,
-                    color: AppColors.primary,
-                    size: 20,
+                leading: BizBankPickLogo(
+                  bankName: b,
+                  size: 40,
+                  radius: 20,
+                  fallback: CircleAvatar(
+                    backgroundColor: AppColors.primary.withAlpha(16),
+                    child: const Icon(
+                      Icons.account_balance_rounded,
+                      color: AppColors.primary,
+                      size: 20,
+                    ),
                   ),
                 ),
                 title: Text(

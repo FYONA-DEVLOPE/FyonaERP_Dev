@@ -1336,7 +1336,7 @@ const List<HelpEntry> kHelpBusiness = [
   ),
   HelpEntry(
     id: 'b.sale.kind',
-    keys: ['saleTapToSelect'],
+    keys: ['saleTapToSelect', 'saleDiscountKindHint', 'saleTaxKindHint'],
     icon: Icons.percent_rounded,
     ar: 'تختار: بدون، نسبة %، أو مبلغ ثابت.',
     en: 'Choose: none, a percent, or a fixed amount.',

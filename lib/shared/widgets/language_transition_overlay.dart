@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/localization/app_localizations.dart';
 import '../../core/backup/presentation/operation_motion.dart' show playMotionSound;
 import '../providers/locale_provider.dart';
+import '../../core/desktop/desk_flags.dart';
 import 'globe/earth_globe.dart';
 
 /// Target locale of an in-flight language switch, or null when idle.
@@ -42,8 +43,15 @@ class _LanguageTransitionOverlayState
   // back and turns to the new one (26..80%), the new countries light up, and
   // space fades out (last 12%). The locale is applied mid-turn, while the
   // overlay fully covers the rebuild.
-  static const _total = Duration(milliseconds: 2500);
-  static const _applyAt = Duration(milliseconds: 1250);
+  //
+  // Owner 16-12: «الموشن ثقيل جدا … اجعله خفيف سريع وسلس». The computer
+  // plays a light version — a plain veil and the two flags changing places,
+  // nothing painted per frame — in one second; the phone keeps its planet,
+  // in less time.
+  static Duration get _total =>
+      Duration(milliseconds: DesktopEdition.enabled ? 1000 : 1800);
+  static Duration get _applyAt =>
+      Duration(milliseconds: DesktopEdition.enabled ? 480 : 900);
 
   AnimationController? _controller;
   Timer? _fallback;
@@ -68,7 +76,7 @@ class _LanguageTransitionOverlayState
     _fallback?.cancel();
     _controller?.dispose();
     _controller = AnimationController(vsync: this, duration: _total);
-    _fallback = Timer(const Duration(milliseconds: 3400), _finish);
+    _fallback = Timer(_total + const Duration(milliseconds: 900), _finish);
     unawaited(playMotionSound('audio/language_switch.wav', volume: .55));
     // Rebuild on the new controller: without it the stage would stay on the
     // stopped animation until something else happened to rebuild the app.
@@ -115,6 +123,15 @@ class _LanguageTransitionOverlayState
                   Curves.easeIn.transform(((1.0 - v) / 0.12).clamp(0.0, 1.0));
               final dim = (v < .5 ? veil : unVeil).clamp(0.0, 1.0);
               final seconds = v * _total.inMilliseconds / 1000;
+              if (DesktopEdition.enabled) {
+                return Opacity(
+                  opacity: dim,
+                  child: ColoredBox(
+                    color: const Color(0xFF0A0D1C),
+                    child: _LightStage(progress: v, fromAr: _fromAr, toEnglish: toEnglish),
+                  ),
+                );
+              }
               return Opacity(
                 opacity: dim,
                 child: DecoratedBox(
@@ -294,6 +311,59 @@ class _SpaceStage extends StatelessWidget {
   }
 }
 
+/// The computer's stage: the flag of the language left gives its place to
+/// the flag of the new one. Only two small pills move.
+class _LightStage extends StatelessWidget {
+  final double progress;
+  final bool fromAr;
+  final bool toEnglish;
+
+  const _LightStage({required this.progress, required this.fromAr, required this.toEnglish});
+
+  @override
+  Widget build(BuildContext context) {
+    final v = progress;
+    final enter = const Interval(0.0, 0.18, curve: Curves.easeOut).transform(v);
+    final outT = const Interval(0.24, 0.46, curve: Curves.easeIn).transform(v);
+    final inT = const Interval(0.48, 0.74, curve: Curves.easeOutCubic).transform(v);
+    return Center(
+      child: Column(
+        key: const ValueKey('lang_transition_card'),
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: 64,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                _LangPill(arabic: fromAr, slide: -22 * outT, opacity: (1 - outT) * enter, scale: 1.25 - .1 * outT),
+                _LangPill(arabic: !fromAr, slide: 22 * (1 - inT), opacity: inT, scale: 1.1 + .15 * inT),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Opacity(
+            opacity: enter,
+            child: Text(
+              AppLocalizations.of(context).translate('languageSwitching'),
+              textDirection: toEnglish ? TextDirection.ltr : TextDirection.rtl,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontFamily: 'Cairo',
+                fontSize: 13.5,
+                fontWeight: FontWeight.w600,
+                color: Colors.white70,
+                decoration: TextDecoration.none,
+                height: 1.4,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 /// One language side: mini flag + language name in a glassy pill.
 class _LangPill extends StatelessWidget {
   final bool arabic;
@@ -327,10 +397,13 @@ class _LangPill extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                CustomPaint(
-                  painter:
-                      arabic ? _SaudiFlagPainter() : _UsaFlagPainter(),
-                  size: const Size(34, 24),
+                // The real flags (owner 16-12): Saudi Arabia for Arabic,
+                // the United States for English.
+                Text(
+                  arabic ? '\u{1F1F8}\u{1F1E6}' : '\u{1F1FA}\u{1F1F8}',
+                  key: ValueKey(arabic ? 'lang_flag_sa' : 'lang_flag_us'),
+                  textDirection: TextDirection.ltr,
+                  style: flagTextStyle(22).copyWith(decoration: TextDecoration.none, height: 1.1),
                 ),
                 const SizedBox(width: 7),
                 Text(
@@ -355,130 +428,3 @@ class _LangPill extends StatelessWidget {
     );
   }
 }
-
-class _SaudiFlagPainter extends CustomPainter {
-  /// The Shahada is painted as real text — there is no flag image asset in the
-  /// bundle — fitted to ~86% of the flag width on a single line.
-  static const String _shahada = 'لا إله إلا الله محمد رسول الله';
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rrect = RRect.fromRectAndRadius(
-      Offset.zero & size,
-      const Radius.circular(8),
-    );
-    canvas.drawRRect(
-        rrect, Paint()..color = const Color(0xFF006C35));
-    canvas.drawRRect(
-        rrect,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5
-          ..color = Colors.white.withAlpha(90));
-
-    var fontSize = size.height * 0.30;
-    var text = _layout(fontSize, size.width * 0.86);
-    while (text.didExceedMaxLines && fontSize > 5) {
-      fontSize *= 0.9;
-      text = _layout(fontSize, size.width * 0.86);
-    }
-    text.paint(
-      canvas,
-      Offset(
-        (size.width - text.width) / 2,
-        size.height * 0.34 - text.height / 2,
-      ),
-    );
-
-    // The sword under the script: horizontal blade, tip on the left, hilt on
-    // the right, exactly as the real flag draws it.
-    final sword = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.6
-      ..strokeCap = StrokeCap.round
-      ..color = Colors.white;
-    final y = size.height * 0.70;
-    canvas.drawLine(
-        Offset(size.width * 0.24, y), Offset(size.width * 0.80, y), sword);
-    final tip = Path()
-      ..moveTo(size.width * 0.24, y)
-      ..quadraticBezierTo(size.width * 0.18, y, size.width * 0.13,
-          size.height * 0.61);
-    canvas.drawPath(tip, sword);
-    canvas.drawLine(
-      Offset(size.width * 0.80, size.height * 0.63),
-      Offset(size.width * 0.80, size.height * 0.77),
-      sword,
-    );
-  }
-
-  TextPainter _layout(double fontSize, double maxWidth) {
-    return TextPainter(
-      text: TextSpan(
-        text: _shahada,
-        style: TextStyle(
-          fontFamily: 'Cairo',
-          fontSize: fontSize,
-          height: 1.0,
-          color: Colors.white,
-        ),
-      ),
-      textDirection: TextDirection.rtl,
-      textAlign: TextAlign.center,
-      maxLines: 1,
-    )..layout(maxWidth: maxWidth);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _UsaFlagPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    const stripes = 13;
-    final stripeH = size.height / stripes;
-    for (var i = 0; i < stripes; i++) {
-      canvas.drawRect(
-        Rect.fromLTWH(0, i * stripeH, size.width, stripeH + 0.5),
-        Paint()
-          ..color = i.isEven
-              ? const Color(0xFFB31942)
-              : Colors.white,
-      );
-    }
-    final cantonW = size.width * 0.42;
-    final cantonH = stripeH * 7;
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, cantonW, cantonH),
-      Paint()..color = const Color(0xFF0A3161),
-    );
-    final star = Paint()..color = Colors.white;
-    for (var row = 0; row < 4; row++) {
-      for (var col = 0; col < 5; col++) {
-        canvas.drawCircle(
-          Offset(
-            cantonW * (0.12 + 0.19 * col),
-            cantonH * (0.14 + 0.24 * row),
-          ),
-          1.6,
-          star,
-        );
-      }
-    }
-    final border = RRect.fromRectAndRadius(
-      Offset.zero & size,
-      const Radius.circular(8),
-    );
-    canvas.drawRRect(
-        border,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5
-          ..color = Colors.white.withAlpha(90));
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-

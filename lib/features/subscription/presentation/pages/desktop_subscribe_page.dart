@@ -1390,6 +1390,32 @@ class _AccountCard extends StatelessWidget {
                                 style: DeskGlass.text(12.5, alpha: 0.85),
                               ),
                             ),
+                            // Owner 16-12: the recipient's name is copied
+                            // like the number.
+                            IconButton(
+                              key: Key('desk-copy-holder-$id'),
+                              tooltip: l10n.translate('copy'),
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(
+                                Icons.copy_rounded,
+                                size: 16,
+                                color: Colors.white,
+                              ),
+                              onPressed: () {
+                                Clipboard.setData(ClipboardData(text: holder));
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    behavior: SnackBarBehavior.floating,
+                                    backgroundColor: DeskColors.blood,
+                                    duration: const Duration(seconds: 1),
+                                    content: Text(
+                                      l10n.translate('copied'),
+                                      style: const TextStyle(fontFamily: 'Cairo'),
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
                           ],
                         ),
                         const SizedBox(height: 8),

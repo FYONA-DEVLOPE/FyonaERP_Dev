@@ -1807,10 +1807,17 @@ class _TransferAccountPickerSheetState
                                     color: AppColors.primary,
                                     borderRadius: BorderRadius.circular(12),
                                   ),
-                                  child: Icon(
-                                    Icons.account_balance_rounded,
-                                    color: Colors.white,
-                                    size: 22,
+                                  child: BizBankPickLogo(
+                                    bankName: displayName,
+                                    size: 44,
+                                    radius: 12,
+                                    fallback: Center(
+                                      child: Icon(
+                                        Icons.account_balance_rounded,
+                                        color: Colors.white,
+                                        size: 22,
+                                      ),
+                                    ),
                                   ),
                                 ),
                                 SizedBox(width: 14),

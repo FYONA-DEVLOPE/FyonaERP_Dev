@@ -9,7 +9,8 @@ import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter/gestures.dart' show GestureBinding, PointerDownEvent, PointerEvent;
+import 'package:flutter/rendering.dart' show RenderBox, RenderRepaintBoundary;
 import 'features/gold/presentation/gold_alerts.dart';
 import 'features/gold/gold_feature.dart';
 import 'core/router/shell_keys.dart';
@@ -34,7 +35,7 @@ import 'shared/providers/theme_provider.dart';
 import 'shared/providers/locale_provider.dart';
 import 'shared/providers/current_user_provider.dart';
 import 'core/services/section_scope.dart';
-import 'shared/widgets/theme_cloud_overlay.dart';
+import 'shared/widgets/theme_reveal_overlay.dart';
 import 'shared/widgets/theme_smoke_overlay.dart';
 import 'shared/services/notification_service.dart';
 import 'shared/services/notification_router.dart';
@@ -80,6 +81,10 @@ class FYONAApp extends ConsumerWidget {
         title: 'FYONA ERP',
         debugShowCheckedModeBanner: false,
         themeMode: effectiveMode,
+        // The change of theme is shown by _ThemeTransitionOverlay; letting
+        // the framework also blend the two themes rebuilt the whole app on
+        // every frame for 200 ms (owner 16-12: slow and heavy on computers).
+        themeAnimationDuration: Duration.zero,
         // Computer edition (owner 11-12): buttons sized to their content
         // (the phone theme stretches them across the screen) — also in
         // dialogs and sheets, which sit above the desktop frame.
@@ -136,16 +141,22 @@ class _ThemeTransitionOverlay extends ConsumerStatefulWidget {
 class _ThemeTransitionOverlayState
     extends ConsumerState<_ThemeTransitionOverlay>
     with SingleTickerProviderStateMixin {
-  static const _clouds = Duration(milliseconds: 1150);
-
   final _screen = GlobalKey();
+  // Owner 16-12: quick and light on every edition (ThemeRevealOverlay).
   late final AnimationController _reveal =
-      AnimationController(
-          vsync: this,
-          // Computer: one quick, light front (see ThemeCloudOverlay.light).
-          duration: DesktopEdition.enabled
-              ? const Duration(milliseconds: 720)
-              : _clouds);
+      AnimationController(vsync: this, duration: const Duration(milliseconds: 460));
+
+  /// Where the screen was last pressed: the new theme opens from there.
+  Offset? _pressed;
+  void _notePress(PointerEvent e) {
+    if (e is PointerDownEvent) _pressed = e.position;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    GestureBinding.instance.pointerRouter.addGlobalRoute(_notePress);
+  }
   Timer? _fallbackTimer;
   ThemeMode? _running;
   ui.Image? _shot;
@@ -154,6 +165,7 @@ class _ThemeTransitionOverlayState
 
   @override
   void dispose() {
+    GestureBinding.instance.pointerRouter.removeGlobalRoute(_notePress);
     _fallbackTimer?.cancel();
     _reveal.dispose();
     _shot?.dispose();
@@ -237,7 +249,7 @@ class _ThemeTransitionOverlayState
     _reveal.value = 0;
     setState(() => _shot = shot);
     // The still picture is on screen first; under it the app changes theme
-    // and settles for two frames; then the clouds move, undisturbed.
+    // and settles for two frames; then the circle opens, undisturbed.
     await WidgetsBinding.instance.endOfFrame;
     if (!mounted || _running != target) return;
     await _applyThemeNow(target);
@@ -272,11 +284,16 @@ class _ThemeTransitionOverlayState
         RepaintBoundary(key: _screen, child: widget.child),
         if (shot != null)
           Positioned.fill(
-            child: ThemeCloudOverlay(
+            child: Builder(builder: (context) {
+              final box = context.findRenderObject();
+              final at = _pressed;
+              return ThemeRevealOverlay(
                 shot: shot,
                 progress: _reveal,
                 toLight: toLight,
-                light: DesktopEdition.enabled),
+                origin: at != null && box is RenderBox && box.hasSize ? box.globalToLocal(at) : at,
+              );
+            }),
           )
         else if (_smoke && _running != null)
           Positioned.fill(

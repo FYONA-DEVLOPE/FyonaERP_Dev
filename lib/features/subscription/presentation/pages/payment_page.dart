@@ -555,6 +555,8 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
               ),
             ),
           ),
+          // Owner 16-12: the recipient's name alone is copied.
+          _copyButton(text.contains(' : ') ? text.substring(text.indexOf(' : ') + 3).trim() : text, small: true),
         ],
       ),
     );

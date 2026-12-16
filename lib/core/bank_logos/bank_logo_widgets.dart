@@ -173,3 +173,34 @@ class _BankLogoState extends ConsumerState<BankLogo> {
     );
   }
 }
+
+/// A Business bank in a list of choices (owner 16-12: «عندما اختار البنوك
+/// تظهر بدون ايقوناتها»): the same logo or picture the banks page shows for
+/// it, in the place of the list's plain bank icon ([fallback], which stays
+/// for cash and for a bank that has no logo).
+class BizBankPickLogo extends StatelessWidget {
+  const BizBankPickLogo({
+    super.key,
+    required this.bankName,
+    required this.size,
+    required this.fallback,
+    this.radius,
+  });
+
+  final String bankName;
+  final double size;
+  final double? radius;
+  final Widget fallback;
+
+  static const _cash = {'كاش', 'الكاش', 'cash', ''};
+
+  @override
+  Widget build(BuildContext context) => BankLogo(
+        scope: BankLogoScope.business(),
+        bankName: bankName,
+        size: size,
+        radius: radius,
+        auto: !_cash.contains(bankName.trim().toLowerCase()),
+        fallback: fallback,
+      );
+}

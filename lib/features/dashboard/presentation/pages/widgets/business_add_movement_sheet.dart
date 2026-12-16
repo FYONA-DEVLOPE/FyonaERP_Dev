@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/bank_logos/bank_logo_widgets.dart';
 import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
@@ -558,11 +559,23 @@ class _BusinessAddMovementSheetState
         ),
         child: Row(
           children: [
-            TwoToneIcon(
-              data: TwoToneIcons.bank,
-              size: 18,
-              outlineColor: AppColors.primary,
-            ),
+            if (_selBankName == null)
+              TwoToneIcon(
+                data: TwoToneIcons.bank,
+                size: 18,
+                outlineColor: AppColors.primary,
+              )
+            else
+              BizBankPickLogo(
+                bankName: _selBankName!,
+                size: 24,
+                radius: 6,
+                fallback: TwoToneIcon(
+                  data: TwoToneIcons.bank,
+                  size: 18,
+                  outlineColor: AppColors.primary,
+                ),
+              ),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
@@ -693,12 +706,19 @@ class _BusinessAddMovementSheetState
                               width: 0.5,
                             ),
                           ),
-                          child: TwoToneIcon(
-                            data: TwoToneIcons.bank,
-                            size: 20,
-                            outlineColor: isSelected
-                                ? AppColors.primary
-                                : AppColors.textSecondary,
+                          child: BizBankPickLogo(
+                            bankName: a.bankName,
+                            size: 42,
+                            radius: 10,
+                            fallback: Center(
+                              child: TwoToneIcon(
+                                data: TwoToneIcons.bank,
+                                size: 20,
+                                outlineColor: isSelected
+                                    ? AppColors.primary
+                                    : AppColors.textSecondary,
+                              ),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 14),
