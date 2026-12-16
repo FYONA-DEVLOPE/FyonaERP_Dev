@@ -77,7 +77,10 @@ class _LanguageTransitionOverlayState
     _controller?.dispose();
     _controller = AnimationController(vsync: this, duration: _total);
     _fallback = Timer(_total + const Duration(milliseconds: 900), _finish);
-    unawaited(playMotionSound('audio/language_switch.wav', volume: .55));
+    // Silent on the computer (owner, 16-12); phones keep their sound.
+    if (!DesktopEdition.enabled) {
+      unawaited(playMotionSound('audio/language_switch.wav', volume: .55));
+    }
     // Rebuild on the new controller: without it the stage would stay on the
     // stopped animation until something else happened to rebuild the app.
     if (mounted) setState(() {});

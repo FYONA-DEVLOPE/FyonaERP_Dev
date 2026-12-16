@@ -231,11 +231,15 @@ class _ThemeTransitionOverlayState
       await _applyThemeNow(target);
       _clearTransition();
     });
-    unawaited(playMotionSound(
-        target == ThemeMode.light
-            ? 'audio/theme_to_light.wav'
-            : 'audio/theme_to_dark.wav',
-        volume: .5));
+    // The computer changes the theme silently (owner, 16-12); phones keep
+    // their sound.
+    if (!DesktopEdition.enabled) {
+      unawaited(playMotionSound(
+          target == ThemeMode.light
+              ? 'audio/theme_to_light.wav'
+              : 'audio/theme_to_dark.wav',
+          volume: .5));
+    }
 
     final shot = await _photograph();
     if (!mounted || _running != target) {
