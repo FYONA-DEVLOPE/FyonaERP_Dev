@@ -28,3 +28,21 @@
 
 التوقيع يزيل «ناشر غير معروف»، لكن SmartScreen يبني سمعة الملف والناشر مع الوقت، فقد يظهر التحذير في الإصدارات الأولى.
 لا تُحفظ الشهادة ولا كلمة سرها في المستودع.
+
+## خدمة Azure Artifact Signing (جاهزة في خط البناء، 16-12)
+
+الدخول إلى Azure عبر OIDC: لا كلمة سر ولا مفتاح ولا شهادة في المستودع. يعمل التوقيع فقط عند تشغيل البناء يدوياً على الفرع المعتمد (`main` هنا، و`dev-updates` في مستودع FYONA Control)، وبشرط وجود المتغيرات التالية في إعدادات المستودع (Settings → Secrets and variables → Actions → Variables):
+
+| المتغير | القيمة |
+|---|---|
+| `AZURE_SIGN_TENANT_ID` | معرّف المستأجر (Directory / tenant ID) |
+| `AZURE_SIGN_SUBSCRIPTION_ID` | معرّف الاشتراك |
+| `AZURE_SIGN_CLIENT_ID` | معرّف التطبيق المسجّل للبناء (Application / client ID) |
+| `AZURE_SIGN_ENDPOINT` | عنوان المنطقة، مثل `https://weu.codesigning.azure.net` |
+| `AZURE_SIGN_ACCOUNT` | اسم حساب Artifact Signing |
+| `AZURE_SIGN_PROFILE` | اسم ملف الشهادة (Certificate profile) |
+| `WINDOWS_SIGN_PUBLISHER` | اختياري: اسم الناشر كما في الشهادة؛ البناء يرفض أي توقيع باسم آخر |
+
+ما يفعله البناء عندها: يوقّع ملفات التطبيق (exe و dll غير الموقّعة)، ثم ملف الإزالة، ثم ملف التثبيت، بختم زمني من `http://timestamp.acs.microsoft.com`، ثم يتحقق أن التوقيع صالح ومختوم (وباسم الناشر إن حُدّد)، ثم يحسب SHA-256 للملف النهائي بعد التوقيع ويحفظه بجانبه (`.sha256`). أي فشل في التوقيع أو التحقق يوقف البناء فلا يخرج ملف.
+
+برنامج التوقيع من مايكروسوفت يُنزَّل بإصدار ثابت ويُرفض إن اختلف عن البصمة المسجلة في `tools/windows/azure_signing.ps1`.
