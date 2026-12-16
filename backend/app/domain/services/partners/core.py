@@ -1,0 +1,582 @@
+"""Codes, marketing operations, the commission ledger, balances and payouts.
+
+All functions work inside the caller's transaction and never commit; the
+API layer commits once and then calls ``notify.dispatch``. Concurrency:
+* an operation is unique per (source, source_ref) — the payment itself;
+* every ledger row is unique by ``idem_key``;
+* balance-changing actions on one marketer lock the marketer row first.
+"""
+from __future__ import annotations
+
+import json
+import secrets
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from decimal import Decimal
+from typing import Optional
+from uuid import UUID
+
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.logging import get_logger
+from app.domain.entities.partner_entities import (Partner, PartnerAccount, PartnerLedger,
+                                                  PartnerPayout, PartnerReferral)
+
+from . import config, notify
+
+logger = get_logger("partners")
+
+CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
+OPEN_PAYOUT = ("requested", "approved")
+PLAN_AR = {"personal": "شخصي", "business": "أعمال", "premium": "أعمال + شخصي", "desktop": "الكمبيوتر"}
+PLAN_EN = {"personal": "Personal", "business": "Business", "premium": "Business + Personal",
+           "desktop": "Computer"}
+
+
+class PartnerError(Exception):
+    def __init__(self, message: str, status: int = 400, code: str = "partner_error"):
+        super().__init__(message)
+        self.message, self.status, self.code = message, status, code
+
+
+def now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+# ── identifiers ──
+
+def normalize_code(raw: Optional[str]) -> str:
+    return "".join(ch for ch in (raw or "").upper() if ch.isalnum())[:16]
+
+
+async def _unique(db: AsyncSession, column, make) -> str:
+    for _ in range(40):
+        cand = make()
+        if (await db.execute(select(func.count()).where(column == cand))).scalar() == 0:
+            return cand
+    raise PartnerError("تعذر إنشاء رقم فريد، حاول مرة أخرى", 503)
+
+
+async def new_code(db: AsyncSession) -> str:
+    return await _unique(db, Partner.code,
+                         lambda: "FY" + "".join(secrets.choice(CODE_ALPHABET) for _ in range(6)))
+
+
+async def new_ref(db: AsyncSession, column, prefix: str) -> str:
+    return await _unique(db, column, lambda: f"{prefix}-{secrets.randbelow(90_000_000) + 10_000_000}")
+
+
+def mask_phone(phone: Optional[str]) -> Optional[str]:
+    if not phone:
+        return None
+    p = phone.strip()
+    if len(p) <= 7:
+        return p[:2] + "•" * max(0, len(p) - 2)
+    return p[:5] + "•" * (len(p) - 8) + p[-3:]
+
+
+def plan_label(plan_key: str, locale: str = "ar") -> str:
+    return (PLAN_EN if locale.startswith("en") else PLAN_AR).get(plan_key, plan_key)
+
+
+# ── FX (the platform's own exchange-rate system, admin overrides included) ──
+
+async def usd_rate(currency: str) -> Optional[Decimal]:
+    """US dollars for ONE unit of `currency`, or None when unknown."""
+    cur = (currency or "").upper()
+    if cur == "USD":
+        return Decimal(1)
+    try:
+        from app.domain.services.currency_service import CentralFXEngine
+        res = await CentralFXEngine.get_instance().get_rate(cur, "USD")
+        r = (res or {}).get("rate")
+        if r and float(r) > 0:
+            return Decimal(str(r))
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("partner_fx_unavailable", currency=cur, error=str(exc))
+    return None
+
+
+# ── codes on the customer side ──
+
+async def resolve_code(db: AsyncSession, raw: Optional[str], *, user_id=None) -> Optional[Partner]:
+    """The approved marketer behind a code the customer typed (None if empty).
+
+    Refuses unknown, unapproved or suspended codes and a marketer's own
+    account (no self-commission)."""
+    code = normalize_code(raw)
+    if not code:
+        return None
+    partner = (await db.execute(select(Partner).where(Partner.code == code))).scalar_one_or_none()
+    if partner is None or partner.status != "approved":
+        raise PartnerError("كود المسوق غير صحيح أو غير فعّال", 400, "partner_code_invalid")
+    if user_id is not None:
+        from app.domain.entities.auth_entities import User
+        phone = (await db.execute(select(User.phone_e164).where(User.id == user_id))).scalar_one_or_none()
+        if phone and phone == partner.phone_e164:
+            raise PartnerError("لا يمكن استخدام كود المسوق على حسابه الشخصي", 400, "partner_code_self")
+    return partner
+
+
+async def _customer(db: AsyncSession, org_id, user_id) -> tuple[Optional[str], Optional[str]]:
+    from app.domain.entities.auth_entities import Organization, User
+    name = phone = None
+    try:
+        if user_id is not None:
+            u = (await db.execute(select(User.full_name, User.phone_e164).where(User.id == user_id))).first()
+            if u:
+                name, phone = u[0], u[1]
+        if org_id is not None:
+            o = (await db.execute(select(Organization.name).where(Organization.id == org_id))).scalar_one_or_none()
+            if o and (not name or name == "مستخدم FYONA"):
+                name = o
+    except Exception:  # noqa: BLE001 - a label never blocks a payment
+        pass
+    return name, mask_phone(phone)
+
+
+# ── marketing operations ──
+
+@dataclass
+class Op:
+    source: str
+    source_ref: str
+    product: str              # mobile | desktop
+    plan_key: str
+    period: str = "yearly"
+    amount: Optional[Decimal] = None
+    currency: Optional[str] = None
+
+
+async def record(db: AsyncSession, partner: Partner, op: Op, *, org_id=None, user_id=None,
+                 status: str = "pending_review") -> PartnerReferral:
+    """Create the operation for a payment (idempotent per payment)."""
+    existing = await find(db, op.source, op.source_ref)
+    if existing is not None:
+        return existing
+    cfg = await config.load(db)
+    name, phone = await _customer(db, org_id, user_id)
+    ref = PartnerReferral(
+        ref_no=await new_ref(db, PartnerReferral.ref_no, "MK"),
+        partner_id=partner.id, organization_id=org_id, user_id=user_id,
+        customer_name=(name or "")[:160] or None, customer_phone=phone,
+        product=op.product, plan_key=op.plan_key, period=op.period or "yearly",
+        source=op.source, source_ref=str(op.source_ref)[:255],
+        amount=Decimal(str(op.amount)) if op.amount is not None else None,
+        currency=(op.currency or "").upper() or None,
+        rate_percent=config.rate_for(cfg, op.product, op.plan_key), status=status,
+    )
+    try:
+        async with db.begin_nested():
+            db.add(ref)
+    except IntegrityError:
+        found = await find(db, op.source, op.source_ref)
+        if found is None:
+            raise
+        return found
+    if status == "pending_review":
+        await _say_pending(db, partner, ref)
+    return ref
+
+
+async def find(db: AsyncSession, source: str, source_ref) -> Optional[PartnerReferral]:
+    return (await db.execute(select(PartnerReferral).where(
+        PartnerReferral.source == source, PartnerReferral.source_ref == str(source_ref)[:255])
+        .with_for_update())).scalar_one_or_none()
+
+
+def _commission(ref: PartnerReferral) -> Decimal:
+    if ref.amount is None or not ref.currency:
+        return Decimal(0)
+    return config.money(Decimal(str(ref.amount)) * Decimal(str(ref.rate_percent or 0)) / 100, ref.currency)
+
+
+async def _ledger(db: AsyncSession, *, partner_id, entry_type: str, amount: Decimal, currency: str,
+                  idem_key: str, referral_id=None, payout_id=None, note: Optional[str] = None) -> bool:
+    """Append one ledger row; False when this exact entry already exists."""
+    if (await db.execute(select(PartnerLedger.id).where(PartnerLedger.idem_key == idem_key))).first():
+        return False
+    try:
+        async with db.begin_nested():
+            db.add(PartnerLedger(partner_id=partner_id, entry_type=entry_type, amount=amount,
+                                 currency=currency, idem_key=idem_key, referral_id=referral_id,
+                                 payout_id=payout_id, note=note))
+    except IntegrityError:
+        return False
+    return True
+
+
+async def approve(db: AsyncSession, ref: PartnerReferral, *, amount=None, currency=None,
+                  plan_key: Optional[str] = None, actor: Optional[str] = None) -> PartnerReferral:
+    """The payment is confirmed and the subscription active: credit the
+    commission once. `amount`/`currency` = what was really paid."""
+    # Status and ledger row change in the same transaction: an approved
+    # operation already carries its commission row.
+    if ref.status in ("approved", "refunded", "rejected"):
+        return ref
+    if amount is not None and currency:
+        ref.amount, ref.currency = Decimal(str(amount)), currency.upper()
+    if plan_key and plan_key in config.PRODUCTS.get(ref.product, ()):
+        if plan_key != ref.plan_key:
+            ref.plan_key = plan_key
+            ref.rate_percent = config.rate_for(await config.load(db), ref.product, plan_key)
+    ref.commission = _commission(ref)
+    ref.status, ref.decided_at, ref.decided_by = "approved", now(), actor
+    if ref.commission and ref.commission > 0:
+        await _ledger(db, partner_id=ref.partner_id, entry_type="commission", amount=ref.commission,
+                      currency=ref.currency, idem_key=f"commission:{ref.id}", referral_id=ref.id,
+                      note=ref.ref_no)
+    partner = await db.get(Partner, ref.partner_id)
+    amt = _fmt(ref.commission, ref.currency)
+    await notify.add(
+        db, partner, "referral_approved",
+        ar=(f"💰 عمولة جديدة {amt}",
+            f"تم اعتماد العملية {ref.ref_no} — اشتراك {_kind_ar(ref)} للعميل {ref.customer_name or ''}".strip()),
+        en=(f"💰 New commission {amt}",
+            f"Operation {ref.ref_no} approved — {_kind_en(ref)} subscription for {ref.customer_name or 'a customer'}"),
+        data={"ref_no": ref.ref_no, "referral_id": str(ref.id)})
+    return ref
+
+
+async def reject(db: AsyncSession, ref: PartnerReferral, *, reason: Optional[str] = None,
+                 actor: Optional[str] = None, refunded: bool = False) -> PartnerReferral:
+    """Refused (or refunded) operation: any credited commission is reversed."""
+    target = "refunded" if refunded else "rejected"
+    if ref.status == target:
+        return ref
+    if ref.status in ("rejected", "refunded"):
+        return ref
+    was_paid = ref.status == "approved"
+    if was_paid and ref.commission and ref.commission > 0:
+        await _ledger(db, partner_id=ref.partner_id, entry_type="reversal", amount=-ref.commission,
+                      currency=ref.currency, idem_key=f"reversal:{ref.id}", referral_id=ref.id,
+                      note=("refund " if refunded else "rejected ") + ref.ref_no)
+    hidden = ref.status == "awaiting_payment"
+    ref.status, ref.decided_at, ref.decided_by = target, now(), actor
+    if reason:
+        ref.reject_reason = reason.strip()[:1000]
+    if hidden and not was_paid:
+        return ref  # the marketer never saw an unpaid card attempt
+    partner = await db.get(Partner, ref.partner_id)
+    why_ar = f"\nالسبب: {ref.reject_reason}" if ref.reject_reason else ""
+    why_en = f"\nReason: {ref.reject_reason}" if ref.reject_reason else ""
+    if refunded:
+        await notify.add(db, partner, "referral_refunded",
+                         ar=(f"↩️ تم استرداد مبلغ العملية {ref.ref_no}",
+                             f"استرد العميل مبلغ الاشتراك، وخُصمت العمولة {_fmt(ref.commission, ref.currency)} من رصيدك.{why_ar}"),
+                         en=(f"↩️ Operation {ref.ref_no} refunded",
+                             f"The customer was refunded; the commission {_fmt(ref.commission, ref.currency)} was taken back.{why_en}"),
+                         data={"ref_no": ref.ref_no, "referral_id": str(ref.id)})
+    else:
+        await notify.add(db, partner, "referral_rejected",
+                         ar=(f"تم رفض العملية {ref.ref_no}",
+                             f"اشتراك {_kind_ar(ref)} للعميل {ref.customer_name or ''}{why_ar}"),
+                         en=(f"Operation {ref.ref_no} rejected",
+                             f"{_kind_en(ref)} subscription for {ref.customer_name or 'a customer'}{why_en}"),
+                         data={"ref_no": ref.ref_no, "referral_id": str(ref.id)})
+    return ref
+
+
+async def _say_pending(db: AsyncSession, partner: Partner, ref: PartnerReferral) -> None:
+    await notify.add(db, partner, "referral_pending",
+                     ar=(f"⏳ عملية جديدة قيد المراجعة {ref.ref_no}",
+                         f"رفع العميل {ref.customer_name or ''} سند اشتراك {_kind_ar(ref)}، وتُحتسب العمولة بعد اعتماد الإدارة."),
+                     en=(f"⏳ New operation under review {ref.ref_no}",
+                         f"{ref.customer_name or 'A customer'} sent a {_kind_en(ref)} payment receipt; the commission counts once approved."),
+                     data={"ref_no": ref.ref_no, "referral_id": str(ref.id)})
+
+
+def _kind_ar(ref: PartnerReferral) -> str:
+    base = "كمبيوتر" if ref.product == "desktop" else f"جوال ({plan_label(ref.plan_key)})"
+    return base
+
+
+def _kind_en(ref: PartnerReferral) -> str:
+    return "Computer" if ref.product == "desktop" else f"Mobile ({plan_label(ref.plan_key, 'en')})"
+
+
+def _fmt(value, currency) -> str:
+    if value is None:
+        return ""
+    d = config.decimals(currency)
+    return f"{Decimal(str(value)):,.{d}f} {currency or ''}".strip()
+
+
+# ── balances ──
+
+async def balances(db: AsyncSession, partner_id) -> dict:
+    """Per-currency balances (kept in their own currency) + USD equivalents."""
+    cur: dict[str, dict] = {}
+
+    def slot(c: str) -> dict:
+        return cur.setdefault(c, {"currency": c, "available": Decimal(0), "pending": Decimal(0),
+                                  "held": Decimal(0), "earned": Decimal(0), "paid": Decimal(0)})
+
+    rows = (await db.execute(select(PartnerLedger.currency, PartnerLedger.entry_type,
+                                    func.sum(PartnerLedger.amount))
+                             .where(PartnerLedger.partner_id == partner_id)
+                             .group_by(PartnerLedger.currency, PartnerLedger.entry_type))).all()
+    for c, kind, total in rows:
+        s = slot(c)
+        total = Decimal(str(total or 0))
+        s["available"] += total
+        if kind in ("commission", "reversal"):
+            s["earned"] += total
+    pend = (await db.execute(select(PartnerReferral).where(
+        PartnerReferral.partner_id == partner_id, PartnerReferral.status == "pending_review"))).scalars().all()
+    for r in pend:
+        if r.currency:
+            slot(r.currency)["pending"] += _commission(r)
+    for p in (await db.execute(select(PartnerPayout).where(
+            PartnerPayout.partner_id == partner_id,
+            PartnerPayout.status.in_(OPEN_PAYOUT + ("paid",))))).scalars().all():
+        for line in json.loads(p.lines or "[]"):
+            key = "paid" if p.status == "paid" else "held"
+            slot(line["currency"])[key] += Decimal(str(line["amount"]))
+    usd = {k: Decimal(0) for k in ("available", "pending", "held", "earned", "paid")}
+    missing: list[str] = []
+    out = []
+    for c in sorted(cur, key=lambda x: (x != "USD", x)):
+        s = cur[c]
+        rate = await usd_rate(c)
+        entry = {k: (str(config.money(v, c)) if k != "currency" else v) for k, v in s.items()}
+        entry["usd_rate"] = str(rate) if rate is not None else None
+        if rate is None:
+            missing.append(c)
+        else:
+            for k in usd:
+                usd[k] += s[k] * rate
+        out.append(entry)
+    cfg = await config.load(db)
+    min_usd = Decimal(str(cfg["min_payout_usd"]))
+    available_usd = config.money(usd["available"], "USD")
+    return {
+        "currencies": out,
+        "usd": {k: str(config.money(v, "USD")) for k, v in usd.items()},
+        "rates_missing": missing,
+        "min_payout_usd": str(config.money(min_usd, "USD")),
+        "can_request_payout": available_usd >= min_usd and available_usd > 0,
+    }
+
+
+# ── payouts ──
+
+async def lock_partner(db: AsyncSession, partner_id) -> Partner:
+    p = (await db.execute(select(Partner).where(Partner.id == partner_id).with_for_update())).scalar_one_or_none()
+    if p is None:
+        raise PartnerError("المسوق غير موجود", 404, "partner_not_found")
+    return p
+
+
+async def request_payout(db: AsyncSession, partner_id, *, amount_usd, account_id, idem_key: str) -> PartnerPayout:
+    partner = await lock_partner(db, partner_id)
+    if partner.status != "approved":
+        raise PartnerError("حسابك غير مفعّل لطلب الصرف", 403, "partner_inactive")
+    idem_key = (idem_key or "").strip()[:80]
+    if not idem_key:
+        raise PartnerError("طلب غير صالح", 400)
+    same = (await db.execute(select(PartnerPayout).where(PartnerPayout.partner_id == partner.id,
+                                                         PartnerPayout.idem_key == idem_key))).scalar_one_or_none()
+    if same is not None:
+        return same
+    try:
+        want = config.money(Decimal(str(amount_usd)), "USD")
+    except Exception:  # noqa: BLE001
+        raise PartnerError("المبلغ غير صالح", 400)
+    cfg = await config.load(db)
+    min_usd = config.money(cfg["min_payout_usd"], "USD")
+    if want <= 0:
+        raise PartnerError("المبلغ غير صالح", 400)
+    if want < min_usd:
+        raise PartnerError(f"الحد الأدنى لطلب الصرف {min_usd} دولار", 400, "payout_below_minimum")
+    try:
+        acc_uuid = UUID(str(account_id))
+    except (ValueError, TypeError):
+        raise PartnerError("اختر حساب الاستلام", 400, "payout_account_missing")
+    acc = (await db.execute(select(PartnerAccount).where(
+        PartnerAccount.id == acc_uuid, PartnerAccount.partner_id == partner.id,
+        PartnerAccount.deleted.is_(False)))).scalar_one_or_none()
+    if acc is None:
+        raise PartnerError("اختر حساب الاستلام", 400, "payout_account_missing")
+    m = config.method(cfg, acc.method)
+    if m is None or not m.get("enabled", True):
+        raise PartnerError("وسيلة الاستلام هذه غير متاحة حالياً، اختر حساباً آخر", 400, "payout_method_closed")
+
+    # Available per currency (ledger) → allocate USD first, then the largest.
+    avail = {c: Decimal(str(t or 0)) for c, t in (await db.execute(
+        select(PartnerLedger.currency, func.sum(PartnerLedger.amount))
+        .where(PartnerLedger.partner_id == partner.id).group_by(PartnerLedger.currency))).all()}
+    pots = []
+    for c, a in avail.items():
+        if a <= 0:
+            continue
+        r = await usd_rate(c)
+        if r is None:
+            continue
+        pots.append((c, a, r, a * r))
+    pots.sort(key=lambda x: (x[0] != "USD", -x[3]))
+    total_usd = config.money(sum((p[3] for p in pots), Decimal(0)), "USD")
+    if want > total_usd:
+        raise PartnerError(f"الرصيد المتاح {total_usd} دولار فقط", 400, "payout_over_balance")
+    remaining = want
+    lines = []
+    for c, a, r, a_usd in pots:
+        if remaining <= 0:
+            break
+        if a_usd <= remaining + Decimal("0.005"):
+            take, take_usd = a, a_usd
+        else:
+            take = config.money(remaining / r, c)
+            if take > a:
+                take = a
+            take_usd = take * r
+        if take <= 0:
+            continue
+        lines.append({"currency": c, "amount": str(take), "usd_rate": str(r),
+                      "usd": str(config.money(take_usd, "USD"))})
+        remaining -= take_usd
+    if remaining > Decimal("0.01"):
+        raise PartnerError("تعذر حجز المبلغ بأسعار الصرف الحالية، حاول بمبلغ أقل", 400, "payout_allocation")
+
+    payout = PartnerPayout(
+        ref_no=await new_ref(db, PartnerPayout.ref_no, "PO"), partner_id=partner.id,
+        amount_usd=want, lines=json.dumps(lines), idem_key=idem_key,
+        account=json.dumps({"method": acc.method, "method_ar": m.get("ar"), "method_en": m.get("en"),
+                            "provider_name": acc.provider_name, "holder_name": acc.holder_name,
+                            "account_no": acc.account_no}, ensure_ascii=False),
+        status="requested")
+    db.add(payout)
+    await db.flush()
+    for line in lines:
+        await _ledger(db, partner_id=partner.id, entry_type="payout_hold",
+                      amount=-Decimal(line["amount"]), currency=line["currency"],
+                      idem_key=f"hold:{payout.id}:{line['currency']}", payout_id=payout.id,
+                      note=payout.ref_no)
+    await notify.add(db, partner, "payout_requested",
+                     ar=(f"تم استلام طلب الصرف {payout.ref_no}",
+                         f"حجزنا {want} دولار من رصيدك حتى تراجع الإدارة الطلب."),
+                     en=(f"Payout request {payout.ref_no} received",
+                         f"{want} USD is held from your balance until the administration reviews it."),
+                     data={"payout_id": str(payout.id), "ref_no": payout.ref_no}, push=False)
+    return payout
+
+
+async def _payout_locked(db: AsyncSession, payout_id) -> PartnerPayout:
+    try:
+        pid = UUID(str(payout_id))
+    except (ValueError, TypeError):
+        raise PartnerError("الطلب غير موجود", 404)
+    p = (await db.execute(select(PartnerPayout).where(PartnerPayout.id == pid).with_for_update())).scalar_one_or_none()
+    if p is None:
+        raise PartnerError("الطلب غير موجود", 404)
+    await lock_partner(db, p.partner_id)
+    return p
+
+
+async def approve_payout(db: AsyncSession, payout_id, *, actor: Optional[str] = None) -> PartnerPayout:
+    p = await _payout_locked(db, payout_id)
+    if p.status == "approved":
+        return p
+    if p.status != "requested":
+        raise PartnerError("لا يمكن قبول هذا الطلب في حالته الحالية", 409)
+    p.status, p.decided_at, p.decided_by = "approved", now(), actor
+    await notify.add(db, p.partner_id, "payout_approved",
+                     ar=(f"✅ تمت الموافقة على طلب الصرف {p.ref_no}",
+                         f"سيتم تحويل {p.amount_usd} دولار إلى حسابك، وسيصلك سند التحويل فور التنفيذ."),
+                     en=(f"✅ Payout {p.ref_no} approved",
+                         f"{p.amount_usd} USD will be transferred; you will get the receipt once it is sent."),
+                     data={"payout_id": str(p.id), "ref_no": p.ref_no})
+    return p
+
+
+async def reject_payout(db: AsyncSession, payout_id, *, reason: Optional[str] = None,
+                        actor: Optional[str] = None) -> PartnerPayout:
+    p = await _payout_locked(db, payout_id)
+    if p.status == "rejected":
+        return p
+    if p.status not in OPEN_PAYOUT:
+        raise PartnerError("لا يمكن رفض طلب تم تحويله", 409)
+    for line in json.loads(p.lines or "[]"):
+        await _ledger(db, partner_id=p.partner_id, entry_type="payout_release",
+                      amount=Decimal(line["amount"]), currency=line["currency"],
+                      idem_key=f"release:{p.id}:{line['currency']}", payout_id=p.id, note=p.ref_no)
+    p.status, p.decided_at, p.decided_by = "rejected", now(), actor
+    if reason:
+        p.reject_reason = reason.strip()[:1000]
+    why_ar = f"\nالسبب: {p.reject_reason}" if p.reject_reason else ""
+    why_en = f"\nReason: {p.reject_reason}" if p.reject_reason else ""
+    await notify.add(db, p.partner_id, "payout_rejected",
+                     ar=(f"تم رفض طلب الصرف {p.ref_no}", f"أُعيد المبلغ المحجوز {p.amount_usd} دولار إلى رصيدك.{why_ar}"),
+                     en=(f"Payout {p.ref_no} rejected", f"The held {p.amount_usd} USD is back in your balance.{why_en}"),
+                     data={"payout_id": str(p.id), "ref_no": p.ref_no})
+    return p
+
+
+async def mark_paid(db: AsyncSession, payout_id, *, receipt_path: str, note: Optional[str] = None,
+                    actor: Optional[str] = None) -> PartnerPayout:
+    p = await _payout_locked(db, payout_id)
+    if p.status == "paid":
+        return p
+    if p.status not in OPEN_PAYOUT:
+        raise PartnerError("لا يمكن تنفيذ طلب مرفوض", 409)
+    p.status, p.paid_at, p.receipt_path = "paid", now(), receipt_path
+    p.decided_at = p.decided_at or p.paid_at
+    p.decided_by = actor or p.decided_by
+    if note:
+        p.admin_note = note.strip()[:1000]
+    await notify.add(db, p.partner_id, "payout_paid",
+                     ar=(f"💰 تم تحويل مستحقاتك {p.amount_usd} دولار",
+                         f"نُفّذ طلب الصرف {p.ref_no}. سند التحويل مرفق في تفاصيل الطلب."),
+                     en=(f"💰 {p.amount_usd} USD sent to you",
+                         f"Payout {p.ref_no} is done. The transfer receipt is in the request details."),
+                     data={"payout_id": str(p.id), "ref_no": p.ref_no})
+    return p
+
+
+# ── views ──
+
+def referral_view(r: PartnerReferral, *, admin: bool = False) -> dict:
+    out = {
+        "id": str(r.id), "ref_no": r.ref_no, "status": r.status, "product": r.product,
+        "plan": r.plan_key, "period": r.period, "source": r.source,
+        "amount": str(config.money(r.amount, r.currency)) if r.amount is not None else None,
+        "currency": r.currency,
+        "rate_percent": format(r.rate_percent.normalize(), "f") if r.rate_percent is not None else None,
+        "commission": str(config.money(r.commission if r.commission is not None else _commission(r), r.currency)),
+        "customer_name": r.customer_name, "customer_phone": r.customer_phone,
+        "reject_reason": r.reject_reason,
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+        "decided_at": r.decided_at.isoformat() if r.decided_at else None,
+    }
+    if admin:
+        out.update(partner_id=str(r.partner_id), source_ref=r.source_ref,
+                   organization_id=str(r.organization_id) if r.organization_id else None,
+                   decided_by=r.decided_by)
+    return out
+
+
+def payout_view(p: PartnerPayout, *, admin: bool = False) -> dict:
+    out = {
+        "id": str(p.id), "ref_no": p.ref_no, "status": p.status, "amount_usd": str(p.amount_usd),
+        "lines": json.loads(p.lines or "[]"), "account": json.loads(p.account or "{}"),
+        "reject_reason": p.reject_reason, "has_receipt": bool(p.receipt_path),
+        "admin_note": p.admin_note,
+        "created_at": p.created_at.isoformat() if p.created_at else None,
+        "decided_at": p.decided_at.isoformat() if p.decided_at else None,
+        "paid_at": p.paid_at.isoformat() if p.paid_at else None,
+    }
+    if admin:
+        out.update(partner_id=str(p.partner_id), decided_by=p.decided_by)
+    return out
+
+
+def partner_view(p: Partner) -> dict:
+    return {
+        "id": str(p.id), "full_name": p.full_name, "phone": p.phone_e164, "status": p.status,
+        "code": p.code, "reject_reason": p.reject_reason, "suspend_reason": p.suspend_reason,
+        "locale": p.locale,
+        "created_at": p.created_at.isoformat() if p.created_at else None,
+        "approved_at": p.approved_at.isoformat() if p.approved_at else None,
+    }

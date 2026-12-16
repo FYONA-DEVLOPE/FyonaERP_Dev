@@ -13,7 +13,7 @@ import uuid as uuid_lib
 from typing import List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -87,6 +87,7 @@ async def desktop_trial(request: Request,
 async def desktop_subscribe(request: Request,
                             currency: str = Form(""),
                             proof_images: List[UploadFile] | None = File(None),
+                            partner_code: str = Form(""),
                             user_id: UUID = Depends(get_current_user_uuid),
                             org_id: str = Depends(get_current_org_id),
                             db: AsyncSession = Depends(get_db)):
@@ -108,6 +109,9 @@ async def desktop_subscribe(request: Request,
         {"org": str(org.id)})).first()
     if pending is not None:
         raise HTTPException(400, detail="لديك طلب اشتراك قيد المراجعة حالياً")
+    # FYONA Partners: optional marketer code, refused before any file is kept.
+    from app.domain.services.partners import hooks as partner_hooks
+    partner = await partner_hooks.validate(db, partner_code, user_id)
 
     paths: list[str] = []
     folder = os.path.join(UPLOAD_ROOT, "subscription_proofs")
@@ -130,19 +134,24 @@ async def desktop_subscribe(request: Request,
         paths.append(f"subscription_proofs/{name}")
 
     import json
+    request_id = uuid_lib.uuid4()
     try:
         await db.execute(text("""
             INSERT INTO subscription_requests (id, user_id, organization_id, plan_id, plan_name, status,
                 proof_image, proof_images, period, currency, amount, created_at)
-            VALUES (gen_random_uuid(), :user_id, :org_id, :plan, :plan, 'pending', :proof, :proofs,
+            VALUES (:request_id, :user_id, :org_id, :plan, :plan, 'pending', :proof, :proofs,
                     'yearly', :currency, :amount, NOW())
-        """), {"user_id": str(user_id), "org_id": str(org.id), "plan": desk.PLAN_KEY,
+        """), {"request_id": str(request_id), "user_id": str(user_id), "org_id": str(org.id), "plan": desk.PLAN_KEY,
                "proof": paths[0], "proofs": json.dumps(paths), "currency": cfg["currency"],
                "amount": cfg["price"] if cfg["price"] > 0 else None})
         await db.commit()
     except IntegrityError:
         await db.rollback()
         raise HTTPException(400, detail="لديك طلب اشتراك قيد المراجعة حالياً")
+    await partner_hooks.on_bank_request(
+        db, partner, request_id=request_id, org_id=org.id, user_id=user_id, product="desktop",
+        plan_key="desktop", period="yearly", amount=cfg["price"] if cfg["price"] > 0 else None,
+        currency=cfg["currency"])
 
     title = "طلب اشتراك كمبيوتر جديد"
     body = f"وصل طلب «{cfg['name_ar']}» من {org.name or str(org.id)[:8]} — {cfg['price']:g} {cfg['currency']}"
@@ -167,6 +176,7 @@ async def desktop_subscribe(request: Request,
 
 @router.post("/stripe/checkout")
 async def desktop_stripe_checkout(request: Request,
+                                  body: Optional[dict] = Body(None),
                                   user_id: UUID = Depends(get_current_user_uuid),
                                   org_id: str = Depends(get_current_org_id),
                                   db: AsyncSession = Depends(get_db)):
@@ -179,6 +189,8 @@ async def desktop_stripe_checkout(request: Request,
         raise HTTPException(400, detail="بيع اشتراك الكمبيوتر متوقف حالياً من الإدارة")
     from app.domain.services.desktop_stripe import DesktopStripe
     from app.domain.services.payment_service import StripeNotConfiguredError
+    from app.domain.services.partners import hooks as partner_hooks
+    partner = await partner_hooks.validate(db, (body or {}).get("partner_code"), user_id)
     service = DesktopStripe(db)
     try:
         result = await service.create_checkout(await db.get(User, user_id), org, cfg)
@@ -189,11 +201,13 @@ async def desktop_stripe_checkout(request: Request,
     except Exception as exc:  # noqa: BLE001 - Stripe unreachable / refused
         logger.warning("desktop_checkout_failed", org_id=str(org.id), error=str(exc))
         raise HTTPException(502, detail="تعذّر فتح صفحة الدفع الآن، حاول بعد قليل")
+    await _partner_card(db, partner, result)
     return ok(result)
 
 
 @router.post("/stripe/intent")
 async def desktop_stripe_intent(request: Request,
+                                  body: Optional[dict] = Body(None),
                                 user_id: UUID = Depends(get_current_user_uuid),
                                 org_id: str = Depends(get_current_org_id),
                                 db: AsyncSession = Depends(get_db)):
@@ -207,6 +221,8 @@ async def desktop_stripe_intent(request: Request,
         raise HTTPException(400, detail="بيع اشتراك الكمبيوتر متوقف حالياً من الإدارة")
     from app.domain.services.desktop_stripe import DesktopStripe
     from app.domain.services.payment_service import StripeNotConfiguredError
+    from app.domain.services.partners import hooks as partner_hooks
+    partner = await partner_hooks.validate(db, (body or {}).get("partner_code"), user_id)
     try:
         result = await DesktopStripe(db).create_intent(await db.get(User, user_id), org, cfg)
     except StripeNotConfiguredError:
@@ -218,7 +234,23 @@ async def desktop_stripe_intent(request: Request,
         raise HTTPException(502, detail="تعذّر بدء الدفع الآن، حاول بعد قليل")
     if not result.get("publishable_key"):
         raise HTTPException(400, detail="الدفع بالبطاقة متوقف حالياً")
+    await _partner_card(db, partner, result)
     return ok(result)
+
+
+async def _partner_card(db: AsyncSession, partner, result: dict) -> None:
+    """FYONA Partners: remember the marketer of this card payment (hidden
+    until Stripe confirms it)."""
+    if partner is None:
+        return
+    from app.domain.entities.payment_entities import StripePayment
+    from app.domain.services.partners import hooks as partner_hooks
+    try:
+        payment = await db.get(StripePayment, UUID(str(result.get("payment_id"))))
+    except (TypeError, ValueError):
+        payment = None
+    await partner_hooks.on_card_started(db, partner, payment=payment, product="desktop",
+                                        plan_key="desktop")
 
 
 @router.get("/stripe/card-frame", include_in_schema=False)

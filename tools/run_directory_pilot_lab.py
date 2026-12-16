@@ -24,7 +24,11 @@ from urllib.request import ProxyHandler, build_opener
 
 
 SERVE_PORT = 18084
-ENROLL_PORT = 18085
+# FYONA Partners development copy (16-12): a second managed instance on the
+# development server listens elsewhere; unset = the QA port, unchanged.
+ENROLL_PORT = int(os.environ.get("FYONA_QA_ENROLL_PORT", "18085"))
+if not 1024 < ENROLL_PORT < 65536:
+    sys.exit("FYONA_QA_ENROLL_PORT must be a port number.")
 API_PORT = 18083
 QA_ORIGIN = "https://qa.fyonacompany.com:18443"
 

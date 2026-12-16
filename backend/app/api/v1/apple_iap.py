@@ -42,6 +42,7 @@ def _refuse(exc: "apple_iap.AppleIapError") -> HTTPException:
 class AppleTransactionIn(BaseModel):
     signed_transaction: str = Field(..., min_length=20, max_length=20000)
     source: str = Field("app", pattern="^(app|restore)$")
+    partner_code: str | None = Field(None, max_length=32)   # FYONA Partners (optional)
 
 
 async def _account(db: AsyncSession, user_id: UUID):
@@ -67,12 +68,27 @@ async def apple_transaction(body: AppleTransactionIn,
                             user_id: UUID = Depends(get_current_user_uuid),
                             db: AsyncSession = Depends(get_db)):
     user, org = await _account(db, user_id)
+    from app.domain.services.partners import hooks as partner_hooks
+    partner = None
+    if body.source == "app" and body.partner_code:
+        partner = await partner_hooks.validate(db, body.partner_code, user_id)
     try:
         result = await apple_iap.AppleIapService(db).submit(user, org, body.signed_transaction,
                                                             source=body.source)
     except apple_iap.AppleIapError as exc:
         logger.warning("apple_transaction_refused", code=exc.code, user_id=str(user_id))
         raise _refuse(exc)
+    if partner is not None and result.get("status") == "active":
+        # A NEW purchase only (row first seen minutes ago), never a restore.
+        from datetime import datetime, timedelta, timezone
+        from app.domain.entities.apple_iap_entities import AppleIapTransaction
+        row = (await db.execute(select(AppleIapTransaction).where(
+            AppleIapTransaction.transaction_id == str(result.get("transaction_id"))))).scalar_one_or_none()
+        created = row.created_at if row is not None else None
+        if created is not None and created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        if created is not None and datetime.now(timezone.utc) - created < timedelta(minutes=15):
+            await partner_hooks.on_apple_paid(db, partner, row, org_id=org.id)
     return ok(result)
 
 

@@ -217,5 +217,9 @@ async def approve_desktop_request(db: AsyncSession, req, body, admin_id: UUID):
     await _notify(db, org, f"تم تفعيل {cfg['name_ar']} ✅",
                   f"نسخة الكمبيوتر مفعلة حتى {end.date().isoformat()} — وثّق الكمبيوتر برمز ثم ادخل")
     logger.info("desktop_request_approved", req_id=str(req.id), amount=amount, currency=currency)
+    # FYONA Partners: computer plan approved → the marketer's commission.
+    from ...domain.services.partners import hooks as partner_hooks
+    await partner_hooks.on_request_approved(db, req.id, amount=amount, currency=currency,
+                                            plan_key="desktop", actor=getattr(body, "actor", None))
     return ok({"status": "approved", "plan_applied": True, "revenue_recorded": True,
                "edition": "desktop", "end_date": end.isoformat()})

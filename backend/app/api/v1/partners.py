@@ -1,0 +1,702 @@
+"""FYONA Partners app API (`/api/v1/partners/...`) — owner 16-12-2026.
+
+The marketers' app talks ONLY to these routes, with its own tokens
+(`type = partner_access`), which no other route accepts. A marketer reads
+their own data only; every amount comes from the server.
+
+Also here: the customer app's code check (`/partners/codes/{code}/check`,
+customer token) used by the «كود المسوق» field before paying.
+"""
+from __future__ import annotations
+
+import json
+import os
+import uuid as uuid_lib
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
+from typing import Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.responses import FileResponse
+from app.core.jwt_compat import ExpiredSignatureError, JWTError, jwt
+from pydantic import BaseModel, Field
+from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_user_uuid
+from app.api.responses import ok
+from app.core.config import settings
+from app.core.database import get_db
+from app.core.logging import get_logger
+from app.core.rate_limiter import RateLimiter
+from app.core.security import hash_password, verify_password
+from app.domain.entities.partner_entities import (Partner, PartnerAccount, PartnerDevice,
+                                                  PartnerNotification, PartnerPayout,
+                                                  PartnerReferral)
+from app.domain.services import auth2_service as a2
+from app.domain.services.auth2_service import AuthError
+from app.domain.services.otp import engine
+from app.domain.services.otp.engine import OtpError
+from app.domain.services.partners import config, core, notify
+
+logger = get_logger("partners_api")
+router = APIRouter(prefix="/partners", tags=["FYONA Partners"])
+
+ACCESS_MINUTES = 60 * 24
+REFRESH_DAYS = 120
+_login_limiter = RateLimiter(requests=8, window_seconds=900, key_prefix="rl_partner_login")
+_ip_limiter = RateLimiter(requests=40, window_seconds=900, key_prefix="rl_partner_ip")
+_otp_limiter = RateLimiter(requests=6, window_seconds=3600, key_prefix="rl_partner_otp")
+VISIBLE = ("pending_review", "approved", "rejected", "refunded")
+
+
+# ── helpers ──
+
+def _fail(exc: Exception):
+    if isinstance(exc, core.PartnerError):
+        raise HTTPException(status_code=exc.status, detail={"code": exc.code, "message_ar": exc.message,
+                                                            "message_en": exc.message})
+    if isinstance(exc, (AuthError, OtpError)):
+        raise HTTPException(status_code=exc.status, detail=exc.detail())
+    raise exc
+
+
+def _ip(request: Request) -> str:
+    return (request.client.host if request.client else None) or "unknown"
+
+
+def _tokens(p: Partner) -> dict:
+    now = datetime.now(timezone.utc)
+    base = {"sub": str(p.id), "tv": int(p.token_version or 1), "iat": now}
+    access = jwt.encode({**base, "type": "partner_access", "exp": now + timedelta(minutes=ACCESS_MINUTES),
+                         "jti": uuid_lib.uuid4().hex}, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+    refresh = jwt.encode({**base, "type": "partner_refresh", "exp": now + timedelta(days=REFRESH_DAYS),
+                          "jti": uuid_lib.uuid4().hex}, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+    return {"access_token": access, "refresh_token": refresh, "expires_in": ACCESS_MINUTES * 60,
+            "partner": core.partner_view(p)}
+
+
+def _decode(token: str, kind: str) -> dict:
+    try:
+        data = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+    except ExpiredSignatureError:
+        raise HTTPException(401, detail={"code": "token_expired", "message_ar": "انتهت الجلسة",
+                                         "message_en": "Session expired"})
+    except JWTError:
+        raise HTTPException(401, detail={"code": "token_invalid", "message_ar": "جلسة غير صالحة",
+                                         "message_en": "Invalid session"})
+    if data.get("type") != kind:
+        raise HTTPException(401, detail={"code": "token_invalid", "message_ar": "جلسة غير صالحة",
+                                         "message_en": "Invalid session"})
+    return data
+
+
+async def _load(db: AsyncSession, data: dict) -> Partner:
+    try:
+        pid = UUID(str(data.get("sub")))
+    except ValueError:
+        raise HTTPException(401, detail="جلسة غير صالحة")
+    p = await db.get(Partner, pid)
+    if p is None or int(data.get("tv") or 0) != int(p.token_version or 1):
+        raise HTTPException(401, detail={"code": "token_revoked", "message_ar": "سجّل الدخول من جديد",
+                                         "message_en": "Please sign in again"})
+    return p
+
+
+async def current_partner(authorization: Optional[str] = Header(None),
+                          db: AsyncSession = Depends(get_db)) -> Partner:
+    """Any signed-in marketer (also pending/rejected: they see their state)."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(401, detail="Not authenticated")
+    p = await _load(db, _decode(authorization.split(" ", 1)[1].strip(), "partner_access"))
+    if p.status == "suspended":
+        raise HTTPException(403, detail={"code": "partner_suspended",
+                                         "message_ar": "تم إيقاف حسابك" + (f": {p.suspend_reason}" if p.suspend_reason else ""),
+                                         "message_en": "Your account is suspended" + (f": {p.suspend_reason}" if p.suspend_reason else "")})
+    return p
+
+
+async def approved_partner(p: Partner = Depends(current_partner)) -> Partner:
+    if p.status != "approved":
+        raise HTTPException(403, detail={"code": "partner_not_approved",
+                                         "message_ar": "حسابك بانتظار موافقة الإدارة",
+                                         "message_en": "Your account is waiting for approval"})
+    return p
+
+
+def _day_range(d_from: Optional[date], d_to: Optional[date]):
+    start = datetime.combine(d_from, time.min, tzinfo=timezone.utc) if d_from else None
+    end = datetime.combine(d_to + timedelta(days=1), time.min, tzinfo=timezone.utc) if d_to else None
+    return start, end
+
+
+# ── sign-up / sign-in ──
+
+class DeviceIn(BaseModel):
+    token: Optional[str] = Field(None, max_length=512)
+    platform: Optional[str] = Field(None, max_length=16)
+
+
+class RegisterStartIn(BaseModel):
+    full_name: str = Field(..., min_length=2, max_length=120)
+    phone: str = Field(..., min_length=6, max_length=20)
+    password: str = Field(..., min_length=8, max_length=128)
+    locale: str = Field("ar", max_length=8)
+    idempotency_key: Optional[str] = Field(None, max_length=80)
+
+
+class VerifyIn(BaseModel):
+    challenge_id: str
+    code: str = Field(..., min_length=4, max_length=8)
+    new_password: Optional[str] = Field(None, min_length=8, max_length=128)
+
+
+class ResendIn(BaseModel):
+    challenge_id: str
+    channel: Optional[str] = None
+
+
+class LoginIn(BaseModel):
+    phone: str = Field(..., min_length=6, max_length=20)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class PhoneIn(BaseModel):
+    phone: str = Field(..., min_length=6, max_length=20)
+    locale: str = Field("ar", max_length=8)
+
+
+class RefreshIn(BaseModel):
+    refresh_token: str
+
+
+def _start_view(view: dict) -> dict:
+    return {k: view.get(k) for k in ("challenge_id", "channel", "status", "resend_after",
+                                     "expires_in", "can_request_sms")}
+
+
+async def _otp_started(db: AsyncSession, ch) -> dict:
+    view = await engine.status_view(db, ch)
+    await db.commit()
+    engine.kick(ch.id)
+    return _start_view(view)
+
+
+@router.post("/auth/register/start")
+async def register_start(body: RegisterStartIn, request: Request, db: AsyncSession = Depends(get_db)):
+    try:
+        cfg = await config.load(db)
+        if not cfg.get("registration_open", True):
+            raise core.PartnerError("التسجيل كمسوق متوقف حالياً", 403, "registration_closed")
+        name = a2.check_name(body.full_name)
+        a2.check_password_policy(body.password)
+        info = a2.normalize(body.phone)
+        try:
+            await _otp_limiter.check(f"{info.e164}")
+            await _ip_limiter.check(_ip(request))
+        except HTTPException:
+            raise AuthError("rate_limited", 429, retry_after=900)
+        if (await db.execute(select(Partner.id).where(Partner.phone_e164 == info.e164))).first():
+            raise core.PartnerError("هذا الرقم مسجل كمسوق — سجّل الدخول", 409, "phone_taken")
+        ch = await engine.start(
+            db, purpose="partner_signup", phone_e164=info.e164, locale=body.locale or "ar",
+            ip=_ip(request), idempotency_key=body.idempotency_key, country=info.country,
+            payload={"kind": "partner_register", "full_name": name,
+                     "password_hash": hash_password(body.password), "locale": (body.locale or "ar")[:8]})
+        return ok(await _otp_started(db, ch))
+    except (core.PartnerError, AuthError, OtpError) as exc:
+        _fail(exc)
+
+
+async def _peek(db: AsyncSession, challenge_id: str, purpose: str, kind: str) -> dict:
+    from app.domain.services.otp.secrets_box import decrypt_json  # same box as auth v2
+    ch = await engine.get(db, challenge_id)
+    if ch is None or ch.purpose != purpose:
+        raise OtpError("otp_not_found", 404)
+    payload = decrypt_json(ch.payload_enc) if ch.payload_enc else None
+    if not payload or payload.get("kind") != kind:
+        raise OtpError("otp_not_found", 404)
+    return payload
+
+
+@router.post("/auth/register/verify")
+async def register_verify(body: VerifyIn, db: AsyncSession = Depends(get_db)):
+    try:
+        await _peek(db, body.challenge_id, "partner_signup", "partner_register")
+        _ch, payload, phone = await engine.verify(db, body.challenge_id, body.code,
+                                                  purposes={"partner_signup"})
+        info = a2.normalize(phone)
+        if (await db.execute(select(Partner.id).where(Partner.phone_e164 == info.e164))).first():
+            raise core.PartnerError("هذا الرقم مسجل كمسوق — سجّل الدخول", 409, "phone_taken")
+        p = Partner(full_name=payload["full_name"], phone_e164=info.e164,
+                    password_hash=payload["password_hash"], locale=payload.get("locale") or "ar",
+                    status="pending")
+        db.add(p)
+        await db.commit()
+        logger.info("partner_registered", partner_id=str(p.id))
+        return ok(_tokens(p))
+    except (core.PartnerError, AuthError, OtpError) as exc:
+        _fail(exc)
+
+
+@router.post("/auth/otp/resend")
+async def otp_resend(body: ResendIn, db: AsyncSession = Depends(get_db)):
+    ch = await engine.get(db, body.challenge_id, lock=True)
+    if ch is None or ch.purpose not in ("partner_signup", "partner_reset"):
+        _fail(OtpError("otp_not_found", 404))
+    try:
+        ch = await engine.resend(db, ch, body.channel)
+        return ok(await _otp_started(db, ch))
+    except (AuthError, OtpError) as exc:
+        _fail(exc)
+
+
+@router.post("/auth/otp/status")
+async def otp_status(body: ResendIn, db: AsyncSession = Depends(get_db)):
+    ch = await engine.get(db, body.challenge_id)
+    if ch is None or ch.purpose not in ("partner_signup", "partner_reset"):
+        _fail(OtpError("otp_not_found", 404))
+    return ok(_start_view(await engine.status_view(db, ch)))
+
+
+@router.post("/auth/login")
+async def login(body: LoginIn, request: Request, db: AsyncSession = Depends(get_db)):
+    try:
+        info = a2.normalize(body.phone)
+        try:
+            await _login_limiter.check(info.e164)
+            await _ip_limiter.check(_ip(request))
+        except HTTPException:
+            raise AuthError("rate_limited", 429, retry_after=900)
+        p = (await db.execute(select(Partner).where(Partner.phone_e164 == info.e164))).scalar_one_or_none()
+        if p is None or not verify_password(body.password, p.password_hash):
+            raise core.PartnerError("رقم الهاتف أو كلمة المرور غير صحيحة", 401, "bad_credentials")
+        if p.status == "suspended":
+            raise core.PartnerError("تم إيقاف حسابك" + (f": {p.suspend_reason}" if p.suspend_reason else ""),
+                                    403, "partner_suspended")
+        p.last_seen_at = datetime.now(timezone.utc)
+        await db.commit()
+        return ok(_tokens(p))
+    except (core.PartnerError, AuthError) as exc:
+        _fail(exc)
+
+
+@router.post("/auth/password/start")
+async def password_start(body: PhoneIn, request: Request, db: AsyncSession = Depends(get_db)):
+    try:
+        info = a2.normalize(body.phone)
+        try:
+            await _otp_limiter.check(f"reset:{info.e164}")
+            await _ip_limiter.check(_ip(request))
+        except HTTPException:
+            raise AuthError("rate_limited", 429, retry_after=900)
+        p = (await db.execute(select(Partner).where(Partner.phone_e164 == info.e164))).scalar_one_or_none()
+        if p is None:
+            raise core.PartnerError("هذا الرقم غير مسجل كمسوق", 404, "phone_unknown")
+        ch = await engine.start(db, purpose="partner_reset", phone_e164=info.e164,
+                                locale=body.locale or "ar", ip=_ip(request), country=info.country,
+                                payload={"kind": "partner_reset", "partner_id": str(p.id)})
+        return ok(await _otp_started(db, ch))
+    except (core.PartnerError, AuthError, OtpError) as exc:
+        _fail(exc)
+
+
+@router.post("/auth/password/verify")
+async def password_verify(body: VerifyIn, db: AsyncSession = Depends(get_db)):
+    try:
+        if not body.new_password:
+            raise AuthError("weak_password")
+        a2.check_password_policy(body.new_password)
+        await _peek(db, body.challenge_id, "partner_reset", "partner_reset")
+        _ch, payload, _phone = await engine.verify(db, body.challenge_id, body.code,
+                                                   purposes={"partner_reset"})
+        p = await core.lock_partner(db, UUID(payload["partner_id"]))
+        p.password_hash = hash_password(body.new_password)
+        p.token_version = int(p.token_version or 1) + 1
+        await db.execute(PartnerDevice.__table__.delete().where(PartnerDevice.partner_id == p.id))
+        await db.commit()
+        return ok(_tokens(p))
+    except (core.PartnerError, AuthError, OtpError) as exc:
+        _fail(exc)
+
+
+@router.post("/auth/refresh")
+async def refresh(body: RefreshIn, db: AsyncSession = Depends(get_db)):
+    p = await _load(db, _decode(body.refresh_token, "partner_refresh"))
+    if p.status == "suspended":
+        _fail(core.PartnerError("تم إيقاف حسابك", 403, "partner_suspended"))
+    return ok(_tokens(p))
+
+
+@router.post("/auth/logout")
+async def logout(body: DeviceIn, p: Partner = Depends(current_partner), db: AsyncSession = Depends(get_db)):
+    if body.token:
+        await db.execute(PartnerDevice.__table__.delete().where(
+            PartnerDevice.partner_id == p.id, PartnerDevice.token == body.token))
+        await db.commit()
+    return ok({"signed_out": True})
+
+
+@router.post("/devices")
+async def register_device(body: DeviceIn, p: Partner = Depends(current_partner),
+                          db: AsyncSession = Depends(get_db)):
+    if not body.token:
+        raise HTTPException(400, detail="token required")
+    row = (await db.execute(select(PartnerDevice).where(PartnerDevice.token == body.token))).scalar_one_or_none()
+    if row is None:
+        db.add(PartnerDevice(partner_id=p.id, token=body.token, platform=(body.platform or "")[:16]))
+    else:
+        row.partner_id, row.platform = p.id, (body.platform or row.platform or "")[:16]
+        row.updated_at = datetime.now(timezone.utc)
+    await db.commit()
+    return ok({"registered": True})
+
+
+# ── the marketer's own data ──
+
+def _public_cfg(cfg: dict) -> dict:
+    return {"min_payout_usd": cfg["min_payout_usd"],
+            "payout_methods": [m for m in cfg["payout_methods"] if m.get("enabled", True)]}
+
+
+class LocaleIn(BaseModel):
+    locale: str = Field(..., pattern="^(ar|en)$")
+
+
+@router.get("/me")
+async def me(p: Partner = Depends(current_partner), db: AsyncSession = Depends(get_db)):
+    p.last_seen_at = datetime.now(timezone.utc)
+    unread = (await db.execute(select(func.count()).where(
+        PartnerNotification.partner_id == p.id, PartnerNotification.read_at.is_(None)))).scalar() or 0
+    out = {"partner": core.partner_view(p), "unread": int(unread),
+           "settings": _public_cfg(await config.load(db))}
+    if p.status == "approved":
+        out["balances"] = await core.balances(db, p.id)
+        counts = dict((await db.execute(select(PartnerReferral.status, func.count()).where(
+            PartnerReferral.partner_id == p.id, PartnerReferral.status.in_(VISIBLE))
+            .group_by(PartnerReferral.status))).all())
+        out["counts"] = {k: int(counts.get(k, 0)) for k in VISIBLE}
+    await db.commit()
+    return ok(out)
+
+
+@router.put("/me/locale")
+async def set_locale(body: LocaleIn, p: Partner = Depends(current_partner), db: AsyncSession = Depends(get_db)):
+    p.locale = body.locale
+    await db.commit()
+    return ok({"locale": p.locale})
+
+
+def _ops_query(pid, status: Optional[str], product: Optional[str], d_from, d_to, q: Optional[str]):
+    conds = [PartnerReferral.partner_id == pid, PartnerReferral.status.in_(VISIBLE)]
+    if status and status in VISIBLE:
+        conds.append(PartnerReferral.status == status)
+    if product in ("mobile", "desktop"):
+        conds.append(PartnerReferral.product == product)
+    start, end = _day_range(d_from, d_to)
+    if start:
+        conds.append(PartnerReferral.created_at >= start)
+    if end:
+        conds.append(PartnerReferral.created_at < end)
+    if q:
+        like = f"%{q.strip()[:60]}%"
+        conds.append(or_(PartnerReferral.ref_no.ilike(like), PartnerReferral.customer_name.ilike(like)))
+    return and_(*conds)
+
+
+@router.get("/operations")
+async def operations(status: Optional[str] = None, product: Optional[str] = None,
+                     date_from: Optional[date] = Query(None, alias="from"),
+                     date_to: Optional[date] = Query(None, alias="to"), q: Optional[str] = None,
+                     limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
+                     p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
+    where = _ops_query(p.id, status, product, date_from, date_to, q)
+    rows = (await db.execute(select(PartnerReferral).where(where).order_by(
+        PartnerReferral.created_at.desc()).limit(limit).offset(offset))).scalars().all()
+    total = (await db.execute(select(func.count()).select_from(PartnerReferral).where(where))).scalar() or 0
+    return ok({"items": [core.referral_view(r) for r in rows], "total": int(total)})
+
+
+@router.get("/operations/{op_id}")
+async def operation(op_id: str, p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
+    cond = PartnerReferral.ref_no == op_id.upper()
+    try:
+        cond = or_(cond, PartnerReferral.id == UUID(op_id))
+    except ValueError:
+        pass
+    r = (await db.execute(select(PartnerReferral).where(cond, PartnerReferral.partner_id == p.id,
+                                                       PartnerReferral.status.in_(VISIBLE)))).scalar_one_or_none()
+    if r is None:
+        raise HTTPException(404, detail="العملية غير موجودة")
+    return ok(core.referral_view(r))
+
+
+@router.get("/customers")
+async def customers(product: str = Query("mobile", pattern="^(mobile|desktop)$"),
+                    p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
+    rows = (await db.execute(select(PartnerReferral).where(
+        PartnerReferral.partner_id == p.id, PartnerReferral.product == product,
+        PartnerReferral.status.in_(VISIBLE)).order_by(PartnerReferral.created_at.desc()))).scalars().all()
+    by: dict = {}
+    for r in rows:
+        key = str(r.organization_id or r.user_id or r.id)
+        c = by.get(key)
+        if c is None:
+            c = by[key] = {"key": key, "name": r.customer_name, "phone": r.customer_phone,
+                           "last_plan": r.plan_key, "last_period": r.period, "last_status": r.status,
+                           "last_at": r.created_at.isoformat() if r.created_at else None,
+                           "operations": 0, "approved": 0, "commission": {}}
+        c["operations"] += 1
+        if r.status == "approved":
+            c["approved"] += 1
+            if r.commission is not None and r.currency:
+                cur = c["commission"].get(r.currency, Decimal(0))
+                c["commission"][r.currency] = cur + Decimal(str(r.commission))
+    items = []
+    for c in by.values():
+        c["commission"] = [{"currency": k, "amount": str(config.money(v, k))} for k, v in c["commission"].items()]
+        items.append(c)
+    return ok({"items": items, "total": len(items)})
+
+
+@router.get("/report")
+async def report(date_from: Optional[date] = Query(None, alias="from"),
+                 date_to: Optional[date] = Query(None, alias="to"),
+                 status: Optional[str] = None, product: Optional[str] = None,
+                 p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
+    where = _ops_query(p.id, status, product, date_from, date_to, None)
+    rows = (await db.execute(select(PartnerReferral).where(where).order_by(
+        PartnerReferral.created_at.asc()).limit(5000))).scalars().all()
+    totals: dict = {}
+    for r in rows:
+        t = totals.setdefault(r.status, {"count": 0, "by_currency": {}})
+        t["count"] += 1
+        if r.currency:
+            amt = Decimal(str(r.commission)) if r.commission is not None else core._commission(r)
+            t["by_currency"][r.currency] = t["by_currency"].get(r.currency, Decimal(0)) + amt
+    for t in totals.values():
+        t["by_currency"] = [{"currency": k, "amount": str(config.money(v, k))} for k, v in t["by_currency"].items()]
+    return ok({"from": date_from.isoformat() if date_from else None,
+               "to": date_to.isoformat() if date_to else None,
+               "partner": {"name": p.full_name, "code": p.code},
+               "totals": totals, "items": [core.referral_view(r) for r in rows],
+               "generated_at": datetime.now(timezone.utc).isoformat()})
+
+
+# ── receiving accounts ──
+
+class AccountIn(BaseModel):
+    method: str = Field(..., min_length=1, max_length=32)
+    provider_name: str = Field(..., min_length=1, max_length=120)
+    holder_name: str = Field(..., min_length=2, max_length=120)
+    account_no: str = Field(..., min_length=3, max_length=64)
+    is_default: bool = False
+
+
+def _account_view(a: PartnerAccount, cfg: dict) -> dict:
+    m = config.method(cfg, a.method) or {}
+    return {"id": str(a.id), "method": a.method, "method_ar": m.get("ar", a.method),
+            "method_en": m.get("en", a.method), "method_enabled": bool(m.get("enabled", False)),
+            "provider_name": a.provider_name, "holder_name": a.holder_name,
+            "account_no": a.account_no, "is_default": a.is_default}
+
+
+async def _clean_account(db: AsyncSession, body: AccountIn) -> tuple[dict, dict]:
+    cfg = await config.load(db)
+    m = config.method(cfg, body.method.strip().lower())
+    if m is None or not m.get("enabled", True):
+        raise HTTPException(400, detail="وسيلة الاستلام غير متاحة")
+    vals = {"method": m["id"], "provider_name": " ".join(body.provider_name.split()),
+            "holder_name": " ".join(body.holder_name.split()),
+            "account_no": "".join(body.account_no.split()), "is_default": body.is_default}
+    if not vals["provider_name"] or not vals["holder_name"] or len(vals["account_no"]) < 3:
+        raise HTTPException(400, detail="أكمل بيانات الحساب")
+    return vals, cfg
+
+
+@router.get("/accounts")
+async def accounts(p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
+    cfg = await config.load(db)
+    rows = (await db.execute(select(PartnerAccount).where(
+        PartnerAccount.partner_id == p.id, PartnerAccount.deleted.is_(False))
+        .order_by(PartnerAccount.is_default.desc(), PartnerAccount.created_at))).scalars().all()
+    return ok({"items": [_account_view(a, cfg) for a in rows], "methods": _public_cfg(cfg)["payout_methods"]})
+
+
+@router.post("/accounts")
+async def add_account(body: AccountIn, p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
+    vals, cfg = await _clean_account(db, body)
+    count = (await db.execute(select(func.count()).where(PartnerAccount.partner_id == p.id,
+                                                         PartnerAccount.deleted.is_(False)))).scalar() or 0
+    if count >= 20:
+        raise HTTPException(400, detail="الحد الأقصى 20 حساباً")
+    if vals["is_default"] or count == 0:
+        vals["is_default"] = True
+        await db.execute(update(PartnerAccount).where(PartnerAccount.partner_id == p.id).values(is_default=False))
+    a = PartnerAccount(partner_id=p.id, **vals)
+    db.add(a)
+    await db.commit()
+    return ok(_account_view(a, cfg))
+
+
+async def _own_account(db: AsyncSession, p: Partner, account_id: str) -> PartnerAccount:
+    try:
+        aid = UUID(account_id)
+    except ValueError:
+        raise HTTPException(404, detail="الحساب غير موجود")
+    a = (await db.execute(select(PartnerAccount).where(PartnerAccount.id == aid, PartnerAccount.partner_id == p.id,
+                                                       PartnerAccount.deleted.is_(False)))).scalar_one_or_none()
+    if a is None:
+        raise HTTPException(404, detail="الحساب غير موجود")
+    return a
+
+
+@router.put("/accounts/{account_id}")
+async def edit_account(account_id: str, body: AccountIn, p: Partner = Depends(approved_partner),
+                       db: AsyncSession = Depends(get_db)):
+    a = await _own_account(db, p, account_id)
+    vals, cfg = await _clean_account(db, body)
+    if vals["is_default"]:
+        await db.execute(update(PartnerAccount).where(PartnerAccount.partner_id == p.id).values(is_default=False))
+    for k, v in vals.items():
+        setattr(a, k, v)
+    await db.commit()
+    return ok(_account_view(a, cfg))
+
+
+@router.delete("/accounts/{account_id}")
+async def delete_account(account_id: str, p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
+    a = await _own_account(db, p, account_id)
+    a.deleted, a.is_default = True, False     # past payouts keep their own snapshot
+    await db.commit()
+    return ok({"deleted": True})
+
+
+# ── payouts ──
+
+class PayoutIn(BaseModel):
+    amount_usd: Decimal = Field(..., gt=0, max_digits=14, decimal_places=2)
+    account_id: str
+    idem_key: str = Field(..., min_length=8, max_length=80)
+
+
+@router.post("/payouts")
+async def request_payout(body: PayoutIn, p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
+    try:
+        payout = await core.request_payout(db, p.id, amount_usd=body.amount_usd, account_id=body.account_id,
+                                           idem_key=body.idem_key)
+        await db.commit()
+    except core.PartnerError as exc:
+        await db.rollback()
+        notify.discard(db)
+        _fail(exc)
+    await notify.dispatch(db)
+    return ok(core.payout_view(payout))
+
+
+@router.get("/payouts")
+async def payouts(status: Optional[str] = None, limit: int = Query(50, ge=1, le=200),
+                  offset: int = Query(0, ge=0), p: Partner = Depends(approved_partner),
+                  db: AsyncSession = Depends(get_db)):
+    conds = [PartnerPayout.partner_id == p.id]
+    if status in ("requested", "approved", "rejected", "paid"):
+        conds.append(PartnerPayout.status == status)
+    rows = (await db.execute(select(PartnerPayout).where(*conds).order_by(
+        PartnerPayout.created_at.desc()).limit(limit).offset(offset))).scalars().all()
+    return ok({"items": [core.payout_view(x) for x in rows]})
+
+
+async def _own_payout(db: AsyncSession, p: Partner, payout_id: str) -> PartnerPayout:
+    cond = PartnerPayout.ref_no == payout_id.upper()
+    try:
+        cond = or_(cond, PartnerPayout.id == UUID(payout_id))
+    except ValueError:
+        pass
+    x = (await db.execute(select(PartnerPayout).where(cond, PartnerPayout.partner_id == p.id))).scalar_one_or_none()
+    if x is None:
+        raise HTTPException(404, detail="الطلب غير موجود")
+    return x
+
+
+@router.get("/payouts/{payout_id}")
+async def payout(payout_id: str, p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
+    return ok(core.payout_view(await _own_payout(db, p, payout_id)))
+
+
+def receipts_dir() -> str:
+    from app.core import paths
+    return os.path.join(os.path.dirname(paths.UPLOAD_ROOT), "partner_private", "receipts")
+
+
+def receipt_file(name: Optional[str]) -> Optional[str]:
+    if not name or "/" in name or "\\" in name or name.startswith("."):
+        return None
+    full = os.path.join(receipts_dir(), name)
+    return full if os.path.isfile(full) else None
+
+
+@router.get("/payouts/{payout_id}/receipt")
+async def payout_receipt(payout_id: str, p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
+    x = await _own_payout(db, p, payout_id)
+    full = receipt_file(x.receipt_path)
+    if full is None:
+        raise HTTPException(404, detail="لا يوجد سند")
+    return FileResponse(full, headers={"Cache-Control": "private, no-store"})
+
+
+# ── notification centre ──
+
+class ReadIn(BaseModel):
+    ids: Optional[list[str]] = None
+    all: bool = False
+
+
+@router.get("/notifications")
+async def notifications(limit: int = Query(50, ge=1, le=200), before: Optional[datetime] = None,
+                        p: Partner = Depends(current_partner), db: AsyncSession = Depends(get_db)):
+    conds = [PartnerNotification.partner_id == p.id]
+    if before:
+        conds.append(PartnerNotification.created_at < before)
+    rows = (await db.execute(select(PartnerNotification).where(*conds).order_by(
+        PartnerNotification.created_at.desc()).limit(limit))).scalars().all()
+    items = []
+    for n in rows:
+        try:
+            data = json.loads(n.data or "{}")
+        except ValueError:
+            data = {}
+        items.append({"id": str(n.id), "kind": n.kind, "sound": notify.sound_of(n.kind), "title": n.title,
+                      "body": n.body, "data": data, "read": n.read_at is not None,
+                      "created_at": n.created_at.isoformat() if n.created_at else None})
+    return ok({"items": items})
+
+
+@router.post("/notifications/read")
+async def notifications_read(body: ReadIn, p: Partner = Depends(current_partner), db: AsyncSession = Depends(get_db)):
+    q = update(PartnerNotification).where(PartnerNotification.partner_id == p.id,
+                                          PartnerNotification.read_at.is_(None))
+    if not body.all:
+        ids = []
+        for i in body.ids or []:
+            try:
+                ids.append(UUID(i))
+            except ValueError:
+                continue
+        if not ids:
+            return ok({"updated": 0})
+        q = q.where(PartnerNotification.id.in_(ids))
+    res = await db.execute(q.values(read_at=datetime.now(timezone.utc)))
+    await db.commit()
+    return ok({"updated": res.rowcount or 0})
+
+
+# ── customer app: check a marketer code before paying ──
+
+@router.get("/codes/{code}/check")
+async def check_code(code: str, user_id: UUID = Depends(get_current_user_uuid), db: AsyncSession = Depends(get_db)):
+    try:
+        await core.resolve_code(db, code, user_id=user_id)
+    except core.PartnerError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.message)
+    return ok({"valid": True, "code": core.normalize_code(code)})

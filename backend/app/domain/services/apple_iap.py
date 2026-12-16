@@ -235,6 +235,11 @@ class AppleIapService:
 
         if activated:
             await self._after_activation(row, org, now)
+        if revoked and row.status == "revoked":
+            # FYONA Partners: Apple refunded/revoked → commission taken back.
+            from app.domain.services.partners import hooks as partner_hooks
+            await partner_hooks.on_refund(self.db, source="apple", source_ref=row.transaction_id,
+                                          reason="استرداد عبر App Store")
         return self._status(row, org, now)
 
     @staticmethod

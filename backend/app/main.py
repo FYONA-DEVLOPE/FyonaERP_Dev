@@ -486,3 +486,8 @@ app.include_router(legal_router, prefix=settings.API_PREFIX)  # /api/v1/legal/pr
 app.include_router(web_billing_router, prefix=settings.API_PREFIX)  # erp.fyonacompany.com/pay
 app.include_router(push_router, prefix=settings.API_PREFIX, tags=["Push"])
 app.include_router(subscription_invoices_router, prefix=settings.API_PREFIX, tags=["Subscription Invoices"])
+# FYONA Partners (marketers app + its admin side), owner 16-12.
+from .api.v1.partners import router as partners_router  # noqa: E402
+from .api.v1.admin_partners import router as admin_partners_router  # noqa: E402
+app.include_router(partners_router, prefix=settings.API_PREFIX)
+app.include_router(admin_partners_router, prefix=settings.API_PREFIX)

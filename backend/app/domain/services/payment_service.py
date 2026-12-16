@@ -1297,6 +1297,11 @@ class PaymentService:
         # ── Notify platform admins about the new Stripe payment ──
         await self._notify_admins_stripe_payment(org.id, user_uuid, plan_name, paid_amount, paid_currency)
 
+        # ── FYONA Partners: Stripe confirmed + plan active → commission ──
+        if payment is not None:
+            from app.domain.services.partners import hooks as partner_hooks
+            await partner_hooks.on_card_paid(self.db, payment, amount=paid_amount, currency=paid_currency)
+
         logger.info("subscription_activated", org_id=str(org.id), plan=plan_name, amount=paid_amount, currency=paid_currency)
 
     async def _begin_activation(self, provider_payment_id: str) -> bool:
@@ -1699,6 +1704,11 @@ class PaymentService:
         if payment and payment.status == "paid":
             payment.status = "refunded"
             await self.db.commit()
+            # FYONA Partners: the commission of a refunded payment is taken back.
+            from app.domain.services.partners import hooks as partner_hooks
+            for _src in ("stripe", "desktop_stripe"):
+                await partner_hooks.on_refund(self.db, source=_src, source_ref=str(payment.id),
+                                              reason="تم استرداد المبلغ للعميل")
         elif payment is None and intent:
             # A plan still waiting on a number (no account claimed it yet).
             from app.domain.services.web_checkout import WebCheckout

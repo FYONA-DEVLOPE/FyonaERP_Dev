@@ -628,6 +628,7 @@ async def subscribe(
     amount: float = Form(0.0),      # optional: exact paid amount in that currency
     proof_image: UploadFile | None = File(None),
     proof_images: List[UploadFile] | None = File(None),
+    partner_code: str = Form(""),   # FYONA Partners: optional marketer code
     user_id: UUID = Depends(get_current_user_uuid),
     org_id: str = Depends(get_current_org_id),
     db: AsyncSession = Depends(get_db),
@@ -678,6 +679,9 @@ async def subscribe(
             status_code=400,
             detail="لديك طلب اشتراك قيد المراجعة حالياً",
         )
+    # Marketer code (optional): a wrong one is refused before any file is kept.
+    from app.domain.services.partners import hooks as _partner_hooks
+    _partner = await _partner_hooks.validate(db, partner_code, user_id)
 
     # ── Save ALL proof files (single legacy `proof_image` + list `proof_images`) ──
     allowed_ext = {".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif", ".avif"}
@@ -810,11 +814,13 @@ async def subscribe(
     # Create subscription request in database (server-validated currency, never trust client)
     from sqlalchemy import text
     proof_images_json = json.dumps(proof_paths, ensure_ascii=False)
+    _request_id = uuid_lib.uuid4()
     try:
         await db.execute(text("""
             INSERT INTO subscription_requests (id, user_id, organization_id, plan_id, plan_name, status, message, proof_image, proof_images, period, currency, amount, discount_percent, created_at)
-            VALUES (gen_random_uuid(), :user_id, :org_id, :plan_id, :plan_name, 'pending', :message, :proof_image, :proof_images, :period, :currency, :amount, :discount_percent, NOW())
+            VALUES (:request_id, :user_id, :org_id, :plan_id, :plan_name, 'pending', :message, :proof_image, :proof_images, :period, :currency, :amount, :discount_percent, NOW())
         """), {
+            "request_id": str(_request_id),
             "user_id": str(user_id),
             "org_id": org_id,
             "plan_id": str(plan_id),
@@ -838,6 +844,12 @@ async def subscribe(
     except Exception:
         logger.exception("subscription_request_insert_failed", user_id=str(user_id), org_id=org_id)
         raise HTTPException(status_code=500, detail="تعذر حفظ طلب الاشتراك، حاول مرة أخرى")
+
+    # FYONA Partners: the marketer sees this operation «under review».
+    await _partner_hooks.on_bank_request(
+        db, _partner, request_id=_request_id, org_id=org.id, user_id=user_id,
+        product="mobile", plan_key=plan_name, period=period,
+        amount=server_amount if server_amount > 0 else None, currency=currency)
 
     # Notify every active platform admin about the new request (in-app row
     # FIRST, then the FCM push — each guarded separately with clear logs).

@@ -45,6 +45,7 @@ class StripeCheckoutRequest(BaseModel):
     period: str = "yearly"  # monthly | yearly
     target_currency: Optional[str] = None  # settlement currency (sar/usd/aed/...)
     idempotency_key: Optional[str] = None  # client retry guard (reuse pending intent)
+    partner_code: Optional[str] = None     # FYONA Partners: optional marketer code
 
 
 class StripeSettingsUpdate(BaseModel):
@@ -90,12 +91,15 @@ async def create_checkout_session(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="المستخدم غير موجود")
     if not org:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="المؤسسة غير موجودة")
+    from app.domain.services.partners import hooks as partner_hooks
+    partner = await partner_hooks.validate(db, payload.partner_code, user_id)
     try:
         result = await service.create_checkout_session(user, org, payload.plan_id, payload.period, payload.target_currency, payload.idempotency_key)
     except StripeNotConfiguredError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    await _partner_card(db, service, partner, result)
     return ok(result, "تم إنشاء جلسة الدفع")
 
 
@@ -118,13 +122,32 @@ async def create_payment_intent(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="المستخدم غير موجود")
     if not org:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="المؤسسة غير موجودة")
+    from app.domain.services.partners import hooks as partner_hooks
+    partner = await partner_hooks.validate(db, payload.partner_code, user_id)
     try:
         result = await service.create_payment_intent(user, org, payload.plan_id, payload.period, payload.target_currency, payload.idempotency_key)
     except StripeNotConfiguredError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc))
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    await _partner_card(db, service, partner, result)
     return ok(result, "تم إنشاء عملية الدفع")
+
+
+async def _partner_card(db: AsyncSession, service: PaymentService, partner, result: dict) -> None:
+    """FYONA Partners: remember the marketer of this card payment; the
+    commission counts only once Stripe confirms and the plan is active."""
+    if partner is None:
+        return
+    from app.domain.entities.payment_entities import StripePayment
+    from app.domain.services.partners import hooks as partner_hooks
+    try:
+        payment = await db.get(StripePayment, UUID(str(result.get("payment_id"))))
+    except (TypeError, ValueError):
+        payment = None
+    plan = await service.get_plan(payment.plan_id) if payment is not None and payment.plan_id else None
+    await partner_hooks.on_card_started(db, partner, payment=payment, product="mobile",
+                                        plan_key=PaymentService._plan_package_key(plan) if plan else "personal")
 
 
 class StripeConfirmRequest(BaseModel):

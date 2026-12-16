@@ -1,0 +1,284 @@
+"""FYONA Partners engine on real PostgreSQL (disposable fixture socket only):
+codes, operations, commissions, refunds, payouts, concurrency, reconcile."""
+import asyncio
+import json
+import os
+import uuid
+from decimal import Decimal
+
+import pytest
+import pytest_asyncio
+from sqlalchemy import URL, func, select, text
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from app.domain.services import local_business_cutover as cutover
+
+
+@pytest_asyncio.fixture
+async def pg(monkeypatch):
+    socket = os.environ.get("FYONA_TEST_CUTOVER_SOCKET")
+    if socket is None:
+        pytest.skip("A disposable PostgreSQL fixture socket is required")
+    if not cutover.SOCKET_PATH.fullmatch(socket):
+        pytest.fail("Refusing to connect to a non-fixture database")
+    db = create_async_engine(URL.create("postgresql+asyncpg", username="root",
+                                        database=cutover.FIXTURE_DB, query={"host": socket}))
+    from app.core import partners_schema
+    from app.domain.entities import partner_entities as m
+    from app.domain.entities.admin_entities import SubscriptionRequest
+    from app.domain.entities.auth_entities import Organization, User
+    from app.domain.entities.payment_entities import StripePayment
+    from app.domain.entities.subscription_invoice_entities import SubscriptionInvoice
+    async with db.begin() as conn:
+        await cutover._require_socket(conn, socket)
+        for t in reversed(m.ALL_TABLES):
+            await conn.execute(text(f"DROP TABLE IF EXISTS {t.__tablename__} CASCADE"))
+        await conn.run_sync(lambda c: [t.__table__.create(c, checkfirst=True) for t in (
+            Organization, User, SubscriptionRequest)])
+    # Payments/invoices reference plans etc.: plain copies without FKs.
+    async with db.begin() as conn:
+        for model in (StripePayment, SubscriptionInvoice):
+            cols = ", ".join(f"{c.name} {c.type.compile(dialect=conn.dialect)}"
+                             + (" PRIMARY KEY" if c.primary_key else "") for c in model.__table__.columns)
+            await conn.execute(text(f"CREATE TABLE IF NOT EXISTS {model.__tablename__} ({cols})"))
+    await partners_schema.install(db)
+    await partners_schema.install(db)   # idempotent
+
+    rates = {"USD": Decimal(1), "SAR": Decimal("0.2666"), "YER_OLD": Decimal("0.0019")}
+
+    async def fake_rate(cur):
+        return rates.get((cur or "").upper())
+    from app.domain.services.partners import core
+    monkeypatch.setattr(core, "usd_rate", fake_rate)
+    try:
+        yield db
+    finally:
+        await db.dispose()
+
+
+def S(pg):
+    return async_sessionmaker(pg, expire_on_commit=False)
+
+
+async def _partner(s, *, phone=None, approved=True):
+    from app.domain.entities.partner_entities import Partner
+    from app.domain.services.partners import core
+    p = Partner(full_name="مسوق تجربة", phone_e164=phone or f"+9677{uuid.uuid4().int % 10**8:08d}",
+                password_hash="x", status="approved" if approved else "pending")
+    if approved:
+        p.code = await core.new_code(s)
+    s.add(p)
+    await s.flush()
+    return p
+
+
+async def _user(s, phone):
+    from app.domain.entities.auth_entities import Organization, User
+    org = Organization(name="شركة العميل", slug=f"o-{uuid.uuid4().hex[:10]}")
+    s.add(org)
+    await s.flush()
+    u = User(full_name="عميل", email=f"{uuid.uuid4().hex}@t.test", organization_id=org.id,
+             password_hash="x", phone_e164=phone)
+    s.add(u)
+    await s.flush()
+    return org, u
+
+
+async def test_code_rules(pg):
+    from app.domain.services.partners import core
+    async with S(pg)() as s:
+        p = await _partner(s)
+        pending = await _partner(s, approved=False)
+        _org, me = await _user(s, p.phone_e164)
+        _org2, other = await _user(s, "+966500000001")
+        assert (await core.resolve_code(s, f" {p.code.lower()} ", user_id=other.id)).id == p.id
+        assert await core.resolve_code(s, "  ", user_id=other.id) is None
+        with pytest.raises(core.PartnerError):
+            await core.resolve_code(s, "FYNOPE99", user_id=other.id)
+        pending.code = "FYPEND01"
+        await s.flush()
+        with pytest.raises(core.PartnerError):
+            await core.resolve_code(s, "FYPEND01", user_id=other.id)
+        with pytest.raises(core.PartnerError) as e:
+            await core.resolve_code(s, p.code, user_id=me.id)     # own account
+        assert e.value.code == "partner_code_self"
+
+
+async def test_bank_flow_commission_once_and_reversal(pg):
+    from app.domain.entities.partner_entities import PartnerLedger, PartnerNotification
+    from app.domain.services.partners import config, core
+    async with S(pg)() as s:
+        await config.save(s, {"rates": {"mobile": {"business": 15}}})
+        p = await _partner(s)
+        org, u = await _user(s, "+966500000002")
+        op = core.Op(source="bank_transfer", source_ref="req-1", product="mobile", plan_key="business",
+                     amount=Decimal("300"), currency="SAR")
+        r1 = await core.record(s, p, op, org_id=org.id, user_id=u.id)
+        r2 = await core.record(s, p, op, org_id=org.id, user_id=u.id)      # same payment
+        assert r1.id == r2.id and r1.status == "pending_review" and r1.ref_no.startswith("MK-")
+        b = await core.balances(s, p.id)
+        assert b["currencies"][0]["pending"] == "45.00" and b["usd"]["available"] == "0.00"
+        await core.approve(s, r1, amount=300, currency="SAR")
+        await core.approve(s, r1, amount=300, currency="SAR")             # double click
+        rows = (await s.execute(select(PartnerLedger).where(PartnerLedger.partner_id == p.id))).scalars().all()
+        assert [(x.entry_type, x.amount) for x in rows] == [("commission", Decimal("45.0000"))]
+        b = await core.balances(s, p.id)
+        assert b["currencies"][0]["available"] == "45.00" and b["currencies"][0]["pending"] == "0.00"
+        await core.reject(s, r1, reason="احتيال")
+        await core.reject(s, r1, reason="احتيال")
+        b = await core.balances(s, p.id)
+        assert b["currencies"][0]["available"] == "0.00" and b["currencies"][0]["earned"] == "0.00"
+        kinds = (await s.execute(select(PartnerNotification.kind).where(
+            PartnerNotification.partner_id == p.id).order_by(PartnerNotification.created_at))).scalars().all()
+        assert kinds == ["referral_pending", "referral_approved", "referral_rejected"]
+        await s.commit()
+
+
+async def test_card_hidden_until_paid_then_refund(pg):
+    from app.domain.entities.payment_entities import StripePayment
+    from app.domain.services.partners import core, hooks
+    async with S(pg)() as s:
+        p = await _partner(s)
+        org, u = await _user(s, "+966500000003")
+        pay = StripePayment(id=uuid.uuid4(), user_id=u.id, organization_id=org.id, amount=99.0,
+                            currency="USD", period="yearly", status="pending")
+        s.add(pay)
+        await s.commit()
+        await hooks.on_card_started(s, p, payment=pay, product="mobile", plan_key="premium")
+        ref = await core.find(s, "stripe", str(pay.id))
+        assert ref.status == "awaiting_payment"
+        await s.commit()
+        await hooks.on_card_paid(s, pay, amount=99.0, currency="USD")
+        await hooks.on_card_paid(s, pay, amount=99.0, currency="USD")   # webhook + app race
+        b = await core.balances(s, p.id)
+        assert b["usd"]["available"] == "9.90"
+        await hooks.on_refund(s, source="stripe", source_ref=str(pay.id), reason="refund")
+        b = await core.balances(s, p.id)
+        assert b["usd"]["available"] == "0.00"
+        ref = await core.find(s, "stripe", str(pay.id))
+        assert ref.status == "refunded"
+
+
+async def _credit(s, p, amount, cur, ref):
+    from app.domain.services.partners import core
+    r = await core.record(s, p, core.Op(source="bank_transfer", source_ref=ref, product="desktop",
+                                         plan_key="desktop", amount=Decimal(amount), currency=cur))
+    r.rate_percent = Decimal(100)        # commission = amount (test convenience)
+    await core.approve(s, r)
+    return r
+
+
+async def _account(s, p):
+    from app.domain.entities.partner_entities import PartnerAccount
+    a = PartnerAccount(partner_id=p.id, method="jaib", provider_name="جيب", holder_name="مسوق",
+                       account_no="777000111")
+    s.add(a)
+    await s.flush()
+    return a
+
+
+async def test_payout_hold_release_paid_multi_currency(pg):
+    from app.domain.services.partners import config, core
+    async with S(pg)() as s:
+        await config.save(s, {"min_payout_usd": 100})
+        p = await _partner(s)
+        acc = await _account(s, p)
+        await _credit(s, p, "60", "USD", "a1")
+        await _credit(s, p, "300", "SAR", "a2")          # 79.98 USD
+        b = await core.balances(s, p.id)
+        assert b["usd"]["available"] == "139.98" and b["can_request_payout"]
+        with pytest.raises(core.PartnerError) as e:
+            await core.request_payout(s, p.id, amount_usd="99.99", account_id=acc.id, idem_key="k-low-0001")
+        assert e.value.code == "payout_below_minimum"
+        with pytest.raises(core.PartnerError) as e:
+            await core.request_payout(s, p.id, amount_usd="140", account_id=acc.id, idem_key="k-high-001")
+        assert e.value.code == "payout_over_balance"
+        po = await core.request_payout(s, p.id, amount_usd="100", account_id=acc.id, idem_key="k-ok-00001")
+        again = await core.request_payout(s, p.id, amount_usd="100", account_id=acc.id, idem_key="k-ok-00001")
+        assert again.id == po.id
+        lines = json.loads(po.lines)
+        assert lines[0] == {"currency": "USD", "amount": "60.0000", "usd_rate": "1", "usd": "60.00"} \
+            or (lines[0]["currency"] == "USD" and Decimal(lines[0]["amount"]) == 60)
+        assert lines[1]["currency"] == "SAR" and Decimal(lines[1]["amount"]) == Decimal("150.04")
+        b = await core.balances(s, p.id)
+        assert Decimal(b["usd"]["available"]) == Decimal("39.98")
+        assert Decimal(b["usd"]["held"]) == Decimal("100.00")
+        await core.reject_payout(s, po.id, reason="بيانات الحساب ناقصة")
+        await core.reject_payout(s, po.id, reason="بيانات الحساب ناقصة")
+        b = await core.balances(s, p.id)
+        assert b["usd"]["available"] == "139.98" and b["usd"]["held"] == "0.00"
+        po2 = await core.request_payout(s, p.id, amount_usd="139.98", account_id=acc.id, idem_key="k-all-0001")
+        await core.approve_payout(s, po2.id)
+        await core.mark_paid(s, po2.id, receipt_path="r.jpg")
+        with pytest.raises(core.PartnerError):
+            await core.reject_payout(s, po2.id)
+        b = await core.balances(s, p.id)
+        assert b["usd"]["available"] == "0.00" and b["usd"]["paid"] == "139.98"
+        await s.commit()
+
+
+async def test_two_payout_requests_at_once_hold_once(pg):
+    from app.domain.services.partners import config, core
+    async with S(pg)() as s:
+        await config.save(s, {"min_payout_usd": 100})
+        p = await _partner(s)
+        acc = await _account(s, p)
+        await _credit(s, p, "150", "USD", "c1")
+        await s.commit()
+        pid, aid = p.id, acc.id
+
+    async def one(key):
+        async with S(pg)() as s2:
+            try:
+                await core.request_payout(s2, pid, amount_usd="120", account_id=aid, idem_key=key)
+                await s2.commit()
+                return True
+            except core.PartnerError:
+                await s2.rollback()
+                return False
+    results = await asyncio.gather(one("par-key-0001"), one("par-key-0002"))
+    assert sorted(results) == [False, True]
+    async with S(pg)() as s:
+        b = await core.balances(s, pid)
+        assert b["usd"]["available"] == "30.00" and b["usd"]["held"] == "120.00"
+
+
+async def test_reconcile_catches_missed_hooks(pg):
+    from app.domain.entities.admin_entities import SubscriptionRequest
+    from app.domain.services.partners import core, hooks
+    async with S(pg)() as s:
+        p = await _partner(s)
+        org, u = await _user(s, "+966500000004")
+        ok_req = SubscriptionRequest(id=uuid.uuid4(), user_id=u.id, organization_id=org.id, plan_id="2",
+                                     plan_name="business", status="pending", amount=Decimal("100"),
+                                     currency="USD")
+        no_req = SubscriptionRequest(id=uuid.uuid4(), user_id=u.id, organization_id=org.id, plan_id="2",
+                                     plan_name="business", status="pending", amount=Decimal("100"),
+                                     currency="USD")
+        s.add_all([ok_req, no_req])
+        await s.flush()
+        for req in (ok_req, no_req):
+            await core.record(s, p, core.Op(source="bank_transfer", source_ref=str(req.id), product="mobile",
+                                            plan_key="business", amount=Decimal(100), currency="USD"))
+        ok_req.status, no_req.status, no_req.rejection_reason = "approved", "rejected", "سند غير واضح"
+        await s.commit()
+        done = await hooks.reconcile(s)
+        assert done["approved"] == 1 and done["rejected"] == 1
+        again = await hooks.reconcile(s)
+        assert again == {"approved": 0, "rejected": 0, "refunded": 0}
+        r = await core.find(s, "bank_transfer", str(no_req.id))
+        assert r.status == "rejected" and r.reject_reason == "سند غير واضح"
+        b = await core.balances(s, p.id)
+        assert b["usd"]["available"] == "10.00"
+
+
+def test_partner_modules_do_not_import_python_jose():
+    """The servers run PyJWT only (security round 06-12): python-jose is not
+    installed there, so a partner module importing it would not start."""
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[2] / "app"
+    files = [root / "api/v1/partners.py", root / "api/v1/admin_partners.py",
+             *sorted((root / "domain/services/partners").glob("*.py"))]
+    for f in files:
+        text = f.read_text(encoding="utf-8")
+        assert "from jose" not in text and "import jose" not in text, f

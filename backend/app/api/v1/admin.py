@@ -756,6 +756,8 @@ class ApproveSubscriptionBody(BaseModel):
     # Final package chosen by the admin at approval time. Must be an active
     # paid plan (personal | business | premium). Defaults to the request plan.
     plan_id: Optional[str] = None
+    # FYONA Control staff name (audit; shown to marketers as the reviewer).
+    actor: Optional[str] = None
 
 
 # Canonical paid package types that can be activated.
@@ -1016,6 +1018,11 @@ async def approve_subscription_request(
         await db.rollback()
         logger.exception("approve_subscription_failed", req_id=req_id)
         raise HTTPException(status_code=500, detail="تعذر اعتماد الطلب — لم يتم حفظ أي تغيير")
+    # FYONA Partners: the payment is approved and the plan active → commission
+    # (best-effort; the minute reconcile catches up any miss).
+    from app.domain.services.partners import hooks as _partner_hooks
+    await _partner_hooks.on_request_approved(db, req_id, amount=amount, currency=currency,
+                                             plan_key=plan_key, actor=_partner_actor(body))
     # Unified welcome: exactly one in-app row + one FCM push for this manual
     # approval (event manual:{request_id}).  DB row first inside the helper,
     # then the push; each guarded separately there.  Never before ACTIVE (the
@@ -1101,6 +1108,7 @@ async def reject_subscription_request(req_id: str, body: dict = {}, admin_id: UU
     req.reviewed_by = admin_id
     if reason:
         req.rejection_reason = reason
+    _partner_req_id = req.id
     notif_id = await _notify_user(
         db, req.organization_id, req.user_id,
         type_="warning",
@@ -1159,7 +1167,20 @@ async def reject_subscription_request(req_id: str, body: dict = {}, admin_id: UU
         )
     except Exception:  # noqa: BLE001 - best effort push
         pass
+    # FYONA Partners: the marketer sees the refusal (and its reason, if any).
+    from app.domain.services.partners import hooks as _partner_hooks
+    await _partner_hooks.on_request_rejected(db, _partner_req_id, reason=reason,
+                                             actor=(body or {}).get("actor"))
     return ok({"status": "rejected", "reason": reason})
+
+
+def _partner_actor(body) -> str | None:
+    """Name of the admin-app staff member (sent by FYONA Control), if any."""
+    try:
+        value = getattr(body, "actor", None)
+    except Exception:  # noqa: BLE001
+        value = None
+    return str(value)[:120] if value else None
 
 
 class ExtendSubscriptionBody(BaseModel):

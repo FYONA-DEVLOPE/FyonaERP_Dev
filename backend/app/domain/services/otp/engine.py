@@ -72,7 +72,9 @@ from .secrets_box import (
 logger = get_logger("otp_engine")
 
 PURPOSES = frozenset({"signup", "phone_change", "new_device", "password_reset",
-                      "account_verify", "password_change", "business_reset"})
+                      "account_verify", "password_change", "business_reset",
+                      # FYONA Partners (marketers app, 16-12): sign-up + password reset.
+                      "partner_signup", "partner_reset"})
 # Codes a trusted (primary) device can show. business_reset (owner 06-12): a
 # secondary device resets the Business account with the primary's code — or
 # asks for it by WhatsApp itself (never sent to the phone automatically).
@@ -83,7 +85,7 @@ DEVICE_CHANNEL_PURPOSES = frozenset({"new_device", "password_change", "business_
 DEVICE_ONLY_PURPOSES = frozenset({"password_change"})
 # Fixed plan (WhatsApp, WhatsApp, SMS, WhatsApp, then stop).
 SMS_PURPOSES = frozenset({"signup", "phone_change", "password_reset", "account_verify",
-                          "business_reset"})
+                          "business_reset", "partner_signup", "partner_reset"})
 # Purposes that may get an SMS at all (new_device: inside its repeating cycle).
 REQUESTED_SMS_PURPOSES = SMS_PURPOSES | {"new_device"}
 CHANNELS = frozenset({"whatsapp", "sms", "device"})

@@ -112,3 +112,6 @@ async def install(engine) -> None:
                                      {"t": f"public.{table}"}):
                     await conn.execute(sa.text(
                         f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({columns})"))
+    # FYONA Partners (marketers, 16-12): new tables only, never an existing one.
+    from . import partners_schema
+    await partners_schema.install(engine)

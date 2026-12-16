@@ -1,0 +1,190 @@
+"""FYONA Partners (marketers) — new, additive tables only (owner 16-12-2026).
+
+Nothing here changes an existing table: dropping the marketers idea is
+`DROP TABLE partner_*` and removing the hooks; every existing feature keeps
+working without these rows.
+
+Money rules
+* A commission is kept in the currency the customer paid (never converted).
+* The ledger is append-only. Available balance per currency =
+  SUM(partner_ledger.amount) for that partner and currency:
+    commission (+)  reversal (-)  payout_hold (-)  payout_release (+)
+  A payout that is paid keeps its hold (the money left); a rejected payout
+  gets a release of exactly what was held.
+* Every ledger row has a unique `idem_key`, so a retried or concurrent hook
+  can never credit, reverse, hold or release twice.
+* One marketing operation per real payment: UNIQUE(source, source_ref).
+"""
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import (Boolean, Column, DateTime, ForeignKey, Index, Integer, Numeric, String,
+                        Text, UniqueConstraint)
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+
+from app.core.database import Base
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+MONEY = Numeric(20, 4)
+
+
+class Partner(Base):
+    __tablename__ = "partners"
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    full_name = Column(String(120), nullable=False)
+    phone_e164 = Column(String(20), nullable=False, unique=True)
+    password_hash = Column(String(255), nullable=False)
+    # pending → approved | rejected ; approved ↔ suspended
+    status = Column(String(20), nullable=False, default="pending", index=True)
+    # Permanent marketing code, given once on the first approval, never reused.
+    code = Column(String(16), unique=True, nullable=True)
+    reject_reason = Column(Text)
+    suspend_reason = Column(Text)
+    locale = Column(String(8), default="ar")
+    # Bumped on password reset / suspension: older tokens stop working.
+    token_version = Column(Integer, nullable=False, default=1)
+    decided_by = Column(String(120))
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    approved_at = Column(DateTime(timezone=True))
+    decided_at = Column(DateTime(timezone=True))
+    last_seen_at = Column(DateTime(timezone=True))
+
+
+class PartnerDevice(Base):
+    __tablename__ = "partner_devices"
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    partner_id = Column(PG_UUID(as_uuid=True), ForeignKey("partners.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    token = Column(String(512), nullable=False, unique=True)
+    platform = Column(String(16))
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class PartnerReferral(Base):
+    """One marketing operation = one real subscription payment with a code."""
+    __tablename__ = "partner_referrals"
+    __table_args__ = (
+        UniqueConstraint("source", "source_ref", name="uq_partner_referrals_source"),
+        Index("ix_partner_referrals_partner_status", "partner_id", "status"),
+        Index("ix_partner_referrals_created", "created_at"),
+    )
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    ref_no = Column(String(16), nullable=False, unique=True)          # MK-12345678
+    partner_id = Column(PG_UUID(as_uuid=True), ForeignKey("partners.id", ondelete="RESTRICT"),
+                        nullable=False)
+    organization_id = Column(PG_UUID(as_uuid=True), nullable=True, index=True)
+    user_id = Column(PG_UUID(as_uuid=True), nullable=True)
+    customer_name = Column(String(160))
+    customer_phone = Column(String(24))                                # masked
+    product = Column(String(10), nullable=False)                      # mobile | desktop
+    plan_key = Column(String(20), nullable=False)                     # personal|business|premium|desktop
+    period = Column(String(10), default="yearly")
+    # bank_transfer | stripe | apple | desktop_bank | desktop_stripe
+    source = Column(String(20), nullable=False)
+    source_ref = Column(String(255), nullable=False)
+    amount = Column(MONEY)
+    currency = Column(String(10))
+    rate_percent = Column(Numeric(7, 3), nullable=False, default=0)
+    commission = Column(MONEY)
+    # awaiting_payment (card not paid yet: never shown) | pending_review |
+    # approved | rejected | refunded
+    status = Column(String(20), nullable=False, default="pending_review")
+    reject_reason = Column(Text)
+    decided_by = Column(String(120))
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    decided_at = Column(DateTime(timezone=True))
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+class PartnerLedger(Base):
+    __tablename__ = "partner_ledger"
+    __table_args__ = (Index("ix_partner_ledger_partner_cur", "partner_id", "currency"),)
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    partner_id = Column(PG_UUID(as_uuid=True), ForeignKey("partners.id", ondelete="RESTRICT"),
+                        nullable=False)
+    entry_type = Column(String(20), nullable=False)  # commission|reversal|payout_hold|payout_release
+    amount = Column(MONEY, nullable=False)           # signed
+    currency = Column(String(10), nullable=False)
+    referral_id = Column(PG_UUID(as_uuid=True), nullable=True)
+    payout_id = Column(PG_UUID(as_uuid=True), nullable=True)
+    idem_key = Column(String(160), nullable=False, unique=True)
+    note = Column(Text)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class PartnerAccount(Base):
+    """Where the marketer receives money (bank, wallet, money transfer)."""
+    __tablename__ = "partner_accounts"
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    partner_id = Column(PG_UUID(as_uuid=True), ForeignKey("partners.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    method = Column(String(32), nullable=False)       # id from the admin's payout methods
+    provider_name = Column(String(120), nullable=False)  # bank / wallet name
+    holder_name = Column(String(120), nullable=False)
+    account_no = Column(String(64), nullable=False)   # account or phone number
+    is_default = Column(Boolean, nullable=False, default=False)
+    deleted = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class PartnerPayout(Base):
+    __tablename__ = "partner_payouts"
+    __table_args__ = (
+        UniqueConstraint("partner_id", "idem_key", name="uq_partner_payouts_idem"),
+        Index("ix_partner_payouts_status", "status"),
+    )
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    ref_no = Column(String(16), nullable=False, unique=True)           # PO-12345678
+    partner_id = Column(PG_UUID(as_uuid=True), ForeignKey("partners.id", ondelete="RESTRICT"),
+                        nullable=False, index=True)
+    amount_usd = Column(Numeric(20, 2), nullable=False)
+    lines = Column(Text, nullable=False)       # JSON [{currency, amount, usd_rate, usd}]
+    account = Column(Text, nullable=False)     # JSON snapshot of the receiving account
+    status = Column(String(20), nullable=False, default="requested")  # requested|approved|rejected|paid
+    reject_reason = Column(Text)
+    receipt_path = Column(String(255))
+    admin_note = Column(Text)
+    idem_key = Column(String(80), nullable=False)
+    decided_by = Column(String(120))
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    decided_at = Column(DateTime(timezone=True))
+    paid_at = Column(DateTime(timezone=True))
+
+
+class PartnerNotification(Base):
+    __tablename__ = "partner_notifications"
+    __table_args__ = (Index("ix_partner_notifications_partner", "partner_id", "created_at"),)
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    partner_id = Column(PG_UUID(as_uuid=True), ForeignKey("partners.id", ondelete="CASCADE"),
+                        nullable=False)
+    kind = Column(String(32), nullable=False)
+    title = Column(String(200), nullable=False)
+    body = Column(Text, nullable=False)
+    data = Column(Text)                         # JSON (ref_no, payout id …)
+    read_at = Column(DateTime(timezone=True))
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class PartnerSetting(Base):
+    __tablename__ = "partner_settings"
+
+    key = Column(String(40), primary_key=True)
+    value = Column(Text, nullable=False)        # JSON
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    updated_by = Column(String(120))
+
+
+ALL_TABLES = (Partner, PartnerDevice, PartnerReferral, PartnerLedger, PartnerAccount,
+              PartnerPayout, PartnerNotification, PartnerSetting)

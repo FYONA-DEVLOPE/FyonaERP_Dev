@@ -239,6 +239,9 @@ class DesktopStripe(PaymentService):
         await self.db.commit()
         logger.info("desktop_activated_by_card", org_id=str(org.id), payment_id=str(payment.id),
                     end=end.isoformat())
+        # FYONA Partners: Stripe confirmed and the plan is active → commission.
+        from app.domain.services.partners import hooks as partner_hooks
+        await partner_hooks.on_card_paid(self.db, payment)
         try:
             await self._start_renewal(payment, org, end)
         except Exception as exc:  # noqa: BLE001 - the paid period stays active
