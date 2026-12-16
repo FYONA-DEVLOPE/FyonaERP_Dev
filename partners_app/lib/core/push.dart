@@ -1,0 +1,151 @@
+import 'dart:async';
+import 'dart:io' show Platform;
+
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'api.dart';
+import 'sfx.dart';
+import 'theme.dart';
+
+/// Public Firebase identifiers of the FYONA project (no secret: sending
+/// needs the server's key). Until the owner registers com.fyona.partners in
+/// Firebase, the app uses the project's registered Android identity.
+const _fbAndroid = FirebaseOptions(
+  apiKey: 'AIzaSyDhNHwaUCXdc-hKVmlQdVEzqrSYn21nbfM',
+  appId: String.fromEnvironment('PARTNERS_FIREBASE_APP_ID', defaultValue: '1:1008683392214:android:1d13a99ef0b1c3a32afd77'),
+  messagingSenderId: '1008683392214',
+  projectId: 'fyonaerp',
+);
+
+/// Channel per sound (the server picks it per notification kind).
+const kChannels = {
+  'money': ('partners_money', 'العمولات والتحويلات', Importance.max),
+  'reject': ('partners_reject', 'الرفض', Importance.high),
+  'review': ('partners_review', 'قيد المراجعة', Importance.high),
+  'general': ('partners_general', 'إشعارات عامة', Importance.defaultImportance),
+};
+
+@pragma('vm:entry-point')
+Future<void> _background(RemoteMessage m) async {
+  // The system shows notification messages itself (with the channel's sound).
+}
+
+class Push {
+  Push._();
+  static final instance = Push._();
+
+  final _local = FlutterLocalNotificationsPlugin();
+  bool _ready = false;
+  String? _token;
+
+  /// The app listens to this: a tapped or arriving notification.
+  final events = StreamController<Map<String, dynamic>>.broadcast();
+
+  bool get _supported => !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
+  Future<void> init() async {
+    if (!_supported || _ready) return;
+    try {
+      await _local.initialize(
+        settings: const InitializationSettings(
+          android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+          iOS: DarwinInitializationSettings(requestAlertPermission: false, requestSoundPermission: false, requestBadgePermission: false),
+        ),
+        onDidReceiveNotificationResponse: (r) => events.add({'tap': true, 'payload': r.payload}),
+      );
+      final android = _local.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      for (final e in kChannels.entries) {
+        await android?.createNotificationChannel(AndroidNotificationChannel(
+          e.value.$1,
+          e.value.$2,
+          importance: e.value.$3,
+          sound: e.key == 'general' ? null : RawResourceAndroidNotificationSound(e.key),
+          playSound: true,
+          ledColor: Fy.primary,
+          enableLights: true,
+        ));
+      }
+      if (Platform.isAndroid) {
+        await Firebase.initializeApp(options: _fbAndroid);
+      } else {
+        await Firebase.initializeApp(); // iOS: GoogleService-Info.plist of the app
+      }
+      FirebaseMessaging.onBackgroundMessage(_background);
+      await FirebaseMessaging.instance.setForegroundNotificationPresentationOptions(alert: true, sound: true, badge: true);
+      FirebaseMessaging.onMessage.listen(_foreground);
+      FirebaseMessaging.onMessageOpenedApp.listen((m) => events.add({'tap': true, ...m.data}));
+      final first = await FirebaseMessaging.instance.getInitialMessage();
+      if (first != null) Future.delayed(const Duration(milliseconds: 900), () => events.add({'tap': true, ...first.data}));
+      _ready = true;
+    } catch (e) {
+      debugPrint('push init: $e');
+    }
+  }
+
+  /// While the app is open Android shows nothing by itself: show it with the
+  /// same channel (its sound), and refresh the screens.
+  void _foreground(RemoteMessage m) {
+    final sound = m.data['sound']?.toString() ?? 'general';
+    events.add({'arrived': true, ...m.data});
+    if (Platform.isAndroid) {
+      final ch = kChannels[sound] ?? kChannels['general']!;
+      _local.show(
+        id: m.hashCode & 0x7fffffff,
+        title: m.notification?.title ?? m.data['title']?.toString(),
+        body: m.notification?.body ?? m.data['body']?.toString(),
+        notificationDetails: NotificationDetails(
+          android: AndroidNotificationDetails(ch.$1, ch.$2,
+              importance: ch.$3, priority: Priority.high, color: Fy.primary,
+              styleInformation: BigTextStyleInformation(m.notification?.body ?? '')),
+        ),
+        payload: m.data['kind']?.toString(),
+      );
+    } else {
+      Sfx.play(sound); // iOS shows the banner itself; the sound plays here too
+    }
+  }
+
+  Future<String?> token() async {
+    if (!_ready) return null;
+    try {
+      return _token ??= await FirebaseMessaging.instance.getToken();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Ask permission once signed in, then give the device token to the server.
+  Future<void> register(Ref ref) async {
+    await init();
+    if (!_ready) return;
+    try {
+      await FirebaseMessaging.instance.requestPermission(alert: true, sound: true, badge: true);
+      if (Platform.isAndroid) {
+        await _local.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()?.requestNotificationsPermission();
+      }
+      final t = await token();
+      if (t != null) await ref.read(apiProvider).post('/partners/devices', {'token': t, 'platform': Platform.operatingSystem});
+      FirebaseMessaging.instance.onTokenRefresh.listen((t) {
+        _token = t;
+        ref.read(apiProvider).post('/partners/devices', {'token': t, 'platform': Platform.operatingSystem}).catchError((_) => null);
+      });
+    } catch (e) {
+      debugPrint('push register: $e');
+    }
+  }
+}
+
+/// Bumps whenever a notification arrives: screens watching it reload.
+final pushTickProvider = StreamProvider<Map<String, dynamic>>((ref) => Push.instance.events.stream);
+
+Color soundColor(String s) => switch (s) {
+      'money' => Fy.success,
+      'reject' => Fy.danger,
+      'review' => Fy.warning,
+      _ => Fy.info,
+    };

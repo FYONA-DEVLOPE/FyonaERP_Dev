@@ -1,0 +1,193 @@
+import 'dart:async';
+import 'dart:io' show Platform;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons/hugeicons.dart';
+
+import '../core/api.dart';
+import '../core/format.dart';
+import '../core/l10n.dart';
+import '../core/push.dart';
+import '../core/session.dart';
+import '../core/sfx.dart';
+import '../core/theme.dart';
+import '../widgets/ui.dart';
+import 'customers.dart';
+import 'home.dart';
+import 'notifications.dart';
+import 'operations.dart';
+import 'payouts.dart';
+import 'reports.dart';
+import 'settings.dart';
+
+final tabProvider = StateProvider<int>((ref) => 0);
+
+/// Approved marketer: five tabs and the floating bar of the FYONA app.
+class Shell extends ConsumerStatefulWidget {
+  const Shell({super.key});
+  @override
+  ConsumerState<Shell> createState() => _ShellState();
+}
+
+class _ShellState extends ConsumerState<Shell> {
+  Timer? _poll;
+
+  @override
+  void initState() {
+    super.initState();
+    // The computer has no push service: while the app is open it looks for
+    // new notices itself and rings their sound.
+    if (!(Platform.isAndroid || Platform.isIOS)) {
+      _poll = Timer.periodic(const Duration(seconds: 20), (_) => _check());
+    }
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _check() async {
+    final before = (ref.read(sessionProvider).me['unread'] as num?)?.toInt() ?? 0;
+    await ref.read(sessionProvider.notifier).reload();
+    final after = (ref.read(sessionProvider).me['unread'] as num?)?.toInt() ?? 0;
+    if (after <= before || !mounted) return;
+    try {
+      final d = map(await ref.read(apiProvider).get('/partners/notifications', query: {'limit': 1}));
+      final n = maps(d['items']).firstOrNull;
+      Sfx.play(str(n?['sound'], 'general') == 'general' ? 'pop' : str(n?['sound']));
+      if (n != null && mounted) toast(context, '${str(n['title'])} — ${str(n['body'])}');
+    } catch (_) {}
+    ref.invalidate(opsProvider);
+    ref.invalidate(payoutsProvider);
+    ref.invalidate(notificationsProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Every notification refreshes balances; a tapped one opens its place.
+    ref.listen(pushTickProvider, (_, next) {
+      final e = next.valueOrNull;
+      if (e == null) return;
+      ref.read(sessionProvider.notifier).reload();
+      ref.invalidate(opsProvider);
+      ref.invalidate(payoutsProvider);
+      ref.invalidate(notificationsProvider);
+      if (e['tap'] == true) _open(e);
+    });
+    final tab = ref.watch(tabProvider);
+    const pages = [HomeTab(), OperationsTab(), CustomersTab(), ReportsTab(), SettingsTab()];
+    return Scaffold(
+      extendBody: true,
+      body: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 280),
+        switchInCurve: Curves.easeOutCubic,
+        transitionBuilder: (c, a) => FadeTransition(
+          opacity: a,
+          child: SlideTransition(position: Tween(begin: const Offset(0, .015), end: Offset.zero).animate(a), child: c),
+        ),
+        child: KeyedSubtree(key: ValueKey(tab), child: pages[tab]),
+      ),
+      bottomNavigationBar: const _NavBar(),
+    );
+  }
+
+  void _open(Map<String, dynamic> e) {
+    final kind = '${e['kind'] ?? e['payload'] ?? ''}';
+    final nav = Navigator.of(context);
+    if (kind.startsWith('payout')) {
+      nav.push(MaterialPageRoute(builder: (_) => const PayoutsScreen()));
+    } else if (kind.startsWith('referral')) {
+      ref.read(tabProvider.notifier).state = 1;
+    } else {
+      nav.push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+    }
+  }
+}
+
+class _NavBar extends ConsumerWidget {
+  const _NavBar();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.fy;
+    final tab = ref.watch(tabProvider);
+    final items = <(HIcon, String)>[
+      (HugeIcons.strokeRoundedHome01, ref.tr('home')),
+      (HugeIcons.strokeRoundedInvoice01, ref.tr('operations')),
+      (HugeIcons.strokeRoundedUserGroup, ref.tr('customers')),
+      (HugeIcons.strokeRoundedChartHistogram, ref.tr('reports')),
+      (HugeIcons.strokeRoundedUserCircle, ref.tr('account')),
+    ];
+    return SafeArea(
+      minimum: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+      child: Container(
+        height: 74,
+        padding: const EdgeInsets.all(6),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(40),
+          gradient: LinearGradient(colors: p.dark
+              ? const [Color(0xFF26222A), Color(0xFF1D1B20)]
+              : const [Color(0xFFF7EEF0), Color(0xFFEFE7EA)]),
+          border: Border.all(color: Fy.primary.withValues(alpha: p.dark ? .25 : .15)),
+          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: p.dark ? .35 : .1), blurRadius: 20, offset: const Offset(0, 8))],
+        ),
+        child: Row(children: [
+          for (var i = 0; i < items.length; i++)
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  if (i == tab) return;
+                  HapticFeedback.selectionClick();
+                  ref.read(tabProvider.notifier).state = i;
+                },
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 300),
+                  curve: Curves.easeOutCubic,
+                  decoration: BoxDecoration(
+                    color: i == tab ? (p.dark ? const Color(0xFF34303A) : Colors.white) : Colors.transparent,
+                    borderRadius: BorderRadius.circular(34),
+                    boxShadow: i == tab ? [BoxShadow(color: Colors.black.withValues(alpha: .08), blurRadius: 10)] : null,
+                  ),
+                  child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Ic(items[i].$1, size: 23, color: i == tab ? Fy.primary : p.text2),
+                    const SizedBox(height: 3),
+                    FittedBox(
+                      child: Text(items[i].$2,
+                          style: TextStyle(fontSize: 11.5, fontWeight: i == tab ? FontWeight.w900 : FontWeight.w600, color: i == tab ? Fy.primary : p.text2)),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Page header of each tab: title on the start side, round buttons on the end.
+class TabHeader extends ConsumerWidget {
+  const TabHeader(this.title, {super.key, this.actions = const []});
+  final String title;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final unread = (ref.watch(sessionProvider).me['unread'] as num?)?.toInt() ?? 0;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 6),
+      child: Row(children: [
+        Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900))),
+        ...actions,
+        const SizedBox(width: 8),
+        RoundIcon(HugeIcons.strokeRoundedNotification03, badge: unread, tooltip: ref.tr('notifications'),
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen()))),
+      ]),
+    );
+  }
+}
