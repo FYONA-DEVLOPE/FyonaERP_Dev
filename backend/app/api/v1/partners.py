@@ -762,6 +762,20 @@ async def notifications_read(body: ReadIn, p: Partner = Depends(current_partner)
     return ok({"updated": res.rowcount or 0})
 
 
+# ── monitoring: is the marketers' service answering (no data, no sign-in) ──
+
+@router.get("/health")
+async def partners_health(db: AsyncSession = Depends(get_db)):
+    """Watched by the admin monitoring centre: the marketers' routes are
+    loaded and their tables answer. Says nothing about any marketer."""
+    try:
+        await db.execute(select(func.count()).select_from(Partner).limit(1))
+    except Exception as exc:  # noqa: BLE001
+        logger.error("partners_health_failed", error=str(exc))
+        raise HTTPException(status_code=503, detail="خدمة المسوقين غير جاهزة")
+    return ok({"status": "ready"})
+
+
 # ── customer app: check a marketer code before paying ──
 
 @router.get("/codes/{code}/check")
