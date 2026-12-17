@@ -8,6 +8,9 @@
   p_reject — marketers: refused (quiet descending minor)
   theme    — marketers: light ↔ dark (airy sweep + soft bell)
   lang     — marketers: language change (turning chimes, like a globe)
+  contract — admin app: a marketer's agreement is ending soon — a calm
+             reminder (soft page turn, two warm marimba notes, a quiet bell
+             over a pad); low and short so it never startles (owner 17-12)
 
 44.1 kHz mono 16-bit WAV, peak −3 dBFS, gentle fades (no clicks).
 """
@@ -168,6 +171,18 @@ def lang():
     return finish(b, -6.0)
 
 
+def contract():
+    # A calendar page turns, then a gentle «remember» — G4 → C5 on marimba,
+    # a soft bell answering, warm pad underneath. Quiet (-8 dBFS), 1.4 s.
+    b = np.zeros(int(SR * 1.4))
+    place(b, whoosh(.22, 900, 2600, .18), 0)
+    place(b, pad(note("C4"), 1.3, .22), .05)
+    place(b, marimba(note("G4"), .5, .7), .12)
+    place(b, marimba(note("C5"), .7, .8), .36)
+    place(b, bell(note("E6"), .9, .22, .8, .35), .62)
+    return finish(reverb(b, .28), -8.0)
+
+
 def write(path: Path, x):
     pcm = (x * 32767).astype("<i2").tobytes()
     with wave.open(str(path), "wb") as w:
@@ -180,6 +195,9 @@ def write(path: Path, x):
 if __name__ == "__main__":
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
-    for fn in (payout, p_notify, p_review, p_reject, theme, lang):
+    only = set(sys.argv[2:])
+    for fn in (payout, p_notify, p_review, p_reject, theme, lang, contract):
+        if only and fn.__name__ not in only:
+            continue
         write(out / f"{fn.__name__}.wav", fn())
         print(fn.__name__)
