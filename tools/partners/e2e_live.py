@@ -281,7 +281,7 @@ def main() -> int:
                 alert = rows_a[0]
                 break
             time.sleep(1)
-        check("control: instant payout alert with the money sound", alert is not None and alert[1] == "money", str(alert))
+        check("control: instant payout alert with its own payout sound", alert is not None and alert[1] == "payout", str(alert))
         r = c.post(f"{CONTROL}/partners/payouts/{po['id']}/reject", headers=H, json={"reason": "الحساب غير مكتمل"})
         check("control: payout rejected", r.status_code == 200, r.text[:200])
         bal = data(c.get(f"{USERS}/partners/me", headers=PH))["balances"]["usd"]
