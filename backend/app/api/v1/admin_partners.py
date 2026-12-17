@@ -628,8 +628,9 @@ async def approve_partner(partner_id: str, body: ApproveIn, db: AsyncSession = D
     if p.status == "approved":
         return ok(core.partner_view(p))
     first = p.approved_at is None
-    if first and len(await documents_of(db, p.id)) < 2:
-        raise HTTPException(409, detail="لم يرفع المسوق صورتي مستند الاتفاقية بعد")
+    # Owner 17-12d: one picture of the signed agreement is enough (it was two).
+    if first and len(await documents_of(db, p.id)) < 1:
+        raise HTTPException(409, detail="لم يرفع المسوق صورة مستند الاتفاقية بعد")
     if body.bank_name:
         _typed_bank(p, body.bank_name, body.account_no, body.holder_name)
     elif not p.payout_method:

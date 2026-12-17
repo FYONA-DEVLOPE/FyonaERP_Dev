@@ -15,8 +15,8 @@ import '../core/theme.dart';
 import '../widgets/fyona_refresh.dart';
 import '../widgets/ui.dart';
 
-/// After sign-up (owner 17-12): first the agreement as two pictures — no
-/// account is approved without both — then a waiting room until the
+/// After sign-up (owner 17-12d): first one picture of the agreement — no
+/// account is approved without it — then a waiting room until the
 /// administration decides. Also: not accepted · suspended (with the reason).
 class StatusScreen extends ConsumerStatefulWidget {
   const StatusScreen({super.key});
@@ -48,7 +48,8 @@ class _StatusScreenState extends ConsumerState<StatusScreen> with SingleTickerPr
     ref.listen(pushTickProvider, (_, _) => _refresh());
     final s = ref.watch(sessionProvider);
     final p = s.partner;
-    if (s.stage == Stage.pending && num0(s.me['documents']) < 2) {
+    // Owner 17-12d: one picture of the agreement is enough.
+    if (s.stage == Stage.pending && num0(s.me['documents']) < 1) {
       return AgreementUploadScreen(onDone: _refresh);
     }
     if (s.stage == Stage.pending) {
@@ -192,7 +193,7 @@ class _AgreementUploadScreenState extends ConsumerState<AgreementUploadScreen> {
   @override
   Widget build(BuildContext context) {
     final p = context.fy;
-    final done = _sent.contains(1) && _sent.contains(2);
+    final done = _sent.contains(1);
     return Scaffold(
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.fromLTRB(22, 22, 22, 26), children: [
@@ -202,21 +203,20 @@ class _AgreementUploadScreenState extends ConsumerState<AgreementUploadScreen> {
           const SizedBox(height: 6),
           Text(ref.tr('agreementBody'), style: TextStyle(color: p.text2, height: 1.6)),
           const SizedBox(height: 18),
-          Row(children: [
-            for (final slot in const [1, 2]) ...[
-              Expanded(
-                child: _PageSlot(
-                  key: ValueKey('agreement-$slot'),
-                  label: ref.tr(slot == 1 ? 'agreementPage1' : 'agreementPage2'),
-                  image: _pics[slot],
-                  sent: _sent.contains(slot),
-                  sending: _sending == slot,
-                  onTap: _sending == null ? () => _choose(slot) : null,
-                ),
+          // One picture only (owner 17-12d), centred at a comfortable size.
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 230),
+              child: _PageSlot(
+                key: const ValueKey('agreement-1'),
+                label: ref.tr('agreementPhoto'),
+                image: _pics[1],
+                sent: _sent.contains(1),
+                sending: _sending == 1,
+                onTap: _sending == null ? () => _choose(1) : null,
               ),
-              if (slot == 1) const SizedBox(width: 12),
-            ],
-          ]),
+            ),
+          ),
           if (_error != null) ...[
             const SizedBox(height: 12),
             Text(_error!, style: const TextStyle(color: Fy.danger, fontWeight: FontWeight.w700)),

@@ -45,7 +45,8 @@ class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStat
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
-    final logo = math.min(size.width * .5, 230.0);
+    // Medium: about 44% of the width, never larger than 200.
+    final logo = math.min(size.shortestSide * .44, 200.0);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => _c.value > .45 ? _finish() : null,
@@ -62,9 +63,11 @@ class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStat
             final name = _seg(.52, .74);
             final sub = _seg(.64, .84);
             final out = _seg(.92, 1, Curves.easeIn);
+            // The stack fills the whole screen (it used to shrink to its
+            // content and sit in the corner): everything is centred.
             return Opacity(
               opacity: 1 - out,
-              child: Stack(alignment: Alignment.center, children: [
+              child: Stack(fit: StackFit.expand, alignment: Alignment.center, children: [
                 // one still, soft light behind everything
                 Positioned.fill(
                   child: DecoratedBox(
@@ -82,7 +85,7 @@ class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStat
                     ),
                   ),
                 ),
-                Column(mainAxisSize: MainAxisSize.min, children: [
+                Center(child: Column(mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.center, children: [
                   SizedBox.square(
                     dimension: logo * 1.3,
                     child: Stack(alignment: Alignment.center, children: [
@@ -131,7 +134,7 @@ class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStat
                         textAlign: TextAlign.center,
                         style: TextStyle(color: Colors.white70, fontWeight: FontWeight.w700, fontSize: 14.5)),
                   ),
-                ]),
+                ])),
               ]),
             );
           },

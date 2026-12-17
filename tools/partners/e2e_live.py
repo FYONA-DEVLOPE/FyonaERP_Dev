@@ -122,19 +122,19 @@ def main() -> int:
     check("control: pending marketer listed", any(i["id"] == pid for i in items), r.text[:300])
     check("control: read-only staff cannot approve",
           c.post(f"{CONTROL}/partners/{pid}/approve", headers=HV, json={}).status_code == 403)
-    # Owner 17-12: two pictures of the signed agreement before any approval.
+    # Owner 17-12d: one picture of the signed agreement before any approval (it was two).
     APPROVE = {"bank_name": "بنك التضامن", "account_no": "500600", "agreement_expires_on": "2028-01-31"}
     r = c.post(f"{CONTROL}/partners/{pid}/approve", headers=H, json=APPROVE)
-    check("control: no approval before the two agreement pictures", r.status_code == 409, r.text[:200])
+    check("control: no approval before the agreement picture", r.status_code == 409, r.text[:200])
     jpg = b"\xff\xd8\xff\xe0" + secrets.token_bytes(600) + b"\xff\xd9"
     up = [c.post(f"{USERS}/partners/me/documents", headers=PH, data={"slot": str(i)},
-                 files={"file": (f"a{i}.jpg", jpg, "image/jpeg")}) for i in (1, 2)]
-    check("marketer: uploads the agreement's two pictures", all(x.status_code == 200 for x in up)
-          and len(data(up[-1])["items"]) == 2, up[-1].text[:200])
+                 files={"file": (f"a{i}.jpg", jpg, "image/jpeg")}) for i in (1,)]
+    check("marketer: uploads the agreement's picture", all(x.status_code == 200 for x in up)
+          and len(data(up[-1])["items"]) == 1, up[-1].text[:200])
     bad = c.post(f"{USERS}/partners/me/documents", headers=PH, data={"slot": "1"},
                  files={"file": ("x.pdf", b"%PDF-1.4 hello", "application/pdf")})
     check("marketer: only pictures are accepted", bad.status_code == 415, bad.text[:200])
-    check("marketer: /me counts the pictures", data(c.get(f"{USERS}/partners/me", headers=PH)).get("documents") == 2)
+    check("marketer: /me counts the pictures", data(c.get(f"{USERS}/partners/me", headers=PH)).get("documents") == 1)
     r = c.post(f"{CONTROL}/partners/{pid}/approve", headers=H, json={})
     check("control: approval asks for the bank typed by hand", r.status_code == 422, r.text[:200])
     r = c.post(f"{CONTROL}/partners/{pid}/approve", headers=H, json=APPROVE)
@@ -143,10 +143,10 @@ def main() -> int:
     got = data(r) or {}
     check("control: typed bank + agreement date kept", (got.get("bank") or {}).get("name") == "بنك التضامن"
           and got.get("agreement_expires_on") == "2028-01-31", r.text[:300])
-    doc = c.get(f"{CONTROL}/partners/{pid}/documents/2", headers=H)
+    doc = c.get(f"{CONTROL}/partners/{pid}/documents/1", headers=H)
     check("control: the agreement picture opens any time", doc.status_code == 200 and doc.content == jpg)
     det = data(c.get(f"{CONTROL}/partners/{pid}", headers=H)) or {}
-    check("control: marketer file lists 2 documents + USD bank", len(det.get("documents") or []) == 2
+    check("control: marketer file lists the document + USD bank", len(det.get("documents") or []) == 1
           and det.get("currencies") == ["USD"], json.dumps(det)[:300])
     late = c.post(f"{USERS}/partners/me/documents", headers=PH, data={"slot": "1"},
                   files={"file": ("a.jpg", jpg, "image/jpeg")})
