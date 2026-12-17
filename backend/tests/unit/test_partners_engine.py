@@ -186,6 +186,26 @@ async def test_card_code_typed_last_before_paying_counts(pg):
         assert (await core.balances(s, first.id))["usd"]["available"] == "0.00"
 
 
+async def test_own_firebase_identity_drops_the_borrowed_token(pg):
+    """1.0.5: the app registers under its own Firebase identity («android2»);
+    the same marketer's old «android» token is dropped, nobody else's."""
+    from sqlalchemy import select
+    from app.api.v1.partners import DeviceIn, register_device
+    from app.domain.entities.partner_entities import PartnerDevice
+    async with S(pg)() as s:
+        me = await _partner(s)
+        other = await _partner(s)
+        await s.commit()
+        await register_device(DeviceIn(token="old-me", platform="android"), p=me, db=s)
+        await register_device(DeviceIn(token="old-other", platform="android"), p=other, db=s)
+        await register_device(DeviceIn(token="iphone-me", platform="ios"), p=me, db=s)
+        await register_device(DeviceIn(token="new-me", platform="android2"), p=me, db=s)
+        await register_device(DeviceIn(token="new-me", platform="android2"), p=me, db=s)   # every start
+        rows = (await s.execute(select(PartnerDevice.partner_id, PartnerDevice.token))).all()
+        assert {t for pid, t in rows if pid == me.id} == {"iphone-me", "new-me"}
+        assert {t for pid, t in rows if pid == other.id} == {"old-other"}
+
+
 async def _credit(s, p, amount, cur, ref):
     from app.domain.services.partners import core
     r = await core.record(s, p, core.Op(source="bank_transfer", source_ref=ref, product="desktop",

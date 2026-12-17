@@ -14,14 +14,21 @@ import 'sfx.dart';
 import 'theme.dart';
 
 /// Public Firebase identifiers of the FYONA project (no secret: sending
-/// needs the server's key). Until the owner registers com.fyona.partners in
-/// Firebase, the app uses the project's registered Android identity.
+/// needs the server's key). Owner 17-12: com.fyona.partners is registered in
+/// Firebase, so the app has its own identity (it borrowed the admin app's
+/// until 1.0.4).
 const _fbAndroid = FirebaseOptions(
   apiKey: 'AIzaSyDhNHwaUCXdc-hKVmlQdVEzqrSYn21nbfM',
-  appId: String.fromEnvironment('PARTNERS_FIREBASE_APP_ID', defaultValue: '1:1008683392214:android:1d13a99ef0b1c3a32afd77'),
+  appId: String.fromEnvironment('PARTNERS_FIREBASE_APP_ID', defaultValue: '1:1008683392214:android:7ea1211bd37f76722afd77'),
   messagingSenderId: '1008683392214',
   projectId: 'fyonaerp',
 );
+
+/// What this device is called when its token is given to the server.
+/// «android2» = an Android token made under the app's own Firebase identity:
+/// the server then drops the same marketer's tokens made under the borrowed
+/// one («android»), which would otherwise ring a second time.
+String get _platformName => Platform.isAndroid ? 'android2' : Platform.operatingSystem;
 
 /// Channel per sound (the server picks it per notification kind). Owner
 /// 17-12: the marketers have their own sounds (money stays the admin's);
@@ -184,12 +191,12 @@ class Push {
       _token = null; // always ask Firebase (a cached token may be stale)
       final t = await token();
       if (t == null) return false;
-      await ref.read(apiProvider).post('/partners/devices', {'token': t, 'platform': Platform.operatingSystem});
+      await ref.read(apiProvider).post('/partners/devices', {'token': t, 'platform': _platformName});
       if (!_listening) {
         _listening = true;
         FirebaseMessaging.instance.onTokenRefresh.listen((t) {
           _token = t;
-          ref.read(apiProvider).post('/partners/devices', {'token': t, 'platform': Platform.operatingSystem}).catchError((_) => null);
+          ref.read(apiProvider).post('/partners/devices', {'token': t, 'platform': _platformName}).catchError((_) => null);
         });
       }
       return true;

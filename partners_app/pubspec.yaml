@@ -1,7 +1,7 @@
 name: fyona_partners
 description: "FYONA Partners — the marketers' app of the FYONA accounting system."
 publish_to: 'none'
-version: 1.0.4+5
+version: 1.0.5+6
 
 environment:
   sdk: ^3.12.2

@@ -387,6 +387,13 @@ async def register_device(body: DeviceIn, p: Partner = Depends(current_partner),
     else:
         row.partner_id, row.platform = p.id, (body.platform or row.platform or "")[:16]
         row.updated_at = datetime.now(timezone.utc)
+    if (body.platform or "") == "android2":
+        # 1.0.5+: the app has its own Firebase identity. A token the same
+        # marketer's app made under the borrowed identity («android») still
+        # reaches the same phone, so it is dropped (no double ring).
+        await db.execute(PartnerDevice.__table__.delete().where(
+            PartnerDevice.partner_id == p.id, PartnerDevice.platform == "android",
+            PartnerDevice.token != body.token))
     await db.commit()
     return ok({"registered": True})
 
