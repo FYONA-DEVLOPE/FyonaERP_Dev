@@ -1199,6 +1199,13 @@ const List<HelpEntry> kHelpSettings = [
     en: 'Pay now securely.',
   ),
   HelpEntry(
+    id: 's.sub.partnerCodeStep',
+    keys: ['partnerCodeStepContinue'],
+    icon: Icons.campaign_rounded,
+    ar: 'تكمل للدفع. كود المسوق اختياري، اكتبه قبل ما تضغط لو عندك كود.',
+    en: 'Continue to payment. The marketer code is optional; type it first if you have one.',
+  ),
+  HelpEntry(
     id: 's.sub.card',
     keys: ['subPayCardTitle'],
     icon: Icons.credit_card_rounded,
