@@ -46,6 +46,9 @@ Future<Uint8List> buildReportPdf({
   final maxCount = statuses.fold<int>(1, (m, s) => (num0(map(totals[s])['count']).toInt()).clamp(m, 1 << 30));
 
   List<T> side<T>(List<T> row) => ar ? row.reversed.toList() : row;
+  // Arabic words inside the English report (names) still read right to left.
+  final arabic = RegExp('[\u0600-\u06FF]');
+  pw.TextDirection dirOf(String v) => arabic.hasMatch(v) ? pw.TextDirection.rtl : pw.TextDirection.ltr;
 
   pw.TextStyle st(double size, {bool b = false, PdfColor color = _ink}) =>
       pw.TextStyle(font: b ? bold : regular, fontBold: bold, fontSize: size, color: color);
@@ -98,8 +101,10 @@ Future<Uint8List> buildReportPdf({
             child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
               pw.Text(t('pdfTitle'), style: st(17, b: true, color: PdfColors.white)),
               pw.SizedBox(height: 2),
-              pw.Text('${str(partner['name'])}  ·  ${t('yourCode')}: ${str(partner['code'])}',
-                  style: st(9.5, color: PdfColor.fromInt(0xFFF3D9DF))),
+              pw.Row(children: [
+                pw.Text(str(partner['name']), textDirection: dirOf(str(partner['name'])), style: st(9.5, color: PdfColor.fromInt(0xFFF3D9DF))),
+                pw.Text('  ·  ${t('yourCode')}: ${str(partner['code'])}', style: st(9.5, color: PdfColor.fromInt(0xFFF3D9DF))),
+              ]),
             ]),
           ),
           pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.end, children: [
@@ -180,9 +185,9 @@ Future<Uint8List> buildReportPdf({
             for (final (i, w) in const <pw.TableColumnWidth>[
               pw.FixedColumnWidth(18),
               pw.FlexColumnWidth(1.3),
-              pw.FlexColumnWidth(2.2),
+              pw.FlexColumnWidth(2.0),
               pw.FlexColumnWidth(1.6),
-              pw.FlexColumnWidth(1.1),
+              pw.FlexColumnWidth(1.4),
               pw.FlexColumnWidth(1.4),
               pw.FlexColumnWidth(1.4),
               pw.FlexColumnWidth(1.3),
@@ -219,7 +224,12 @@ Future<Uint8List> buildReportPdf({
           tableDirection: dir,
           headerDirection: dir,
           // the status as a coloured pill
-          cellBuilder: (col, data, row) => col == (ar ? 1 : 7) && row > 0 ? pill(str(items[row - 1]['status'])) : null,
+          cellBuilder: (col, data, row) {
+            if (row == 0) return null;
+            if (col == (ar ? 1 : 7)) return pill(str(items[row - 1]['status']));
+            if (!ar && col == 2) return pw.Text('$data', textDirection: dirOf('$data'), style: st(8));
+            return null;
+          },
         ),
     ],
   ));
