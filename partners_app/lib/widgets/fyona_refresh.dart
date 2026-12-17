@@ -167,14 +167,15 @@ class _FyonaRefreshState extends State<FyonaRefresh>
         await Future<void>.delayed(
           Duration(milliseconds: (rest * 900).round().clamp(0, 900)),
         );
-        if (!mounted) return;
-        _wave.stop();
-        await _pull.animateTo(
-          0,
-          duration: const Duration(milliseconds: 650),
-          curve: Curves.easeInOutCubic,
-        );
-        if (mounted) setState(() => _refreshing = false);
+        if (mounted) {
+          _wave.stop();
+          await _pull.animateTo(
+            0,
+            duration: const Duration(milliseconds: 650),
+            curve: Curves.easeInOutCubic,
+          );
+          if (mounted) setState(() => _refreshing = false);
+        }
       }
     }
   }
