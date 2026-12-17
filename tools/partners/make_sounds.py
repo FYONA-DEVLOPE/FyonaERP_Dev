@@ -12,6 +12,12 @@
              reminder (soft page turn, two warm marimba notes, a quiet bell
              over a pad); low and short so it never startles (owner 17-12)
 
+  p_broadcast / p_contract / p_payout / p_welcome — marketers (owner 17-12c):
+             one calm sound of its own per kind of notice
+  p_intro  — marketers: the opening motion (saved as intro.wav)
+  partner_new — admin app: a new marketer asks to join (never a monitoring
+             alarm sound)
+
 44.1 kHz mono 16-bit WAV, peak −3 dBFS, gentle fades (no clicks).
 """
 import sys
@@ -183,6 +189,81 @@ def contract():
     return finish(reverb(b, .28), -8.0)
 
 
+def p_broadcast():
+    # A word from the administration to every marketer: one soft breath, then
+    # three glass notes stepping up and resting (A5 · C#6 · E6) over a pad.
+    b = np.zeros(int(SR * 1.5))
+    place(b, whoosh(.25, 700, 2200, .12), 0)
+    place(b, pad(note("A3"), 1.35, .20), .05)
+    for k, n in enumerate(("A5", "C#6", "E6")):
+        place(b, bell(note(n), .9, .42 - .05 * k, .7, .35), .14 + .17 * k)
+    return finish(reverb(b, .26), -8.0)
+
+
+def p_contract():
+    # The marketer's own agreement reminder: a page turns, two low warm
+    # marimba notes (D4 → A4) and a far bell. Unhurried.
+    b = np.zeros(int(SR * 1.4))
+    place(b, whoosh(.2, 800, 2400, .15), 0)
+    place(b, pad(note("D4"), 1.25, .2), .05)
+    place(b, marimba(note("D4"), .55, .7), .12)
+    place(b, marimba(note("A4"), .7, .75), .38)
+    place(b, bell(note("F#6"), .8, .16, .7, .3), .66)
+    return finish(reverb(b, .28), -8.5)
+
+
+def p_payout():
+    # A transfer request on its way (received / accepted, not yet paid):
+    # two rounded marimba steps and one small confirming bell. No coins.
+    b = np.zeros(int(SR * 1.2))
+    place(b, marimba(note("G4"), .45, .75), 0)
+    place(b, marimba(note("B4"), .55, .8), .15)
+    place(b, bell(note("D6"), .8, .3, .7, .35), .32)
+    place(b, pad(note("G3"), .9, .14), .1)
+    return finish(reverb(b, .24), -7.5)
+
+
+def p_welcome():
+    # The account is approved: a warm major arpeggio opening upward
+    # (C5 · E5 · G5 · C6), the last note left to ring.
+    b = np.zeros(int(SR * 1.6))
+    place(b, pad(note("C4"), 1.45, .2), 0)
+    for k, n in enumerate(("C5", "E5", "G5")):
+        place(b, marimba(note(n), .45, .7), .1 * k)
+    place(b, bell(note("C6"), 1.1, .4, 1.0, .35), .32)
+    return finish(reverb(b, .26), -7.5)
+
+
+def partner_new():
+    # Admin app — a new marketer asks to join: two soft knocks on a wooden
+    # door, then two warm notes (E4 → B4) that wait for an answer. Nothing
+    # like the monitoring alarms: low, round, short.
+    b = np.zeros(int(SR * 1.35))
+    for at, a in ((0, .5), (.14, .42)):
+        t = t_(.09)
+        place(b, a * np.sin(2 * np.pi * 190 * t) * np.exp(-45 * t), at)
+        place(b, tick(a * .12, 700), at)
+    place(b, pad(note("E3"), 1.0, .16), .28)
+    place(b, marimba(note("E4"), .5, .65), .32)
+    place(b, marimba(note("B4"), .7, .7), .52)
+    place(b, bell(note("G#5"), .7, .14, .6, .3), .7)
+    return finish(reverb(b, .26), -8.5)
+
+
+def p_intro():
+    # The marketers' own opening (it was the admin app's): a pad that opens
+    # like a curtain, two glass notes a fifth apart and one high sparkle as
+    # the name settles. 2.4 s, quiet.
+    b = np.zeros(int(SR * 2.4))
+    place(b, pad(note("D3"), 2.2, .26), 0)
+    place(b, pad(note("A3"), 2.0, .18), .15)
+    place(b, whoosh(.7, 400, 2600, .12), .05)
+    place(b, bell(note("D5"), 1.3, .42, 1.1, .35), .55)
+    place(b, bell(note("A5"), 1.3, .36, 1.1, .35), .85)
+    place(b, bell(note("F#6"), 1.0, .16, .9, .3), 1.3)
+    return finish(reverb(b, .3), -8.0)
+
+
 def write(path: Path, x):
     pcm = (x * 32767).astype("<i2").tobytes()
     with wave.open(str(path), "wb") as w:
@@ -196,7 +277,8 @@ if __name__ == "__main__":
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
     only = set(sys.argv[2:])
-    for fn in (payout, p_notify, p_review, p_reject, theme, lang, contract):
+    for fn in (payout, p_notify, p_review, p_reject, theme, lang, contract,
+               p_broadcast, p_contract, p_payout, p_welcome, partner_new, p_intro):
         if only and fn.__name__ not in only:
             continue
         write(out / f"{fn.__name__}.wav", fn())

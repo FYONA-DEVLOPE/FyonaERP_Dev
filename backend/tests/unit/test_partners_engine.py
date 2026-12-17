@@ -159,6 +159,33 @@ async def test_card_hidden_until_paid_then_refund(pg):
         assert ref.status == "refunded"
 
 
+async def test_card_code_typed_last_before_paying_counts(pg):
+    """Owner 17-12c: the code is typed on the card screen after «ادفع الآن».
+    An unpaid attempt opened with one code follows the code typed last; once
+    paid, the marketer never changes."""
+    from app.domain.entities.payment_entities import StripePayment
+    from app.domain.services.partners import core, hooks
+    async with S(pg)() as s:
+        first = await _partner(s)
+        last = await _partner(s)
+        org, u = await _user(s, "+966500000013")
+        pay = StripePayment(id=uuid.uuid4(), user_id=u.id, organization_id=org.id, amount=50.0,
+                            currency="USD", period="yearly", status="pending")
+        s.add(pay)
+        await s.commit()
+        await hooks.on_card_started(s, first, payment=pay, product="mobile", plan_key="premium")
+        await hooks.on_card_started(s, last, payment=pay, product="mobile", plan_key="premium")
+        ref = await core.find(s, "stripe", str(pay.id))
+        assert ref.partner_id == last.id and ref.status == "awaiting_payment"
+        await s.commit()
+        await hooks.on_card_paid(s, pay, amount=50.0, currency="USD")
+        await hooks.on_card_started(s, first, payment=pay, product="mobile", plan_key="premium")
+        ref = await core.find(s, "stripe", str(pay.id))
+        assert ref.partner_id == last.id and ref.status == "approved"
+        assert (await core.balances(s, last.id))["usd"]["available"] == "5.00"
+        assert (await core.balances(s, first.id))["usd"]["available"] == "0.00"
+
+
 async def _credit(s, p, amount, cur, ref):
     from app.domain.services.partners import core
     r = await core.record(s, p, core.Op(source="bank_transfer", source_ref=ref, product="desktop",
@@ -335,4 +362,12 @@ def test_marketer_sounds_are_his_own_except_money():
     assert notify.RES["money"] == "money"
     assert {notify.RES[k] for k in ("review", "reject", "general")} == {"p_review", "p_reject", "p_notify"}
     assert notify.CHANNEL["review"].endswith("_v2") and notify.CHANNEL["reject"].endswith("_v2")
-    assert notify.sound_of("contract_expiring") == "general"
+    # Owner 17-12c: one calm sound of its own per kind, each on its own channel.
+    assert notify.sound_of("contract_expiring") == "contract"
+    assert notify.sound_of("broadcast") == "broadcast"
+    assert notify.sound_of("payout_requested") == notify.sound_of("payout_approved") == "payout"
+    assert notify.sound_of("account_approved") == "welcome"
+    assert notify.sound_of("settings_changed") == "general"
+    assert set(notify.CHANNEL) == set(notify.RES) == set(notify.IOS_SOUND)
+    assert len(set(notify.CHANNEL.values())) == len(notify.CHANNEL)
+    assert len(set(notify.RES.values())) == len(notify.RES)

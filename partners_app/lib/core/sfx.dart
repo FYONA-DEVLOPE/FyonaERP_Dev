@@ -10,11 +10,12 @@ class Sfx {
   static final _ui = AudioPlayer();
   static final _silent = Platform.environment.containsKey('FLUTTER_TEST');
 
-  static const _byKind = {'reject': 'p_reject', 'review': 'p_review', 'general': 'p_notify'};
+  static const _byKind = {'reject': 'p_reject', 'review': 'p_review', 'general': 'p_notify',
+    'broadcast': 'p_broadcast', 'contract': 'p_contract', 'payout': 'p_payout', 'welcome': 'p_welcome'};
 
   static Future<void> play(String name) async {
     final file = _byKind[name] ?? name;
-    const known = {'money', 'p_reject', 'p_review', 'p_notify', 'intro', 'tap', 'pop', 'theme', 'lang'};
+    const known = {'money', 'p_reject', 'p_review', 'p_notify', 'p_broadcast', 'p_contract', 'p_payout', 'p_welcome', 'intro', 'tap', 'pop', 'theme', 'lang'};
     if (!known.contains(file) || _silent) return;
     // The two switches use their own player: they never cut a notification.
     final player = file == 'theme' || file == 'lang' ? _ui : _p;

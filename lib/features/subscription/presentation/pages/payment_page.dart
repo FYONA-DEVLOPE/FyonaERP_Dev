@@ -245,8 +245,8 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
                 planName: _planLabel,
                 renew: widget.renew,
               ),
-              SizedBox(height: R.spacing(context, AppSpacing.lg)),
-              const PartnerCodeField(key: Key('payment-partner-code')),
+              // Owner 17-12c: the marketer code is asked once, after the buy
+              // button is pressed (AppleStoreSection), not here as well.
             ] else if (method == _PaymentMethod.bank && hasPending) ...[
               _buildPendingNotice(),
             ] else if (method == _PaymentMethod.bank) ...[
@@ -820,10 +820,9 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
         ),
         SizedBox(height: R.spacing(context, AppSpacing.lg)),
         _buildStripePayButton(locked: locked),
-        // Owner 16-12: under the pay button (it is read when the button is
-        // pressed, and again on the card screen that follows).
-        SizedBox(height: R.spacing(context, AppSpacing.lg)),
-        const PartnerCodeField(key: Key('payment-partner-code')),
+        // Owner 17-12c: no marketer code here any more — it is asked once,
+        // after «ادفع الآن» (on the card screen, or in the small step before
+        // leaving the app).
       ],
     );
   }
@@ -892,6 +891,9 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
       showSnackbar(context, message: l10n.translate('chatActionFailed'), color: AppColors.warning);
       return;
     }
+    // The card page opens outside the app: the marketer code is typed here
+    // first, so the payment is counted for that marketer.
+    if (!await showPartnerCodeStep(context) || !mounted) return;
     setState(() => _stripePaying = true);
     try {
       final r = await ref.read(apiClientProvider).post<dynamic>('/payments/stripe/create-checkout-session', data: {
@@ -940,6 +942,8 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
       return;
     }
     if (!FyonaCardPaymentConfig.enabled) {
+      // No card screen of ours on this path: ask for the code first.
+      if (!await showPartnerCodeStep(context) || !mounted) return;
       await _payWithStripe();
       return;
     }

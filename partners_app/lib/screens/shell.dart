@@ -42,14 +42,24 @@ class _ShellState extends ConsumerState<Shell> {
     // The computer has no push service, and a phone may lack it (no Google
     // services, permission refused): while the app is open it then looks for
     // new notices itself and rings their sound (money / reject / review).
-    _poll = Timer.periodic(const Duration(seconds: 20), (_) {
-      if (!(Platform.isAndroid || Platform.isIOS) || !Push.instance.ready) _check();
+    // Owner 17-12c («some arrive and some do not»): the look-up now always
+    // runs while the app is open, so a push that the phone's system delayed
+    // or dropped still shows within seconds; it stays quiet right after a
+    // push that did arrive (nothing rings twice).
+    _poll = Timer.periodic(const Duration(seconds: 15), (_) {
+      final last = Push.instance.lastArrival;
+      final pushed = last != null && DateTime.now().difference(last) < const Duration(seconds: 40);
+      if (!(Platform.isAndroid || Platform.isIOS) || !Push.instance.ready || !pushed) _check();
     });
+    // Back from the background: refresh quietly (the system already rang).
+    _life = AppLifecycleListener(onResume: () => _check(quiet: true));
     _giftTimer = Timer(const Duration(seconds: 2), _gifts);
   }
 
   bool _giftOpen = false;
   Timer? _giftTimer;
+  AppLifecycleListener? _life;
+  bool _checking = false;
 
   /// A reward from the administration is shown once, full-screen.
   Future<void> _gifts() async {
@@ -75,20 +85,34 @@ class _ShellState extends ConsumerState<Shell> {
   void dispose() {
     _poll?.cancel();
     _giftTimer?.cancel();
+    _life?.dispose();
     super.dispose();
   }
 
-  Future<void> _check() async {
+  Future<void> _check({bool quiet = false}) async {
+    if (_checking || !mounted) return;
+    _checking = true;
+    try {
+      await _checkOnce(quiet);
+    } finally {
+      _checking = false;
+    }
+  }
+
+  Future<void> _checkOnce(bool quiet) async {
     final before = (ref.read(sessionProvider).me['unread'] as num?)?.toInt() ?? 0;
     await ref.read(sessionProvider.notifier).reload();
+    if (!mounted) return;
     final after = (ref.read(sessionProvider).me['unread'] as num?)?.toInt() ?? 0;
-    if (after <= before || !mounted) return;
-    try {
-      final d = map(await ref.read(apiProvider).get('/partners/notifications', query: {'limit': 1}));
-      final n = maps(d['items']).firstOrNull;
-      Sfx.play(str(n?['sound'], 'general'));
-      if (n != null && mounted && str(n['kind']) != 'gift') toast(context, '${str(n['title'])} — ${str(n['body'])}');
-    } catch (_) {}
+    if (after <= before) return;
+    if (!quiet) {
+      try {
+        final d = map(await ref.read(apiProvider).get('/partners/notifications', query: {'limit': 1}));
+        final n = maps(d['items']).firstOrNull;
+        Sfx.play(str(n?['sound'], 'general'));
+        if (n != null && mounted && str(n['kind']) != 'gift') toast(context, '${str(n['title'])} — ${str(n['body'])}');
+      } catch (_) {}
+    }
     _gifts();
     ref.invalidate(opsProvider);
     ref.invalidate(payoutsProvider);
@@ -130,16 +154,13 @@ class _ShellState extends ConsumerState<Shell> {
     );
   }
 
+  /// A tapped notification opens its details (owner 17-12c): an operation
+  /// under review shows its full card, a message from the administration its
+  /// whole text.
   void _open(Map<String, dynamic> e) {
     final kind = '${e['kind'] ?? e['payload'] ?? ''}';
-    final nav = Navigator.of(context);
-    if (kind.startsWith('payout')) {
-      nav.push(MaterialPageRoute(builder: (_) => const PayoutsScreen()));
-    } else if (kind.startsWith('referral')) {
-      ref.read(tabProvider.notifier).state = 1;
-    } else {
-      nav.push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
-    }
+    if (kind.startsWith('referral')) ref.read(tabProvider.notifier).state = 1;
+    openNotice(context, ref, e);
   }
 }
 

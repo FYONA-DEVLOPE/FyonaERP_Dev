@@ -23,9 +23,11 @@ enum _Check { idle, checking, valid, invalid, offline }
 
 class PartnerCodeField extends ConsumerStatefulWidget {
   /// [glass]: the computer edition's dark glass screens.
-  const PartnerCodeField({super.key, this.glass = false});
+  /// [startOpen]: the box is already open (the step shown after «ادفع الآن»).
+  const PartnerCodeField({super.key, this.glass = false, this.startOpen = false});
 
   final bool glass;
+  final bool startOpen;
 
   @override
   ConsumerState<PartnerCodeField> createState() => _PartnerCodeFieldState();
@@ -36,7 +38,7 @@ class _PartnerCodeFieldState extends ConsumerState<PartnerCodeField> {
   _Check _state = _Check.idle;
   // Owner 16-12b: hidden by default — a small strip the customer opens and
   // closes himself (open by itself only when a code is already typed).
-  late bool _open = _c.text.isNotEmpty;
+  late bool _open = widget.startOpen || _c.text.isNotEmpty;
   String? _error;
   Timer? _debounce;
   int _seq = 0;
@@ -234,4 +236,51 @@ class _PartnerCodeFieldState extends ConsumerState<PartnerCodeField> {
       ),
     );
   }
+}
+
+/// Owner 17-12c: the marketer code is asked ONCE, after «ادفع الآن» and
+/// before the payment is confirmed. Where the payment leaves this screen at
+/// once (Apple's own sheet, the card page in the browser on iPhone) this
+/// small step comes first. True = go on to pay; false = the customer closed
+/// it (nothing is charged).
+Future<bool> showPartnerCodeStep(BuildContext context) async {
+  final go = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (sheet) {
+      final l10n = AppLocalizations.of(sheet);
+      final theme = Theme.of(sheet);
+      return Padding(
+        key: const Key('partner-code-step'),
+        padding: EdgeInsets.fromLTRB(18, 0, 18, 16 + MediaQuery.viewInsetsOf(sheet).bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(l10n.translate('partnerCodeStepTitle'),
+                style: TextStyle(fontFamily: 'Cairo', fontSize: 16.5, fontWeight: FontWeight.w800,
+                    color: theme.colorScheme.onSurface)),
+            const SizedBox(height: 4),
+            Text(l10n.translate('partnerCodeStepHint'),
+                style: TextStyle(fontFamily: 'Cairo', fontSize: 12.5, height: 1.5, color: theme.hintColor)),
+            const SizedBox(height: 14),
+            const PartnerCodeField(key: Key('step-partner-code'), startOpen: true),
+            const SizedBox(height: 16),
+            SizedBox(
+              height: 50,
+              child: FilledButton(
+                key: const Key('partner-code-step-continue'),
+                onPressed: () => Navigator.of(sheet).pop(true),
+                child: Text(l10n.translate('partnerCodeStepContinue'),
+                    style: const TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w800, fontSize: 14.5)),
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+  return go == true;
 }

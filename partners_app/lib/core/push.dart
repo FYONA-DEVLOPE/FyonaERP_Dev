@@ -31,6 +31,11 @@ const kChannels = {
   'reject': ('partners_reject_v2', 'الرفض', Importance.high, 'p_reject'),
   'review': ('partners_review_v2', 'قيد المراجعة', Importance.high, 'p_review'),
   'general': ('partners_general_v2', 'إشعارات FYONA Partners', Importance.high, 'p_notify'),
+  // Owner 17-12c: one calm sound of its own per kind of notice.
+  'broadcast': ('partners_broadcast', 'رسائل الإدارة', Importance.high, 'p_broadcast'),
+  'contract': ('partners_contract', 'تجديد الاتفاقية', Importance.high, 'p_contract'),
+  'payout': ('partners_payout', 'طلبات الصرف', Importance.high, 'p_payout'),
+  'welcome': ('partners_welcome', 'اعتماد الحساب', Importance.high, 'p_welcome'),
 };
 const _oldChannels = ['partners_reject', 'partners_review', 'partners_general'];
 
@@ -57,6 +62,10 @@ class Push {
   final _local = FlutterLocalNotificationsPlugin();
   bool _ready = false;
   bool get ready => _ready;
+
+  /// When the last push reached the open app (the shell's own look-up stays
+  /// quiet right after one, so nothing rings twice).
+  DateTime? lastArrival;
   String? _token;
 
   /// The app listens to this: a tapped or arriving notification.
@@ -122,6 +131,7 @@ class Push {
   /// same channel (its sound), and refresh the screens.
   void _foreground(RemoteMessage m) {
     final sound = m.data['sound']?.toString() ?? 'general';
+    lastArrival = DateTime.now();
     events.add({'arrived': true, ...m.data});
     if (Platform.isAndroid) {
       final ch = kChannels[sound] ?? kChannels['general']!;
@@ -198,5 +208,8 @@ Color soundColor(String s) => switch (s) {
       'gift' => Fy.success,
       'reject' => Fy.danger,
       'review' => Fy.warning,
+      'contract' => Fy.warning,
+      'welcome' => Fy.success,
+      'broadcast' => Fy.primary,
       _ => Fy.info,
     };

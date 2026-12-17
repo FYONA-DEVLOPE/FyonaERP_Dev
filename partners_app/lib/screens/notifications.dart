@@ -11,6 +11,8 @@ import '../core/theme.dart';
 import '../widgets/fyona_refresh.dart';
 import '../widgets/gift.dart';
 import '../widgets/ui.dart';
+import 'operations.dart';
+import 'payouts.dart';
 
 final notificationsProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
   final d = map(await ref.watch(apiProvider).get('/partners/notifications', query: {'limit': 100}));
@@ -73,6 +75,10 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                                 'money' => HugeIcons.strokeRoundedMoneyReceive02,
                                 'reject' => HugeIcons.strokeRoundedCancelCircle,
                                 'review' => HugeIcons.strokeRoundedHourglass,
+                                'broadcast' => HugeIcons.strokeRoundedMegaphone01,
+                                'contract' => HugeIcons.strokeRoundedCalendar03,
+                                'payout' => HugeIcons.strokeRoundedMoneySend02,
+                                'welcome' => HugeIcons.strokeRoundedCheckmarkBadge01,
                                 _ => HugeIcons.strokeRoundedNotification03,
                               },
                               color: c,
@@ -89,14 +95,75 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                             Text(fmtDateTime(date(n['created_at']), lang), style: TextStyle(color: context.fy.text3, fontSize: 11.5)),
                           ]),
                         ),
+                        const SizedBox(width: 4),
+                        Icon(Directionality.of(context) == TextDirection.rtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+                            size: 20, color: context.fy.text3),
                       ]),
                     );
-                    // A gift opens its celebration page again.
-                    return gift ? GestureDetector(onTap: () => openGiftNotice(context, ref, n), child: box) : box;
+                    // Owner 17-12c: every notice opens its details (a gift
+                    // its celebration page, an operation its full card).
+                    return GestureDetector(
+                      key: Key('notice-${str(n['id'])}'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => openNotice(context, ref, n),
+                      child: box,
+                    );
                   },
                 ),
         ),
       ),
     );
   }
+}
+
+/// Opens what a notice is about. [n] is a row of the centre (its values
+/// under `data`) or a tapped push (the same values flat).
+Future<void> openNotice(BuildContext context, WidgetRef ref, Map<String, dynamic> n) async {
+  final data = {...n, ...map(n['data'])};
+  final kind = str(data['kind'], str(n['payload']));
+  if (kind == 'gift') {
+    openGiftNotice(context, ref, n);
+    return;
+  }
+  final opId = str(data['referral_id'], str(data['ref_no']));
+  if (kind.startsWith('referral') && opId.isNotEmpty) {
+    try {
+      final o = map(await ref.read(apiProvider).get('/partners/operations/$opId'));
+      if (!context.mounted) return;
+      if (o.isNotEmpty) {
+        showOperation(context, ref, o);
+        return;
+      }
+    } catch (_) {
+      // no connection, or the operation is no longer listed: the text below
+    }
+    if (!context.mounted) return;
+  }
+  if (kind.startsWith('payout')) {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PayoutsScreen()));
+    return;
+  }
+  final title = str(data['title']);
+  final body = str(data['body']);
+  if (title.isEmpty && body.isEmpty) {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+    return;
+  }
+  final when = date(n['created_at']);
+  final lang = ref.read(localeProvider);
+  sheet(context, title: ref.tr('noticeDetails'), builder: (c) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Box(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (title.isNotEmpty) Text(title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16.5, height: 1.45)),
+          if (title.isNotEmpty && body.isNotEmpty) const SizedBox(height: 8),
+          if (body.isNotEmpty) SelectableText(body, style: TextStyle(color: c.fy.text2, fontSize: 14.5, height: 1.7)),
+          if (when != null) ...[
+            const SizedBox(height: 10),
+            Text(fmtDateTime(when, lang), style: TextStyle(color: c.fy.text3, fontSize: 12)),
+          ],
+        ]),
+      ),
+    ]);
+  });
 }

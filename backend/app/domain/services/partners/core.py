@@ -160,6 +160,13 @@ async def record(db: AsyncSession, partner: Partner, op: Op, *, org_id=None, use
     """Create the operation for a payment (idempotent per payment)."""
     existing = await find(db, op.source, op.source_ref)
     if existing is not None:
+        # A card payment not paid yet (hidden from every marketer): the code
+        # typed last, on the card screen right before confirming, is the one
+        # that counts (owner 17-12c).
+        if (status == "awaiting_payment" and existing.status == "awaiting_payment"
+                and existing.partner_id != partner.id):
+            existing.partner_id = partner.id
+            existing.rate_percent = rate_of(await config.load(db), partner, existing.product, existing.plan_key)
         return existing
     cfg = await config.load(db)
     name, phone = await _customer(db, org_id, user_id)

@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/localization/app_localizations.dart';
 import '../providers/apple_iap_provider.dart';
+import 'partner_code_field.dart';
 
 /// Apple's standard licence (the subscription terms of use for App Store
 /// purchases) and FYONA's privacy policy — required next to the buy button.
@@ -182,7 +183,12 @@ class AppleStoreSection extends ConsumerWidget {
           enabled: ready,
           busy: apple.busy || apple.loading,
           label: t.translate(ready ? (renew ? 'appleRenewButton' : 'appleBuyButton') : 'appleNotReady'),
-          onPressed: () => ref.read(appleIapProvider.notifier).buy(plan),
+          // Owner 17-12c: the marketer code is asked once, here, after the
+          // button is pressed and before Apple's own payment sheet.
+          onPressed: () async {
+            final notifier = ref.read(appleIapProvider.notifier);
+            if (await showPartnerCodeStep(context)) notifier.buy(plan);
+          },
         ),
         if (!ready && !apple.loading)
           TextButton.icon(

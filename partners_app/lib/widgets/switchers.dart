@@ -292,6 +292,53 @@ class LanguageThemeRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final lang = ref.watch(localeProvider);
     final dark = ref.watch(darkProvider);
+    if (compact) {
+      // Owner 17-12c (sign-in screen): two small icons in the corner, not a
+      // wide bar across the top.
+      final p = context.fy;
+      final other = lang == 'en' ? 'ar' : 'en';
+      Widget chip({required Key key, required Widget child, void Function(TapUpDetails)? onTapUp, required String tip}) => Tooltip(
+            message: tip,
+            child: GestureDetector(
+              key: key,
+              behavior: HitTestBehavior.opaque,
+              onTapUp: onTapUp,
+              child: Container(
+                height: 34,
+                constraints: const BoxConstraints(minWidth: 34),
+                padding: const EdgeInsets.symmetric(horizontal: 9),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(99), border: Border.all(color: p.border)),
+                child: child,
+              ),
+            ),
+          );
+      return Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+        chip(
+          key: ValueKey('lang-$other'),
+          tip: other == 'en' ? 'English' : 'العربية',
+          onTapUp: (_) => SwitchFxHost.of(context)?.switchLanguage(other),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.language_rounded, size: 16, color: p.text2),
+            const SizedBox(width: 5),
+            Text(other == 'en' ? 'EN' : 'ع',
+                style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w800, fontSize: 12.5, height: 1.2, color: p.text)),
+          ]),
+        ),
+        const SizedBox(width: 8),
+        chip(
+          key: const ValueKey('theme-switch'),
+          tip: dark ? 'Light' : 'Dark',
+          onTapUp: (d) => SwitchFxHost.of(context)?.toggleTheme(d.globalPosition),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 320),
+            transitionBuilder: (c, a) => RotationTransition(turns: Tween(begin: .6, end: 1.0).animate(a), child: FadeTransition(opacity: a, child: c)),
+            child: Icon(dark ? Icons.nightlight_round : Icons.wb_sunny_rounded,
+                key: ValueKey(dark), size: 17, color: dark ? const Color(0xFFCBD5E1) : const Color(0xFFD97706)),
+          ),
+        ),
+      ]);
+    }
     return Row(children: [
       Expanded(child: LanguageSwitch(lang: lang)),
       const SizedBox(width: 10),
