@@ -126,7 +126,7 @@ async def _send_all(jobs: list) -> None:
             try:
                 bad = await asyncio.to_thread(send, toks, kind=kind, title=title, body=body, data=data)
                 invalid += bad
-                logger.info("partner_push_sent", kind=kind, devices=len(toks), invalid=len(bad))
+                logger.info("partner_push_sent", kind=kind, devices=len(toks), removed=len(bad))
                 break
             except Exception as exc:  # noqa: BLE001
                 logger.warning("partner_push_failed", error=str(exc), kind=kind, attempt=attempt)
@@ -142,11 +142,47 @@ async def _send_all(jobs: list) -> None:
             logger.warning("partner_push_cleanup_failed", error=str(exc))
 
 
+# FCM refuses a whole message whose data has one of these keys (or a key
+# starting with «google» / «gcm»). Root cause found 17-12: the broadcast
+# carried «from», FCM answered INVALID_ARGUMENT, and that answer was read as
+# «dead phone» — the marketer's device was deleted and nothing reached it
+# afterwards.
+_RESERVED_KEYS = {"from", "notification", "message_type", "collapse_key"}
+
+
+def safe_data(data: dict) -> dict:
+    out = {}
+    for k, v in (data or {}).items():
+        k = str(k)
+        if k in _RESERVED_KEYS or k.startswith(("google", "gcm")):
+            k = f"x_{k}"
+        out[k] = "" if v is None else str(v)
+    return out
+
+
+def dead_tokens(tokens: list, responses) -> tuple[list, list]:
+    """(tokens FCM says no longer exist, error codes of every failure).
+
+    Only «this phone is gone» removes a device. A refused MESSAGE (invalid
+    argument), a quota or a network fault never does."""
+    dead, codes = [], []
+    for tok, resp in zip(tokens, responses or []):
+        if getattr(resp, "success", True):
+            continue
+        exc = getattr(resp, "exception", None)
+        code = str(getattr(exc, "code", "") or type(exc).__name__).upper()
+        codes.append(code)
+        blob = f"{code} {type(exc).__name__} {exc}".upper().replace("-", "_")
+        if "UNREGISTERED" in blob or "NOT_FOUND" in blob or "SENDER_ID_MISMATCH" in blob or "SENDERIDMISMATCH" in blob:
+            dead.append(tok)
+    return dead, codes
+
+
 def build_message(token: str, *, kind: str, title: str, body: str, data: dict):
     from firebase_admin import messaging
 
     sound = sound_of(kind)
-    payload = {str(k): str(v) for k, v in data.items()}
+    payload = safe_data(data)
     payload.update(title=title, body=body, sound=sound)
     return messaging.Message(
         token=token,
@@ -167,9 +203,9 @@ def build_message(token: str, *, kind: str, title: str, body: str, data: dict):
 
 
 def send(tokens: Iterable[str], *, kind: str, title: str, body: str, data: dict) -> list[str]:
-    """Blocking FCM send (run in a thread). Returns tokens FCM called invalid."""
+    """Blocking FCM send (run in a thread). Returns the tokens of phones
+    that no longer exist (never a token whose message was merely refused)."""
     from app.core.firebase import initialize_firebase, is_enabled
-    from app.domain.services.push_service import classify_invalid_tokens
 
     tokens = list(dict.fromkeys(tokens))
     if not tokens or not is_enabled():
@@ -179,4 +215,8 @@ def send(tokens: Iterable[str], *, kind: str, title: str, body: str, data: dict)
 
     resp = messaging.send_each([build_message(t, kind=kind, title=title, body=body, data=data)
                                 for t in tokens])
-    return classify_invalid_tokens(tokens, resp.responses)
+    dead, codes = dead_tokens(tokens, resp.responses)
+    if codes:
+        logger.warning("partner_push_refused", kind=kind, devices=len(tokens), codes=sorted(set(codes)),
+                       removed=len(dead))
+    return dead

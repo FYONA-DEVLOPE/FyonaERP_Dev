@@ -290,7 +290,7 @@ async def notify_partners(body: NotifyIn, db: AsyncSession = Depends(get_db), _=
     else:
         rows = (await db.execute(select(Partner).where(Partner.status == "approved"))).scalars().all()
     for p in rows:
-        await notify.add(db, p, "broadcast", ar=(body.title, body.body), data={"from": "admin"})
+        await notify.add(db, p, "broadcast", ar=(body.title, body.body), data={"sender": "admin"})
     await _commit(db)
     return ok({"sent": len(rows)})
 

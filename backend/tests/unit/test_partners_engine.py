@@ -206,6 +206,32 @@ async def test_own_firebase_identity_drops_the_borrowed_token(pg):
         assert {t for pid, t in rows if pid == other.id} == {"old-other"}
 
 
+def test_a_refused_message_never_deletes_the_phone_and_no_reserved_key_is_sent():
+    """Root cause 17-12: the broadcast's «from» key made FCM refuse the
+    message (INVALID_ARGUMENT) and the refusal deleted the marketer's device."""
+    from types import SimpleNamespace as NS
+    from app.domain.services.partners import notify
+
+    class InvalidArgumentError(Exception):
+        code = "INVALID_ARGUMENT"
+
+    class UnregisteredError(Exception):
+        code = "NOT_FOUND"
+
+    safe = notify.safe_data({"from": "admin", "kind": "broadcast", "gcm.x": 1, "google_y": None, "ref_no": "MK1"})
+    assert "from" not in safe and safe["x_from"] == "admin" and safe["kind"] == "broadcast"
+    assert not any(k.startswith(("google", "gcm")) for k in safe) and safe["ref_no"] == "MK1"
+    assert all(isinstance(v, str) for v in safe.values())
+    msg = notify.build_message("tok", kind="broadcast", title="t", body="b", data={"from": "admin"})
+    assert "from" not in msg.data and msg.android.notification.channel_id == "partners_broadcast"
+
+    dead, codes = notify.dead_tokens(["a", "b", "c"], [
+        NS(success=False, exception=InvalidArgumentError("Invalid data payload key: from")),
+        NS(success=False, exception=UnregisteredError("Requested entity was not found.")),
+        NS(success=True, exception=None)])
+    assert dead == ["b"] and codes == ["INVALID_ARGUMENT", "NOT_FOUND"]
+
+
 async def _credit(s, p, amount, cur, ref):
     from app.domain.services.partners import core
     r = await core.record(s, p, core.Op(source="bank_transfer", source_ref=ref, product="desktop",
