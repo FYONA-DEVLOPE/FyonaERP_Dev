@@ -8,13 +8,13 @@ import '../core/api.dart';
 import '../core/currencies.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
-import '../core/prefs.dart';
 import '../core/session.dart';
 import '../core/settings_state.dart';
 import '../core/theme.dart';
 import '../widgets/balance_cards.dart';
 import '../widgets/bank.dart';
 import '../widgets/earnings.dart';
+import '../widgets/switchers.dart';
 import '../widgets/ui.dart';
 import 'accounts.dart';
 import 'operations.dart';
@@ -50,23 +50,21 @@ class _HomeTabState extends ConsumerState<HomeTab> {
     final dark = ref.watch(darkProvider);
     final bal = map(me['balances']);
     final bank = map(s.partner['bank']);
-    final bankId = str(bank['method'], 'jaib');
     final curs = maps(bal['currencies']);
     final have = [for (final c in curs) str(c['currency'])];
+    // One card per currency of his bank (new ones join with their money).
     final cards = [
-      for (final c in curs)
+      for (final c in curs.isEmpty ? [<String, dynamic>{'currency': 'USD'}] : curs)
         BalanceCardData(
-          bank: bankId,
-          bankLabel: bankName(bankId, ar),
+          bank: bank,
+          bankLabel: bank.isEmpty ? ref.tr('myBank') : bankTitle(bank, ar),
           currency: str(c['currency']),
           currencyName: currencyName(str(c['currency']), ar),
           available: num0(c['available']),
           pending: num0(c['pending']),
         ),
-      BalanceCardData(bank: bankId, bankLabel: '', currency: '', currencyName: '', available: 0, add: true, addLabel: ref.tr('addCurrency')),
     ];
     final code = str(s.partner['code']);
-    final rates = map(me['rates']);
     return SafeArea(
       bottom: false,
       child: RefreshIndicator(
@@ -79,13 +77,13 @@ class _HomeTabState extends ConsumerState<HomeTab> {
           padding: const EdgeInsets.only(bottom: 110),
           children: [
             TabHeader(ref.tr('appName'), actions: [
-              RoundIcon(dark ? HugeIcons.strokeRoundedSun03 : HugeIcons.strokeRoundedMoon02,
-                  key: const ValueKey('home-theme'),
-                  tooltip: ref.tr(dark ? 'light' : 'dark'), onTap: () {
-                HapticFeedback.selectionClick();
-                Prefs.dark = !dark;
-                ref.read(darkProvider.notifier).state = !dark;
-              }),
+              Builder(
+                builder: (bc) => RoundIcon(dark ? HugeIcons.strokeRoundedSun03 : HugeIcons.strokeRoundedMoon02,
+                    key: const ValueKey('home-theme'), tooltip: ref.tr(dark ? 'light' : 'dark'), onTap: () {
+                  final box = bc.findRenderObject() as RenderBox?;
+                  SwitchFxHost.of(context)?.toggleTheme(box?.localToGlobal(box.size.center(Offset.zero)));
+                }),
+              ),
             ]),
             if (s.offline)
               Padding(
@@ -93,16 +91,13 @@ class _HomeTabState extends ConsumerState<HomeTab> {
                 child: Text(ref.tr('offline'), style: const TextStyle(color: Fy.warning, fontWeight: FontWeight.w700, fontSize: 12.5)),
               ),
             const SizedBox(height: 8),
-            BalanceCards(
-              cards: cards,
-              pendingLabel: ref.tr('pending'),
-              onAdd: () => addCurrency(context, ref, have),
-            ),
+            BalanceCards(cards: cards, pendingLabel: ref.tr('pending')),
             const SizedBox(height: 16),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 18),
               child: EarningsPanel(
                 display: map(bal['display']),
+                currencies: have,
                 ar: ar,
                 busy: _switching,
                 onCurrency: _display,
@@ -149,15 +144,6 @@ class _HomeTabState extends ConsumerState<HomeTab> {
             ),
             const SizedBox(height: 16),
             Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: _CodeCard(code: code)),
-            const SizedBox(height: 10),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 22),
-              child: Text(
-                '${ref.tr('minPayout', {'v': fmtUsd(num0(bal['min_payout_usd']))})}'
-                '${rates.isEmpty ? '' : ' · ${ref.tr('yourRates', {'m': str(rates['mobile']), 'd': str(rates['desktop'])})}'}',
-                style: TextStyle(color: context.fy.text3, fontSize: 11.5, height: 1.5),
-              ),
-            ),
             const SizedBox(height: 18),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 18),

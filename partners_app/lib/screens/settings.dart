@@ -1,69 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 
-import '../core/api.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
-import '../core/prefs.dart';
 import '../core/session.dart';
-import '../core/settings_state.dart';
 import '../core/theme.dart';
+import '../widgets/switchers.dart';
 import '../widgets/ui.dart';
-import 'accounts.dart';
-import 'notifications.dart';
-import 'payouts.dart';
 import 'shell.dart';
-
-/// Language (AR/EN) + light/dark, used on the sign-in page and in the account.
-class LanguageThemeRow extends ConsumerWidget {
-  const LanguageThemeRow({super.key, this.compact = false});
-  final bool compact;
-
-  Future<void> _lang(WidgetRef ref, String l) async {
-    if (ref.read(localeProvider) == l) return;
-    HapticFeedback.selectionClick();
-    Prefs.language = l;
-    ref.read(localeProvider.notifier).state = l;
-    if (ref.read(sessionProvider).stage != Stage.signedOut) {
-      try {
-        await ref.read(apiProvider).put('/partners/me/locale', {'locale': l}); // notifications in this language
-      } catch (_) {}
-    }
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final lang = ref.watch(localeProvider);
-    final dark = ref.watch(darkProvider);
-    final toggle = SegmentedButton<String>(
-      showSelectedIcon: false,
-      style: SegmentedButton.styleFrom(selectedBackgroundColor: Fy.primary, selectedForegroundColor: Colors.white, visualDensity: VisualDensity.compact),
-      segments: const [ButtonSegment(value: 'ar', label: Text('العربية')), ButtonSegment(value: 'en', label: Text('English'))],
-      selected: {lang},
-      onSelectionChanged: (s) => _lang(ref, s.first),
-    );
-    final theme = IconButton.filledTonal(
-      tooltip: ref.tr(dark ? 'light' : 'dark'),
-      onPressed: () {
-        HapticFeedback.selectionClick();
-        Prefs.dark = !dark;
-        ref.read(darkProvider.notifier).state = !dark;
-      },
-      icon: AnimatedSwitcher(
-        duration: const Duration(milliseconds: 300),
-        transitionBuilder: (c, a) => RotationTransition(turns: Tween(begin: .6, end: 1.0).animate(a), child: FadeTransition(opacity: a, child: c)),
-        child: Ic(dark ? HugeIcons.strokeRoundedSun03 : HugeIcons.strokeRoundedMoon02, key: ValueKey(dark), color: context.fy.text),
-      ),
-    );
-    return Row(mainAxisAlignment: compact ? MainAxisAlignment.spaceBetween : MainAxisAlignment.start, children: [
-      toggle,
-      if (!compact) const Spacer(),
-      theme,
-    ]);
-  }
-}
 
 class SettingsTab extends ConsumerWidget {
   const SettingsTab({super.key});
@@ -113,14 +58,8 @@ class SettingsTab extends ConsumerWidget {
               ]),
             ),
             const SizedBox(height: 14),
-            Box(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10), child: const LanguageThemeRow()),
+            Box(padding: const EdgeInsets.all(12), child: const LanguageThemeRow()),
             const SizedBox(height: 14),
-            item(HugeIcons.strokeRoundedMoneySend02, ref.tr('payouts'),
-                () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PayoutsScreen()))),
-            item(HugeIcons.strokeRoundedBank, ref.tr('myBank'),
-                () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AccountsScreen()))),
-            item(HugeIcons.strokeRoundedNotification03, ref.tr('notifications'),
-                () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen()))),
             item(HugeIcons.strokeRoundedLogout03, ref.tr('logout'), () async {
               if (await ask(context, ref.tr('logout'), ref.tr('logoutQ'), ok: ref.tr('logout'), cancel: ref.tr('cancel'), danger: true)) {
                 ref.read(tabProvider.notifier).state = 0;

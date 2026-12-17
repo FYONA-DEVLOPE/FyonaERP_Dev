@@ -14,6 +14,7 @@ import 'screens/auth.dart';
 import 'screens/intro.dart';
 import 'screens/shell.dart';
 import 'screens/status.dart';
+import 'widgets/switchers.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -46,6 +47,7 @@ class PartnersApp extends ConsumerWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
+      builder: (context, child) => SwitchFxHost(child: child ?? const SizedBox()),
       home: const _Root(),
     );
   }

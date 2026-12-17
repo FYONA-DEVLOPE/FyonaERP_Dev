@@ -58,7 +58,7 @@ class CustomersTab extends ConsumerWidget {
                       itemBuilder: (_, i) {
                         final c = items[i];
                         final st = str(c['last_status']);
-                        final comm = maps(c['commission']).map((x) => fmtMoney(num0(x['amount']), str(x['currency']))).join(' + ');
+                        final comm = maps(c['commission']).map((x) => fmtMoneyF(num0(x['amount']), str(x['currency']))).join(' + ');
                         return Box(
                           padding: const EdgeInsets.all(14),
                           child: Row(children: [

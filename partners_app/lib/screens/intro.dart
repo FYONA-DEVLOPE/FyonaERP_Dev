@@ -64,6 +64,8 @@ class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStat
             return Opacity(
               opacity: 1 - out,
               child: Stack(alignment: Alignment.center, children: [
+                // the partners' network: points of light that drift and link up
+                Positioned.fill(child: CustomPaint(painter: _NetworkPainter(t: _c.value, show: glow * (1 - out)))),
                 // bordeaux light opening behind the logo
                 Container(
                   width: size.width * (0.4 + glow * 1.2),
@@ -159,4 +161,44 @@ class _RingPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_RingPainter old) => old.progress != progress;
+}
+
+/// Owner 17-12: a quiet network of marketers behind the logo — points drift
+/// outward and join with thin lines as they meet.
+class _NetworkPainter extends CustomPainter {
+  _NetworkPainter({required this.t, required this.show});
+  final double t, show;
+  static final _nodes = List.generate(26, (i) {
+    final r = math.Random(i * 1543 + 7);
+    return (r.nextDouble(), r.nextDouble(), r.nextDouble() * 2 * math.pi, .4 + r.nextDouble() * .6);
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (show <= 0) return;
+    final pts = <Offset>[];
+    for (final (x, y, a, s) in _nodes) {
+      final drift = Offset(math.cos(a), math.sin(a)) * 40 * s * t;
+      pts.add(Offset(x * size.width, y * size.height) + drift);
+    }
+    final line = Paint()..strokeWidth = .8;
+    final max = size.shortestSide * .28;
+    for (var i = 0; i < pts.length; i++) {
+      for (var j = i + 1; j < pts.length; j++) {
+        final d = (pts[i] - pts[j]).distance;
+        if (d < max) {
+          line.color = Fy.primaryLight.withValues(alpha: .28 * (1 - d / max) * show);
+          canvas.drawLine(pts[i], pts[j], line);
+        }
+      }
+    }
+    for (var i = 0; i < pts.length; i++) {
+      final tw = .5 + .5 * math.sin(t * 9 + i);
+      canvas.drawCircle(pts[i], 5, Paint()..color = Fy.primary.withValues(alpha: .18 * show * tw));
+      canvas.drawCircle(pts[i], 1.8, Paint()..color = Colors.white.withValues(alpha: .7 * show * tw));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_NetworkPainter o) => o.t != t || o.show != show;
 }

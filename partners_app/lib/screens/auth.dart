@@ -11,9 +11,9 @@ import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
-import '../widgets/bank.dart';
+import '../widgets/phone_field.dart';
 import '../widgets/ui.dart';
-import 'settings.dart' show LanguageThemeRow;
+import '../widgets/switchers.dart';
 
 enum _Mode { login, register, reset }
 
@@ -27,10 +27,9 @@ class AuthScreen extends ConsumerStatefulWidget {
 class _AuthScreenState extends ConsumerState<AuthScreen> {
   _Mode _mode = _Mode.login;
   final _name = TextEditingController();
-  final _phone = TextEditingController();
+  final _phone = PhoneController();
   final _pass = TextEditingController();
-  final _acct = TextEditingController();
-  String? _bank;
+  final _pass2 = TextEditingController();
   bool _busy = false;
   bool _show = false;
   String? _error;
@@ -53,17 +52,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   @override
   void dispose() {
     _timer?.cancel();
-    for (final c in [_name, _phone, _pass, _acct, _code, _newPass]) {
+    _phone.dispose();
+    for (final c in [_name, _pass, _pass2, _code, _newPass]) {
       c.dispose();
     }
     super.dispose();
   }
 
-  String get _phoneVal {
-    var v = _phone.text.replaceAll(RegExp(r'[\s\-()]'), '');
-    if (v.startsWith('00')) v = '+${v.substring(2)}';
-    return v;
-  }
+  String get _phoneVal => _phone.e164;
 
   void _countdown(dynamic after) {
     _timer?.cancel();
@@ -109,14 +105,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
         await ref.read(sessionProvider.notifier).signedIn(map(t));
       });
     }
-    if (_phoneVal.length < 8 ||
+    if (!_phone.valid ||
         (_mode != _Mode.reset && _pass.text.isEmpty) ||
         (_mode == _Mode.register && (_name.text.trim().length < 2 || _pass.text.length < 8))) {
       setState(() => _error = ref.tr(_mode == _Mode.register && _pass.text.isNotEmpty && _pass.text.length < 8 ? 'passwordHint' : 'fillAll'));
       return;
     }
-    if (_mode == _Mode.register && (_bank == null || _acct.text.trim().length < 3)) {
-      setState(() => _error = ref.tr(_bank == null ? 'chooseBank' : 'accountNoNeeded'));
+    if (_mode == _Mode.register && _pass.text != _pass2.text) {
+      setState(() => _error = ref.tr('passwordsDiffer'));
       return;
     }
     await _run(() async {
@@ -131,9 +127,6 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
             'password': _pass.text,
             'locale': lang,
             'idempotency_key': _idem,
-            'payout_method': _bank,
-            'account_no': _acct.text.replaceAll(RegExp(r'\s'), ''),
-            'holder_name': _name.text.trim(),
           }));
           setState(() => _challenge = str(r['challenge_id']));
           _countdown(r['resend_after']);
@@ -172,9 +165,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           children: [
             const LanguageThemeRow(compact: true),
             const SizedBox(height: 8),
-            Center(
-              child: SizedBox(width: 128, height: 128, child: FrameLessLogo(size: 128, dark: p.dark)),
-            ),
+            Center(child: _Halo(child: FrameLessLogo(size: 120, dark: p.dark))),
             const SizedBox(height: 14),
             Text(ref.tr('welcome'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
             const SizedBox(height: 4),
@@ -195,13 +186,11 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                           decoration: InputDecoration(labelText: ref.tr('fullName'), prefixIcon: const Icon(Icons.person_outline))),
                       const SizedBox(height: 12),
                     ],
-                    TextField(
+                    PhoneField(
                       controller: _phone,
-                      keyboardType: TextInputType.phone,
-                      textDirection: TextDirection.ltr,
-                      textInputAction: _mode == _Mode.reset ? TextInputAction.done : TextInputAction.next,
-                      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9+\s\-()]'))],
-                      decoration: InputDecoration(labelText: ref.tr('phone'), helperText: ref.tr('phoneHint'), prefixIcon: const Icon(Icons.phone_iphone)),
+                      label: ref.tr('phone'),
+                      lang: ref.watch(localeProvider),
+                      action: _mode == _Mode.reset ? TextInputAction.done : TextInputAction.next,
                     ),
                     if (_mode != _Mode.reset) ...[
                       const SizedBox(height: 12),
@@ -218,24 +207,26 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                       ),
                     ],
                     if (_mode == _Mode.register) ...[
-                      const SizedBox(height: 16),
-                      Text(ref.tr('receiveBank'), style: const TextStyle(fontWeight: FontWeight.w800)),
-                      const SizedBox(height: 2),
-                      Text(ref.tr('receiveBankHint'), style: TextStyle(color: p.text3, fontSize: 11.5)),
-                      const SizedBox(height: 10),
-                      BankChoice(value: _bank, ar: ref.read(localeProvider) != 'en', onChanged: (b) => setState(() => _bank = b)),
                       const SizedBox(height: 12),
                       TextField(
-                        key: const ValueKey('account-no'),
-                        controller: _acct,
-                        keyboardType: TextInputType.number,
-                        textDirection: TextDirection.ltr,
-                        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9A-Za-z\-]'))],
+                        key: const ValueKey('password-confirm'),
+                        controller: _pass2,
+                        obscureText: !_show,
+                        onSubmitted: (_) => _submit(),
                         decoration: InputDecoration(
-                          labelText: _bank == null ? ref.tr('accountNo') : '${ref.tr('accountNo')} — ${bankName(_bank!, ref.read(localeProvider) != 'en')}',
-                          prefixIcon: const Icon(Icons.account_balance_outlined),
+                          labelText: ref.tr('passwordConfirm'),
+                          prefixIcon: const Icon(Icons.lock_person_outlined),
+                          suffixIcon: ListenableBuilder(
+                            listenable: Listenable.merge([_pass, _pass2]),
+                            builder: (_, _) => _pass2.text.isEmpty
+                                ? const SizedBox.shrink()
+                                : Icon(_pass.text == _pass2.text ? Icons.check_circle : Icons.error_outline,
+                                    color: _pass.text == _pass2.text ? Fy.success : Fy.warning),
+                          ),
                         ),
                       ),
+                      const SizedBox(height: 14),
+                      _NextSteps(labels: [ref.tr('stepAccount'), ref.tr('stepAgreement'), ref.tr('stepReview')]),
                     ],
                   ] else ...[
                     Text(ref.tr('verifySent'), style: TextStyle(color: p.text2)),
@@ -306,6 +297,88 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The logo with a slow turning ring of light behind it.
+class _Halo extends StatefulWidget {
+  const _Halo({required this.child});
+  final Widget child;
+  @override
+  State<_Halo> createState() => _HaloState();
+}
+
+class _HaloState extends State<_Halo> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 9))..repeat();
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: 168,
+        height: 168,
+        child: Stack(alignment: Alignment.center, children: [
+          AnimatedBuilder(
+            animation: _c,
+            builder: (_, _) => Transform.rotate(
+              angle: _c.value * 2 * math.pi,
+              child: Container(
+                width: 160,
+                height: 160,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: SweepGradient(colors: [
+                    Fy.primary.withValues(alpha: 0),
+                    Fy.primary.withValues(alpha: .55),
+                    Fy.primaryLight.withValues(alpha: .15),
+                    Fy.primary.withValues(alpha: 0),
+                  ], stops: const [0, .35, .65, 1]),
+                ),
+              ),
+            ),
+          ),
+          Container(
+            width: 146,
+            height: 146,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: context.fy.bg),
+          ),
+          widget.child,
+        ]),
+      );
+}
+
+/// Register: what comes after this form (account → agreement → review).
+class _NextSteps extends StatelessWidget {
+  const _NextSteps({required this.labels});
+  final List<String> labels;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.fy;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+      decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(14)),
+      child: Row(children: [
+        for (var i = 0; i < labels.length; i++) ...[
+          Expanded(
+            child: Column(children: [
+              Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(shape: BoxShape.circle, color: i == 0 ? Fy.primary : p.surface, border: Border.all(color: i == 0 ? Fy.primary : p.border)),
+                alignment: Alignment.center,
+                child: Text('${i + 1}', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12, color: i == 0 ? Colors.white : p.text2)),
+              ),
+              const SizedBox(height: 5),
+              Text(labels[i], textAlign: TextAlign.center, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: i == 0 ? p.text : p.text3)),
+            ]),
+          ),
+          if (i < labels.length - 1) Container(width: 18, height: 2, margin: const EdgeInsets.only(bottom: 18), color: p.border),
+        ],
+      ]),
     );
   }
 }

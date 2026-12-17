@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
+import '../core/format.dart';
 import '../core/theme.dart';
 
-/// The two banks a marketer can receive his money in (owner 16-12b).
-const kBanks = ['jaib', 'kuraimi'];
+/// The marketer's bank: typed by the administration when it approves him
+/// (owner 17-12). A known bank shows its logo, any other one its initial.
 
 String bankName(String id, bool ar) => switch (id) {
       'jaib' => ar ? 'جيب' : 'Jaib',
@@ -12,64 +12,44 @@ String bankName(String id, bool ar) => switch (id) {
       _ => id,
     };
 
-String bankLogo(String id) => 'assets/images/banks/${id == 'kuraimi' ? 'kuraimi' : 'jaib'}.jpg';
-
-class BankLogo extends StatelessWidget {
-  const BankLogo(this.id, {super.key, this.size = 40});
-  final String id;
-  final double size;
-  @override
-  Widget build(BuildContext context) => ClipRRect(
-        borderRadius: BorderRadius.circular(size * .28),
-        child: Image.asset(bankLogo(id), width: size, height: size, fit: BoxFit.cover),
-      );
+/// Display name of a bank map {method, name, …}.
+String bankTitle(Map<String, dynamic> bank, bool ar) {
+  final name = str(bank['name']);
+  return name.isNotEmpty ? name : bankName(str(bank['method']), ar);
 }
 
-/// Sign-up: choose ONE bank — two tiles side by side.
-class BankChoice extends StatelessWidget {
-  const BankChoice({super.key, required this.value, required this.onChanged, required this.ar});
-  final String? value;
-  final ValueChanged<String> onChanged;
-  final bool ar;
+/// A logo we have for this bank, else null.
+String? bankLogoOf(Map<String, dynamic> bank) {
+  final key = '${str(bank['method'])} ${str(bank['name'])}'.toLowerCase();
+  if (key.contains('jaib') || key.contains('جيب')) return 'assets/images/banks/jaib.jpg';
+  if (key.contains('kuraimi') || key.contains('كريمي')) return 'assets/images/banks/kuraimi.jpg';
+  return null;
+}
+
+class BankLogo extends StatelessWidget {
+  const BankLogo(this.bank, {super.key, this.size = 40});
+  final Map<String, dynamic> bank;
+  final double size;
   @override
   Widget build(BuildContext context) {
-    final p = context.fy;
-    return Row(children: [
-      for (final b in kBanks) ...[
-        if (b != kBanks.first) const SizedBox(width: 10),
-        Expanded(
-          child: GestureDetector(
-            key: ValueKey('bank-$b'),
-            onTap: () {
-              HapticFeedback.selectionClick();
-              onChanged(b);
-            },
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
-              curve: Curves.easeOut,
-              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
-              decoration: BoxDecoration(
-                color: value == b ? Fy.primary.withValues(alpha: p.dark ? .22 : .08) : p.surface2,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: value == b ? Fy.primary : p.border, width: value == b ? 1.6 : 1),
-              ),
-              child: Row(children: [
-                BankLogo(b, size: 34),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(bankName(b, ar), maxLines: 1, overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontWeight: FontWeight.w800, color: value == b ? Fy.primary : p.text)),
-                ),
-                AnimatedOpacity(
-                  duration: const Duration(milliseconds: 200),
-                  opacity: value == b ? 1 : 0,
-                  child: const Icon(Icons.check_circle, color: Fy.primary, size: 18),
-                ),
-              ]),
-            ),
-          ),
-        ),
-      ],
-    ]);
+    final logo = bankLogoOf(bank);
+    final r = BorderRadius.circular(size * .28);
+    if (logo != null) {
+      return ClipRRect(borderRadius: r, child: Image.asset(logo, width: size, height: size, fit: BoxFit.cover));
+    }
+    final name = bankTitle(bank, true).trim();
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        borderRadius: r,
+        gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Colors.white, Color(0xFFF2E6E9)]),
+      ),
+      alignment: Alignment.center,
+      child: name.isEmpty
+          ? Icon(Icons.account_balance, color: Fy.primary, size: size * .55)
+          : Text(name.characters.first,
+              style: TextStyle(color: Fy.primary, fontWeight: FontWeight.w900, fontSize: size * .5, height: 1.1)),
+    );
   }
 }

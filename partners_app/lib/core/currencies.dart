@@ -68,5 +68,33 @@ const Map<String, String> kCurrencyEn = {
 String currencyName(String code, bool ar) =>
     (ar ? kCurrencyAr : kCurrencyEn)[code.toUpperCase()] ?? (code.toUpperCase() == 'YER_NEW' ? (ar ? 'ريال يمني جديد' : 'Yemeni rial (new)') : code.toUpperCase());
 
-/// The currencies a marketer may see his net profit in (owner 16-12b).
-const kDisplayCurrencies = ['USD', 'YER_OLD', 'YER'];
+/// Country of each currency — the flag shown next to it (owner 17-12:
+/// a flag, never a bare symbol). Same table as the users app.
+const Map<String, String> kCurrencyCountry = {
+  'USD': 'US', 'EUR': 'EU', 'SAR': 'SA', 'AED': 'AE', 'KWD': 'KW',
+  'QAR': 'QA', 'BHD': 'BH', 'OMR': 'OM', 'EGP': 'EG', 'YER': 'YE',
+  'YER_NEW': 'YE', 'YER_OLD': 'YE', 'GBP': 'GB', 'TRY': 'TR', 'AFN': 'AF',
+  'ALL': 'AL', 'DZD': 'DZ', 'AUD': 'AU', 'CAD': 'CA', 'CNY': 'CN',
+  'JPY': 'JP', 'INR': 'IN', 'KRW': 'KR', 'RUB': 'RU', 'CHF': 'CH',
+  'SEK': 'SE', 'NOK': 'NO', 'DKK': 'DK', 'PLN': 'PL', 'CZK': 'CZ',
+  'HUF': 'HU', 'RON': 'RO', 'BGN': 'BG', 'ZAR': 'ZA', 'NGN': 'NG',
+  'MAD': 'MA', 'TND': 'TN', 'LYD': 'LY', 'SDG': 'SD', 'IQD': 'IQ',
+  'JOD': 'JO', 'LBP': 'LB', 'SYP': 'SY', 'SYP_NEW': 'SY', 'SYP_OLD': 'SY',
+  'ILS': 'IL', 'IRR': 'IR', 'PKR': 'PK', 'BDT': 'BD', 'MYR': 'MY',
+  'IDR': 'ID', 'PHP': 'PH', 'THB': 'TH', 'VND': 'VN', 'SGD': 'SG',
+  'HKD': 'HK', 'TWD': 'TW', 'MXN': 'MX', 'BRL': 'BR', 'ARS': 'AR',
+  'CLP': 'CL', 'COP': 'CO', 'PEN': 'PE', 'VES': 'VE', 'UAH': 'UA',
+  'KZT': 'KZ', 'UZS': 'UZ', 'AZN': 'AZ', 'GEL': 'GE', 'AMD': 'AM',
+  'RSD': 'RS', 'HRK': 'HR', 'ISK': 'IS', 'XOF': 'SN', 'XAF': 'CM',
+  'MUR': 'MU', 'ETB': 'ET', 'KES': 'KE', 'TZS': 'TZ', 'UGX': 'UG',
+  'GHS': 'GH',
+};
+
+String isoFlag(String iso) {
+  final c = iso.trim().toUpperCase();
+  if (!RegExp(r'^[A-Z]{2}$').hasMatch(c)) return '';
+  return String.fromCharCodes([c.codeUnitAt(0) + 127397, c.codeUnitAt(1) + 127397]);
+}
+
+/// Flag of a currency ('' when unknown).
+String flagOf(String code) => isoFlag(kCurrencyCountry[code.trim().toUpperCase()] ?? '');

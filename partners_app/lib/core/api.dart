@@ -83,6 +83,10 @@ class Api {
   Future<dynamic> put(String path, [Object? body]) => _call('PUT', path, body: body ?? const {});
   Future<dynamic> delete(String path) => _call('DELETE', path);
 
+  /// Multipart upload of one file (agreement pictures).
+  Future<dynamic> upload(String path, Map<String, String> fields, List<int> bytes, String fileName) =>
+      _call('POST', path, body: FormData.fromMap({...fields, 'file': MultipartFile.fromBytes(bytes, filename: fileName)}));
+
   Future<List<int>> bytes(String path) async {
     final r = await _send('GET', path, bytes: true);
     return (r.data as List).cast<int>();
@@ -109,7 +113,7 @@ class Api {
     } on DioException catch (e) {
       final auth = path.startsWith('/partners/auth/');
       if (e.response?.statusCode == 401 && !retried && !auth) {
-        if (await refresh()) return _send(method, path, query: query, body: body, bytes: bytes, retried: true);
+        if (await refresh()) return _send(method, path, query: query, body: body is FormData ? body.clone() : body, bytes: bytes, retried: true);
       }
       throw _error(e);
     }

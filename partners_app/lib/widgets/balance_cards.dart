@@ -2,29 +2,29 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
 
+import '../core/currencies.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import 'bank.dart';
 import 'ui.dart';
 
-/// One card = one currency inside the marketer's bank (owner 16-12b):
-/// the bank's logo and name, the currency, its available balance.
+/// One card = one currency inside the marketer's bank (owner 16-12b): the
+/// bank's logo and name, the currency's flag and name, its balance. A new
+/// currency joins by itself with its first commission (owner 17-12).
 class BalanceCardData {
   const BalanceCardData({required this.bank, required this.bankLabel, required this.currency, required this.currencyName,
-      required this.available, this.pending = 0, this.add = false, this.addLabel = ''});
-  final String bank, bankLabel, currency, currencyName;
+      required this.available, this.pending = 0});
+  final Map<String, dynamic> bank;
+  final String bankLabel, currency, currencyName;
   final double available, pending;
-  final bool add; // the last card: «+ إضافة عملة»
-  final String addLabel;
 }
 
 /// The FYONA home cards (owner's reference): the card in front is bordeaux,
 /// the ones waiting at the sides are graphite, tilted and lower; while a
 /// card slides its colour blends with the movement.
 class BalanceCards extends StatefulWidget {
-  const BalanceCards({super.key, required this.cards, this.onAdd, this.pendingLabel = ''});
+  const BalanceCards({super.key, required this.cards, this.pendingLabel = ''});
   final List<BalanceCardData> cards;
-  final VoidCallback? onAdd;
   final String pendingLabel;
   @override
   State<BalanceCards> createState() => _BalanceCardsState();
@@ -81,9 +81,9 @@ class _BalanceCardsState extends State<BalanceCards> {
                     ..scaleByDouble(scale, scale, 1, 1),
                   child: GestureDetector(
                     onTap: i == _active
-                        ? (cards[i].add ? widget.onAdd : null)
+                        ? null
                         : () => _c.animateToPage(i, duration: const Duration(milliseconds: 400), curve: Curves.easeOutCubic),
-                    child: cards[i].add ? _AddCard(label: cards[i].addLabel, focus: focus) : _Card(data: cards[i], focus: focus, pendingLabel: widget.pendingLabel),
+                    child: _Card(data: cards[i], focus: focus, pendingLabel: widget.pendingLabel),
                   ),
                 ),
               ),
@@ -124,10 +124,13 @@ class _Card extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final flag = flagOf(data.currency);
+    final r = BorderRadius.circular(22);
+    // Owner 17-12: nothing may be cut at the edges. The card itself clips
+    // only its decoration; the content keeps a full inner margin.
     return Container(
-      padding: const EdgeInsets.all(16),
       foregroundDecoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: r,
         gradient: LinearGradient(
           begin: const Alignment(-1, -1),
           end: const Alignment(.4, .6),
@@ -140,7 +143,7 @@ class _Card extends StatelessWidget {
           end: const Alignment(1.5, 1.5),
           colors: [for (var c = 0; c < 3; c++) Color.lerp(Fy.graphite[c], Fy.red[c], focus)!],
         ),
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: r,
         boxShadow: [
           BoxShadow(
             color: Color.lerp(Colors.black.withAlpha(46), Fy.primary.withAlpha(96), focus)!,
@@ -150,81 +153,63 @@ class _Card extends StatelessWidget {
         ],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
-        child: Stack(clipBehavior: Clip.none, children: [
+        borderRadius: r,
+        child: Stack(children: [
           Positioned(top: -20, right: -12, child: _dc(60, 12)),
           Positioned(bottom: -20, left: -8, child: _dc(68, 8)),
           Positioned(top: 30, left: -24, child: _dc(48, 6)),
-          Positioned.fill(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(9),
-                child: Image.asset(bankLogo(data.bank), width: 32, height: 32, fit: BoxFit.cover),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(data.bankLabel, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14)),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.white.withAlpha(30),
-                  borderRadius: BorderRadius.circular(7),
-                  border: Border.all(color: Colors.white.withAlpha(50), width: .6),
+          Positioned.fill(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [
+                  BankLogo(data.bank, size: 34),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(data.bankLabel, maxLines: 1, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14)),
+                  ),
+                  const SizedBox(width: 6),
+                  if (flag.isNotEmpty)
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withAlpha(34),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: Colors.white.withAlpha(60), width: .8),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(flag, style: const TextStyle(fontSize: 19, height: 1.15)),
+                    ),
+                ]),
+                const Spacer(),
+                Text(data.currencyName, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: Colors.white.withAlpha(215), fontSize: 12.5, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 2),
+                SizedBox(
+                  height: 32,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(fmtMoney(data.available, data.currency), maxLines: 1, textDirection: TextDirection.ltr,
+                        style: const TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.w900, height: 1.2)),
+                  ),
                 ),
-                child: Text(curLabel(data.currency), style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
-              ),
-            ]),
-            const Spacer(),
-            Text(data.currencyName, maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: Colors.white.withAlpha(200), fontSize: 12, fontWeight: FontWeight.w600)),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: AlignmentDirectional.centerStart,
-              child: Text(fmtMoney(data.available, data.currency), maxLines: 1, textDirection: TextDirection.ltr,
-                  style: const TextStyle(color: Colors.white, fontSize: 25, fontWeight: FontWeight.w900, height: 1.25)),
-            ),
-            if (data.pending > 0)
-              Row(children: [
-                Text('$pendingLabel: ', style: TextStyle(color: Colors.white.withAlpha(190), fontSize: 11, fontWeight: FontWeight.w600)),
-                Flexible(
-                  child: Text(fmtMoney(data.pending, data.currency), maxLines: 1, overflow: TextOverflow.ellipsis,
-                      textDirection: TextDirection.ltr,
-                      style: TextStyle(color: Colors.white.withAlpha(225), fontSize: 11, fontWeight: FontWeight.w800)),
-                ),
+                if (data.pending > 0)
+                  Row(children: [
+                    Text('$pendingLabel: ', style: TextStyle(color: Colors.white.withAlpha(190), fontSize: 11, fontWeight: FontWeight.w600)),
+                    Flexible(
+                      child: Text(fmtMoney(data.pending, data.currency), maxLines: 1, overflow: TextOverflow.ellipsis,
+                          textDirection: TextDirection.ltr,
+                          style: TextStyle(color: Colors.white.withAlpha(225), fontSize: 11, fontWeight: FontWeight.w800)),
+                    ),
+                  ]),
               ]),
-          ])),
+            ),
+          ),
         ]),
       ),
-    );
-  }
-}
-
-/// The last card: add a currency to the bank.
-class _AddCard extends StatelessWidget {
-  const _AddCard({required this.label, required this.focus});
-  final String label;
-  final double focus;
-  @override
-  Widget build(BuildContext context) {
-    final p = context.fy;
-    return Container(
-      decoration: BoxDecoration(
-        color: Color.lerp(p.surface, Fy.primary.withValues(alpha: .12), focus),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: Fy.primary.withValues(alpha: .35 + .4 * focus), width: 1.4),
-      ),
-      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Container(
-          width: 46,
-          height: 46,
-          decoration: const BoxDecoration(shape: BoxShape.circle, color: Fy.primary),
-          child: const Icon(Icons.add, color: Colors.white, size: 28),
-        ),
-        const SizedBox(height: 10),
-        Text(label, style: const TextStyle(fontWeight: FontWeight.w800, color: Fy.primary)),
-      ]),
     );
   }
 }

@@ -22,13 +22,16 @@ const _fbAndroid = FirebaseOptions(
   projectId: 'fyonaerp',
 );
 
-/// Channel per sound (the server picks it per notification kind).
+/// Channel per sound (the server picks it per notification kind). Owner
+/// 17-12: the marketers have their own sounds (money stays the admin's);
+/// Android never changes a channel's sound, so the new ones are «_v2».
 const kChannels = {
-  'money': ('partners_money', 'العمولات والتحويلات', Importance.max),
-  'reject': ('partners_reject', 'الرفض', Importance.high),
-  'review': ('partners_review', 'قيد المراجعة', Importance.high),
-  'general': ('partners_general', 'إشعارات عامة', Importance.defaultImportance),
+  'money': ('partners_money', 'العمولات والتحويلات', Importance.max, 'money'),
+  'reject': ('partners_reject_v2', 'الرفض', Importance.high, 'p_reject'),
+  'review': ('partners_review_v2', 'قيد المراجعة', Importance.high, 'p_review'),
+  'general': ('partners_general_v2', 'إشعارات FYONA Partners', Importance.high, 'p_notify'),
 };
+const _oldChannels = ['partners_reject', 'partners_review', 'partners_general'];
 
 @pragma('vm:entry-point')
 Future<void> _background(RemoteMessage m) async {
@@ -70,12 +73,17 @@ class Push {
         onDidReceiveNotificationResponse: (r) => events.add({'tap': true, 'payload': r.payload}),
       );
       final android = _local.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      for (final id in _oldChannels) {
+        try {
+          await android?.deleteNotificationChannel(channelId: id);
+        } catch (_) {}
+      }
       for (final e in kChannels.entries) {
         await android?.createNotificationChannel(AndroidNotificationChannel(
           e.value.$1,
           e.value.$2,
           importance: e.value.$3,
-          sound: e.key == 'general' ? null : RawResourceAndroidNotificationSound(e.key),
+          sound: RawResourceAndroidNotificationSound(e.value.$4),
           playSound: true,
           ledColor: Fy.primary,
           enableLights: true,
@@ -173,6 +181,7 @@ final pushTickProvider = StreamProvider<Map<String, dynamic>>((ref) => Push.inst
 
 Color soundColor(String s) => switch (s) {
       'money' => Fy.success,
+      'gift' => Fy.success,
       'reject' => Fy.danger,
       'review' => Fy.warning,
       _ => Fy.info,

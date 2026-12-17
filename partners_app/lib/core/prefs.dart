@@ -15,6 +15,10 @@ class Prefs {
   static String get language => _p.getString('lang') ?? 'ar';
   static set language(String v) => _p.setString('lang', v);
 
+  /// Gifts already shown full-screen (owner 17-12).
+  static Set<String> get seenGifts => (_p.getStringList('gifts_seen') ?? const []).toSet();
+  static void seeGift(String id) => _p.setStringList('gifts_seen', [...seenGifts.take(50), id]);
+
   static bool get dark => _p.getBool('dark') ?? true;
   static set dark(bool v) => _p.setBool('dark', v);
 

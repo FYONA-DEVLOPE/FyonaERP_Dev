@@ -1,7 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:image_picker/image_picker.dart';
 
+import '../core/api.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/push.dart';
@@ -9,7 +14,9 @@ import '../core/session.dart';
 import '../core/theme.dart';
 import '../widgets/ui.dart';
 
-/// Waiting for approval · not accepted · suspended (with the admin's reason).
+/// After sign-up (owner 17-12): first the agreement as two pictures — no
+/// account is approved without both — then a waiting room until the
+/// administration decides. Also: not accepted · suspended (with the reason).
 class StatusScreen extends ConsumerStatefulWidget {
   const StatusScreen({super.key});
   @override
@@ -40,11 +47,17 @@ class _StatusScreenState extends ConsumerState<StatusScreen> with SingleTickerPr
     ref.listen(pushTickProvider, (_, _) => _refresh());
     final s = ref.watch(sessionProvider);
     final p = s.partner;
-    final (HIcon icon, Color color, String title, String body) = switch (s.stage) {
-      Stage.rejected => (HugeIcons.strokeRoundedCancelCircle, Fy.danger, ref.tr('rejectedTitle'), str(p['reject_reason'])),
-      Stage.suspended => (HugeIcons.strokeRoundedUserBlock01, Fy.danger, ref.tr('suspendedTitle'), str(p['suspend_reason'])),
-      _ => (HugeIcons.strokeRoundedHourglass, Fy.warning, ref.tr('pendingTitle'), ref.tr('pendingBody')),
+    if (s.stage == Stage.pending && num0(s.me['documents']) < 2) {
+      return AgreementUploadScreen(onDone: _refresh);
+    }
+    if (s.stage == Stage.pending) {
+      return _WaitingRoom(busy: _busy, onRefresh: _refresh);
+    }
+    final (HIcon icon, String title, String body) = switch (s.stage) {
+      Stage.suspended => (HugeIcons.strokeRoundedUserBlock01, ref.tr('suspendedTitle'), str(p['suspend_reason'])),
+      _ => (HugeIcons.strokeRoundedCancelCircle, ref.tr('rejectedTitle'), str(p['reject_reason'])),
     };
+    const color = Fy.danger;
     return Scaffold(
       body: SafeArea(
         child: RefreshIndicator(
@@ -69,10 +82,7 @@ class _StatusScreenState extends ConsumerState<StatusScreen> with SingleTickerPr
             const SizedBox(height: 24),
             Text(title, textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
             const SizedBox(height: 10),
-            if (s.stage == Stage.pending)
-              Text(body, textAlign: TextAlign.center, style: TextStyle(color: context.fy.text2, height: 1.7))
-            else if (body.isNotEmpty)
-              Box(child: KV(ref.tr('reason'), body)),
+            if (body.isNotEmpty) Box(child: KV(ref.tr('reason'), body)),
             const SizedBox(height: 18),
             Box(
               child: Column(children: [
@@ -88,5 +98,376 @@ class _StatusScreenState extends ConsumerState<StatusScreen> with SingleTickerPr
         ),
       ),
     );
+  }
+}
+
+/// Step 2 of joining: the signed agreement, page 1 and page 2, as pictures.
+class AgreementUploadScreen extends ConsumerStatefulWidget {
+  const AgreementUploadScreen({super.key, required this.onDone});
+  final Future<void> Function() onDone;
+  @override
+  ConsumerState<AgreementUploadScreen> createState() => _AgreementUploadScreenState();
+}
+
+class _AgreementUploadScreenState extends ConsumerState<AgreementUploadScreen> {
+  final _pics = <int, Uint8List>{};
+  final _names = <int, String>{};
+  final _sent = <int>{};
+  int? _sending;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  /// Pages already sent earlier (app closed half-way) count as done.
+  Future<void> _load() async {
+    try {
+      final r = map(await ref.read(apiProvider).get('/partners/me/documents'));
+      if (!mounted) return;
+      setState(() => _sent.addAll([for (final d in maps(r['items'])) num0(d['slot']).toInt()]));
+    } catch (_) {}
+  }
+
+  Future<void> _pick(int slot, ImageSource src) async {
+    Navigator.of(context).maybePop();
+    try {
+      final x = await ImagePicker().pickImage(source: src, maxWidth: 2400, imageQuality: 85);
+      if (x == null) return;
+      final b = await x.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _pics[slot] = b;
+        _names[slot] = x.name.isEmpty ? 'agreement-$slot.jpg' : x.name;
+        _sent.remove(slot);
+        _error = null;
+      });
+      await _send(slot);
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    }
+  }
+
+  Future<void> _send(int slot) async {
+    final b = _pics[slot];
+    if (b == null) return;
+    setState(() => _sending = slot);
+    try {
+      await ref.read(apiProvider).upload('/partners/me/documents', {'slot': '$slot'}, b, _names[slot]!);
+      HapticFeedback.lightImpact();
+      if (mounted) setState(() => _sent.add(slot));
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _sending = null);
+    }
+  }
+
+  void _choose(int slot) => showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: context.fy.surface,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+        builder: (_) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              ListTile(
+                leading: const Ic(HugeIcons.strokeRoundedCamera01, color: Fy.primary),
+                title: Text(ref.tr('takePhoto'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                onTap: () => _pick(slot, ImageSource.camera),
+              ),
+              ListTile(
+                leading: const Ic(HugeIcons.strokeRoundedImage01, color: Fy.primary),
+                title: Text(ref.tr('fromGallery'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                onTap: () => _pick(slot, ImageSource.gallery),
+              ),
+            ]),
+          ),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.fy;
+    final done = _sent.contains(1) && _sent.contains(2);
+    return Scaffold(
+      body: SafeArea(
+        child: ListView(padding: const EdgeInsets.fromLTRB(22, 22, 22, 26), children: [
+          _Steps(active: 1, labels: [ref.tr('stepAccount'), ref.tr('stepAgreement'), ref.tr('stepReview')]),
+          const SizedBox(height: 22),
+          Text(ref.tr('agreementTitle'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 6),
+          Text(ref.tr('agreementBody'), style: TextStyle(color: p.text2, height: 1.6)),
+          const SizedBox(height: 18),
+          Row(children: [
+            for (final slot in const [1, 2]) ...[
+              Expanded(
+                child: _PageSlot(
+                  key: ValueKey('agreement-$slot'),
+                  label: ref.tr(slot == 1 ? 'agreementPage1' : 'agreementPage2'),
+                  image: _pics[slot],
+                  sent: _sent.contains(slot),
+                  sending: _sending == slot,
+                  onTap: _sending == null ? () => _choose(slot) : null,
+                ),
+              ),
+              if (slot == 1) const SizedBox(width: 12),
+            ],
+          ]),
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            Text(_error!, style: const TextStyle(color: Fy.danger, fontWeight: FontWeight.w700)),
+          ],
+          const SizedBox(height: 22),
+          Btn(ref.tr('sendForReview'), icon: HugeIcons.strokeRoundedSent, onPressed: done ? widget.onDone : null),
+          const SizedBox(height: 10),
+          Btn(ref.tr('logout'), kind: BtnKind.ghost, onPressed: () => ref.read(sessionProvider.notifier).signOut()),
+        ]),
+      ),
+    );
+  }
+}
+
+class _PageSlot extends StatelessWidget {
+  const _PageSlot({super.key, required this.label, required this.image, required this.sent, required this.sending, this.onTap});
+  final String label;
+  final Uint8List? image;
+  final bool sent, sending;
+  final VoidCallback? onTap;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.fy;
+    final col = sent ? Fy.success : Fy.primary;
+    return GestureDetector(
+      onTap: onTap,
+      child: AspectRatio(
+        aspectRatio: .72,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 300),
+          decoration: BoxDecoration(
+            color: p.surface,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: col.withValues(alpha: sent ? .9 : .45), width: sent ? 2 : 1.4),
+            boxShadow: [BoxShadow(color: col.withValues(alpha: .15), blurRadius: 16, offset: const Offset(0, 6))],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: Stack(fit: StackFit.expand, children: [
+              if (image != null)
+                Image.memory(image!, fit: BoxFit.cover)
+              else
+                Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Container(
+                    width: 56,
+                    height: 56,
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: col.withValues(alpha: .1)),
+                    child: Center(child: Ic(sent ? HugeIcons.strokeRoundedFileValidation : HugeIcons.strokeRoundedFileUpload, color: col, size: 28)),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(label, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w900)),
+                ]),
+              if (image != null)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    color: Colors.black.withValues(alpha: .55),
+                    child: Text(label, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12)),
+                  ),
+                ),
+              if (sending) Container(color: Colors.black38, child: const Center(child: CircularProgressIndicator(color: Colors.white))),
+              if (sent)
+                const Positioned(
+                  top: 8,
+                  right: 8,
+                  child: CircleAvatar(radius: 13, backgroundColor: Fy.success, child: Icon(Icons.check, size: 17, color: Colors.white)),
+                ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Step 3: waiting for the administration — orbiting dots around an hourglass.
+class _WaitingRoom extends ConsumerStatefulWidget {
+  const _WaitingRoom({required this.busy, required this.onRefresh});
+  final bool busy;
+  final Future<void> Function() onRefresh;
+  @override
+  ConsumerState<_WaitingRoom> createState() => _WaitingRoomState();
+}
+
+class _WaitingRoomState extends ConsumerState<_WaitingRoom> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(seconds: 6))..repeat();
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.fy;
+    final s = ref.watch(sessionProvider).partner;
+    return Scaffold(
+      body: SafeArea(
+        child: RefreshIndicator(
+          onRefresh: widget.onRefresh,
+          color: Fy.primary,
+          child: ListView(padding: const EdgeInsets.fromLTRB(22, 22, 22, 26), children: [
+            _Steps(active: 2, labels: [ref.tr('stepAccount'), ref.tr('stepAgreement'), ref.tr('stepReview')]),
+            const SizedBox(height: 26),
+            Center(
+              child: SizedBox(
+                width: 230,
+                height: 230,
+                child: AnimatedBuilder(
+                  animation: _c,
+                  builder: (_, _) => CustomPaint(
+                    painter: _OrbitPainter(t: _c.value, track: p.border),
+                    child: Center(
+                      child: Transform.rotate(
+                        // the hourglass turns over every cycle
+                        angle: Curves.easeInOutBack.transform(((_c.value * 2) % 1).clamp(0.0, 1.0) > .85 ? (((_c.value * 2) % 1) - .85) / .15 : 0) * math.pi,
+                        child: Container(
+                          width: 96,
+                          height: 96,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: const LinearGradient(begin: Alignment.topRight, end: Alignment.bottomLeft, colors: [Fy.primaryLight, Fy.primaryDark]),
+                            boxShadow: [BoxShadow(color: Fy.primary.withValues(alpha: .45), blurRadius: 26, offset: const Offset(0, 10))],
+                          ),
+                          child: const Center(child: Ic(HugeIcons.strokeRoundedHourglass, size: 44, color: Colors.white)),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 22),
+            Text(ref.tr('pendingTitle'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+            const SizedBox(height: 8),
+            Text(ref.tr('pendingBody'), textAlign: TextAlign.center, style: TextStyle(color: p.text2, height: 1.7)),
+            const SizedBox(height: 20),
+            Box(
+              child: Column(children: [
+                _Check(ref.tr('stepAccount'), true),
+                _Check(ref.tr('agreementSent'), true),
+                _Check(ref.tr('stepReview'), false),
+              ]),
+            ),
+            const SizedBox(height: 12),
+            Box(
+              child: Column(children: [
+                KV(ref.tr('fullName'), str(s['full_name'])),
+                KV(ref.tr('phone'), str(s['phone']), ltr: true),
+              ]),
+            ),
+            const SizedBox(height: 22),
+            Btn(ref.tr('checkAgain'), icon: HugeIcons.strokeRoundedRefresh, busy: widget.busy, onPressed: widget.onRefresh),
+            const SizedBox(height: 10),
+            Btn(ref.tr('logout'), kind: BtnKind.ghost, onPressed: () => ref.read(sessionProvider.notifier).signOut()),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+class _Check extends StatelessWidget {
+  const _Check(this.label, this.done);
+  final String label;
+  final bool done;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(children: [
+          done
+              ? const Icon(Icons.check_circle_rounded, color: Fy.success, size: 22)
+              : const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: Fy.warning)),
+          const SizedBox(width: 10),
+          Expanded(child: Text(label, style: TextStyle(fontWeight: FontWeight.w800, color: done ? context.fy.text : Fy.warning))),
+        ]),
+      );
+}
+
+class _OrbitPainter extends CustomPainter {
+  _OrbitPainter({required this.t, required this.track});
+  final double t;
+  final Color track;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero);
+    for (final (r, speed, n, col) in [
+      (size.width / 2 - 6, 1.0, 3, Fy.primary),
+      (size.width / 2 - 34, -1.6, 2, Fy.warning),
+    ]) {
+      canvas.drawCircle(c, r, Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = track);
+      for (var i = 0; i < n; i++) {
+        final a = 2 * math.pi * (t * speed + i / n);
+        final o = c + Offset(math.cos(a), math.sin(a)) * r;
+        canvas.drawCircle(o, 9, Paint()..color = col.withValues(alpha: .18));
+        canvas.drawCircle(o, 5, Paint()..color = col);
+      }
+    }
+    // a slow arc that fills and empties
+    final sweep = math.pi * 2 * (.15 + .7 * (0.5 - 0.5 * math.cos(t * 2 * math.pi)));
+    canvas.drawArc(Rect.fromCircle(center: c, radius: size.width / 2 - 20), -math.pi / 2 + t * 2 * math.pi, sweep, false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4
+          ..strokeCap = StrokeCap.round
+          ..color = Fy.primary.withValues(alpha: .55));
+  }
+
+  @override
+  bool shouldRepaint(_OrbitPainter o) => o.t != t;
+}
+
+/// The joining steps: account · agreement · review.
+class _Steps extends StatelessWidget {
+  const _Steps({required this.active, required this.labels});
+  final int active;
+  final List<String> labels;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.fy;
+    return Row(children: [
+      for (var i = 0; i < labels.length; i++) ...[
+        Expanded(
+          child: Column(children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 300),
+              width: 30,
+              height: 30,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: i < active ? Fy.success : (i == active ? Fy.primary : p.surface2),
+                border: Border.all(color: i <= active ? Colors.transparent : p.border),
+              ),
+              alignment: Alignment.center,
+              child: i < active
+                  ? const Icon(Icons.check, size: 17, color: Colors.white)
+                  : Text('${i + 1}', style: TextStyle(fontWeight: FontWeight.w900, color: i == active ? Colors.white : p.text2)),
+            ),
+            const SizedBox(height: 6),
+            Text(labels[i], textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: i <= active ? p.text : p.text3)),
+          ]),
+        ),
+        if (i < labels.length - 1)
+          Container(width: 22, height: 2.5, margin: const EdgeInsets.only(bottom: 20), color: i < active ? Fy.success : p.border),
+      ],
+    ]);
   }
 }

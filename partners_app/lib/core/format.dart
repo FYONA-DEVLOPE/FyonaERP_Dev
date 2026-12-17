@@ -1,3 +1,4 @@
+import 'currencies.dart';
 import 'package:intl/intl.dart';
 
 double num0(dynamic v) {
@@ -20,6 +21,12 @@ String fmtMoney(double v, String cur) {
   final d = decimalsOf(cur);
   final f = NumberFormat.decimalPatternDigits(locale: 'en', decimalDigits: d);
   return '${f.format(v)} ${curLabel(cur)}';
+}
+
+/// Money with the currency's flag in front (screens only — not the PDF).
+String fmtMoneyF(double v, String cur) {
+  final f = flagOf(cur);
+  return f.isEmpty ? fmtMoney(v, cur) : '$f ${fmtMoney(v, cur)}';
 }
 
 String fmtUsd(double v) => '\$${NumberFormat.decimalPatternDigits(locale: 'en', decimalDigits: 2).format(v)}';

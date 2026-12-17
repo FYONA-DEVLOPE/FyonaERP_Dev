@@ -1,7 +1,7 @@
 name: fyona_partners
 description: "FYONA Partners — the marketers' app of the FYONA accounting system."
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.0.2+3
 
 environment:
   sdk: ^3.12.2
@@ -24,6 +24,8 @@ dependencies:
   flutter_local_notifications: ^22.1.0
   pdf: ^3.13.1
   printing: ^5.15.0
+  country_picker: ^2.0.27
+  image_picker: ^1.1.2
 
 # Arabic word spacing fix (same patched copy as FYONA HR 4.6.19).
 dependency_overrides:

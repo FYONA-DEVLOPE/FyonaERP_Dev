@@ -13,6 +13,8 @@ import '../core/push.dart';
 import '../core/session.dart';
 import '../core/sfx.dart';
 import '../core/theme.dart';
+import '../core/prefs.dart';
+import '../widgets/gift.dart';
 import '../widgets/ui.dart';
 import 'customers.dart';
 import 'home.dart';
@@ -43,11 +45,35 @@ class _ShellState extends ConsumerState<Shell> {
     _poll = Timer.periodic(const Duration(seconds: 20), (_) {
       if (!(Platform.isAndroid || Platform.isIOS) || !Push.instance.ready) _check();
     });
+    _giftTimer = Timer(const Duration(seconds: 2), _gifts);
+  }
+
+  bool _giftOpen = false;
+  Timer? _giftTimer;
+
+  /// A reward from the administration is shown once, full-screen.
+  Future<void> _gifts() async {
+    if (_giftOpen || !mounted) return;
+    try {
+      final d = map(await ref.read(apiProvider).get('/partners/notifications', query: {'limit': 10}));
+      final seen = Prefs.seenGifts;
+      final g = maps(d['items']).where((n) => str(n['kind']) == 'gift' && !seen.contains(str(map(n['data'])['gift_id'], str(n['id'])))).firstOrNull;
+      if (g == null || !mounted) return;
+      final data = map(g['data']);
+      Prefs.seeGift(str(data['gift_id'], str(g['id'])));
+      _giftOpen = true;
+      await showGift(context, amount: num0(data['amount']), currency: str(data['currency'], 'USD'), message: str(data['message']));
+      _giftOpen = false;
+      _gifts();
+    } catch (_) {
+      _giftOpen = false;
+    }
   }
 
   @override
   void dispose() {
     _poll?.cancel();
+    _giftTimer?.cancel();
     super.dispose();
   }
 
@@ -59,9 +85,10 @@ class _ShellState extends ConsumerState<Shell> {
     try {
       final d = map(await ref.read(apiProvider).get('/partners/notifications', query: {'limit': 1}));
       final n = maps(d['items']).firstOrNull;
-      Sfx.play(str(n?['sound'], 'general') == 'general' ? 'pop' : str(n?['sound']));
-      if (n != null && mounted) toast(context, '${str(n['title'])} — ${str(n['body'])}');
+      Sfx.play(str(n?['sound'], 'general'));
+      if (n != null && mounted && str(n['kind']) != 'gift') toast(context, '${str(n['title'])} — ${str(n['body'])}');
     } catch (_) {}
+    _gifts();
     ref.invalidate(opsProvider);
     ref.invalidate(payoutsProvider);
     ref.invalidate(notificationsProvider);
@@ -77,6 +104,10 @@ class _ShellState extends ConsumerState<Shell> {
       ref.invalidate(opsProvider);
       ref.invalidate(payoutsProvider);
       ref.invalidate(notificationsProvider);
+      if ('${e['kind'] ?? e['payload'] ?? ''}' == 'gift') {
+        _gifts();
+        return;
+      }
       if (e['tap'] == true) _open(e);
     });
     final tab = ref.watch(tabProvider);

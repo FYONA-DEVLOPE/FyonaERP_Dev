@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 import '../core/api.dart';
+import '../core/currencies.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/session.dart';
@@ -92,7 +93,7 @@ class _PayoutRequestScreenState extends ConsumerState<PayoutRequestScreen> {
             Text(fmtUsd(available), style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w900)),
             const SizedBox(height: 4),
             Text(
-              maps(bal['currencies']).where((c) => num0(c['available']) > 0).map((c) => fmtMoney(num0(c['available']), str(c['currency']))).join('  ·  '),
+              maps(bal['currencies']).where((c) => num0(c['available']) > 0).map((c) => '${flagOf(str(c['currency']))} ${fmtMoney(num0(c['available']), str(c['currency']))}').join('   '),
               style: const TextStyle(color: Colors.white70, fontSize: 12.5),
             ),
             const SizedBox(height: 6),
@@ -129,12 +130,13 @@ class _PayoutRequestScreenState extends ConsumerState<PayoutRequestScreen> {
               if (bank.isEmpty) return Empty(ref.tr('noBank'), icon: HugeIcons.strokeRoundedBank);
               return Box(
                 child: Row(children: [
-                  BankLogo(str(bank['method']), size: 44),
+                  BankLogo(bank, size: 44),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(bankName(str(bank['method']), ref.watch(localeProvider) != 'en'), style: const TextStyle(fontWeight: FontWeight.w900)),
-                      Text('${str(bank['holder_name'])} · ${str(bank['account_no'])}', style: TextStyle(color: context.fy.text2, fontSize: 12.5)),
+                      Text(bankTitle(bank, ref.watch(localeProvider) != 'en'), style: const TextStyle(fontWeight: FontWeight.w900)),
+                      Text([str(bank['holder_name']), str(bank['account_no'])].where((x) => x.isNotEmpty).join(' · '),
+                          style: TextStyle(color: context.fy.text2, fontSize: 12.5)),
                     ]),
                   ),
                   const Icon(Icons.check_circle, color: Fy.success),
@@ -225,7 +227,7 @@ class PayoutsScreen extends ConsumerWidget {
         Box(
           child: Column(children: [
             KV(ref.tr('amountUsd'), fmtUsd(num0(x['amount_usd'])), strong: true),
-            for (final l in maps(x['lines'])) KV(curLabel(str(l['currency'])), fmtMoney(num0(l['amount']), str(l['currency']))),
+            for (final l in maps(x['lines'])) KV('${flagOf(str(l['currency']))} ${currencyName(str(l['currency']), ref.watch(localeProvider) != 'en')}', fmtMoney(num0(l['amount']), str(l['currency']))),
             KV(ref.tr('method'), str(acc[lang == 'en' ? 'method_en' : 'method_ar'], str(acc['method']))),
             KV(ref.tr('providerName'), str(acc['provider_name'])),
             KV(ref.tr('holderName'), str(acc['holder_name'])),

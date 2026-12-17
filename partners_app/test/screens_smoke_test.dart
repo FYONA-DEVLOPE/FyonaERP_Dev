@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fyona_partners/core/api.dart';
 import 'package:fyona_partners/core/l10n.dart';
 import 'package:fyona_partners/core/prefs.dart';
 import 'package:fyona_partners/core/session.dart';
@@ -20,6 +21,7 @@ import 'package:fyona_partners/screens/payouts.dart';
 import 'package:fyona_partners/screens/reports.dart';
 import 'package:fyona_partners/screens/shell.dart';
 import 'package:fyona_partners/screens/status.dart';
+import 'package:fyona_partners/widgets/switchers.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -49,8 +51,17 @@ final _me = {
 final _acc = {'id': 'a1', 'method': 'jaib', 'method_ar': 'جيب', 'method_en': 'Jaib', 'method_enabled': true, 'provider_name': 'جيب', 'holder_name': 'أحمد المسوق', 'account_no': '771234567', 'is_default': true};
 final _payout = {'id': 'x1', 'ref_no': 'PO-20261216-0001', 'status': 'rejected', 'amount_usd': '60.00', 'lines': [{'currency': 'USD', 'amount': '42.5'}], 'account': _acc, 'reject_reason': 'رقم الحساب خطأ', 'has_receipt': true, 'admin_note': 'ملاحظة', 'created_at': '2026-12-16T10:00:00Z'};
 
-List<Override> _overrides(Stage stage) => [
-      sessionProvider.overrideWith((ref) => Session.fixed(ref, SessionState(stage, me: stage == Stage.approved ? _me : {'partner': {..._me['partner'] as Map, 'status': stage.name}}))),
+/// No network in tests: every call answers an empty list.
+class _FakeApi extends Api {
+  _FakeApi() : super(() => 'ar');
+  @override
+  Future<dynamic> get(String path, {Map<String, dynamic>? query}) async => {'items': []};
+}
+
+List<Override> _overrides(Stage stage, {int docs = 2}) => [
+      apiProvider.overrideWith((ref) => _FakeApi()),
+      sessionProvider.overrideWith((ref) => Session.fixed(ref, SessionState(stage,
+          me: stage == Stage.approved ? _me : {'partner': {..._me['partner'] as Map, 'status': stage.name}, 'documents': docs}))),
       opsProvider.overrideWith((ref) async => [_op, _rej]),
       recentOpsProvider.overrideWith((ref) async => [_op, _rej]),
       customersProvider.overrideWith((ref) async => [
@@ -65,20 +76,35 @@ List<Override> _overrides(Stage stage) => [
             'partner': {'name': 'أحمد المسوق', 'code': 'FY7K2Q'},
           }),
       payoutsProvider.overrideWith((ref) async => [_payout, {..._payout, 'id': 'x2', 'status': 'paid', 'reject_reason': null}]),
-      accountsProvider.overrideWith((ref) async => {'bank': {'method': 'kuraimi', 'account_no': '3001234567', 'holder_name': 'أحمد المسوق'}, 'currencies': ['YER_OLD', 'USD', 'SAR']}),
+      accountsProvider.overrideWith((ref) async => {
+            'bank': {'method': 'bank', 'name': 'بنك التضامن الإسلامي الدولي', 'account_no': '3001234567', 'holder_name': 'أحمد المسوق'},
+            'currencies': ['YER_OLD', 'USD', 'SAR'],
+            'agreement_expires_on': '2028-01-31',
+            'balances': {
+              'currencies': [
+                {'currency': 'YER_OLD', 'available': '120000', 'pending': '3000', 'earned': '150000', 'paid': '30000', 'usd_rate': '0.00189'},
+                {'currency': 'USD', 'available': '42.5', 'pending': '2.5', 'earned': '80', 'paid': '27.5', 'usd_rate': '1'},
+                {'currency': 'SAR', 'available': '0', 'pending': '0', 'earned': '0', 'paid': '0', 'usd_rate': '0.2666'},
+              ],
+              'usd': {'available': '268.75'},
+              'display': {'available': '268.75', 'held': '0', 'currency': 'USD'},
+              'min_payout_usd': '50.00',
+            },
+          }),
       notificationsProvider.overrideWith((ref) async => [
             {'id': 'n1', 'kind': 'referral_approved', 'sound': 'money', 'title': 'عمولة جديدة', 'body': 'أضيفت 3000 ريال إلى رصيدك', 'read': false, 'created_at': '2026-12-16T10:00:00Z'},
             {'id': 'n2', 'kind': 'payout_rejected', 'sound': 'reject', 'title': 'رُفض طلب الصرف', 'body': 'رقم الحساب خطأ', 'read': true, 'created_at': '2026-12-16T09:00:00Z'},
           ]),
     ];
 
-Widget _app(Widget home, Stage stage, String lang, bool dark) => ProviderScope(
-      overrides: [..._overrides(stage), localeProvider.overrideWith((_) => lang), darkProvider.overrideWith((_) => dark)],
+Widget _app(Widget home, Stage stage, String lang, bool dark, {int docs = 2}) => ProviderScope(
+      overrides: [..._overrides(stage, docs: docs), localeProvider.overrideWith((_) => lang), darkProvider.overrideWith((_) => dark)],
       child: MaterialApp(
         theme: fyTheme(dark),
         locale: Locale(lang),
         supportedLocales: const [Locale('ar'), Locale('en')],
         localizationsDelegates: const [GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate],
+        builder: (context, child) => SwitchFxHost(child: child!),
         home: home,
       ),
     );
@@ -100,6 +126,7 @@ void main() {
 
   final screens = <String, (Widget, Stage)>{
     'auth': (const AuthScreen(), Stage.signedOut),
+    'agreement': (const StatusScreen(), Stage.suspended), // replaced below: pending, no pictures yet
     'pending': (const StatusScreen(), Stage.pending),
     'rejected': (const StatusScreen(), Stage.rejected),
     'shell': (const Shell(), Stage.approved),
@@ -119,28 +146,47 @@ void main() {
     final b = t.getSize(find.byKey(const ValueKey('qa-payouts')));
     expect(a, b);
     expect(find.byKey(const ValueKey('earnings-panel')), findsOneWidget);
+    // the currency of the totals opens from an arrow, closes on a second tap
+    expect(find.byKey(const ValueKey('display-list')), findsNothing);
+    await t.tap(find.byKey(const ValueKey('display-toggle')));
+    await t.pump(const Duration(milliseconds: 600));
     expect(find.byKey(const ValueKey('display-YER_OLD')), findsOneWidget);
+    expect(find.byKey(const ValueKey('display-SAR')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('display-toggle')));
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.byKey(const ValueKey('display-list')), findsNothing);
     expect(find.text('طلب الصرف'), findsOneWidget);
     expect(find.text('طلبات الصرف'), findsOneWidget);
-    await t.tap(find.byKey(const ValueKey('home-theme')));
-    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('إضافة عملة'), findsNothing);
+    await t.runAsync(() async {
+      await t.tap(find.byKey(const ValueKey('home-theme')));
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    await t.pump(const Duration(milliseconds: 1200));
     expect(t.container().read(darkProvider), isTrue);
   });
 
-  testWidgets('register: choose ONE bank (Jaib or Al-Kuraimi) and an account number', (t) async {
+  testWidgets('register: name, country + phone, password twice — no bank', (t) async {
     t.view.physicalSize = const Size(360 * 3, 1400 * 3);
     t.view.devicePixelRatio = 3;
     addTearDown(t.view.reset);
     await t.pumpWidget(_app(const AuthScreen(), Stage.signedOut, 'ar', false));
     await t.pump(const Duration(milliseconds: 400));
     await t.tap(find.text('إنشاء حساب مسوق').last);
-    await t.pumpAndSettle();
-    expect(find.byKey(const ValueKey('bank-jaib')), findsOneWidget);
-    expect(find.byKey(const ValueKey('bank-kuraimi')), findsOneWidget);
-    expect(find.byKey(const ValueKey('account-no')), findsOneWidget);
-    await t.tap(find.byKey(const ValueKey('bank-kuraimi')));
+    await t.pump(const Duration(milliseconds: 600));
+    await t.pump(const Duration(milliseconds: 500));
+    expect(find.byKey(const ValueKey('country-button')), findsOneWidget);
+    expect(find.byKey(const ValueKey('password-confirm')), findsOneWidget);
+    expect(find.byKey(const ValueKey('bank-jaib')), findsNothing);
+    expect(find.byKey(const ValueKey('account-no')), findsNothing);
+    await t.tap(find.byKey(const ValueKey('country-button')));
+    await t.pump(const Duration(milliseconds: 600));
+    await t.enterText(find.byKey(const ValueKey('country-search')), 'السعود');
     await t.pump(const Duration(milliseconds: 300));
-    expect(find.textContaining('الكريمي'), findsWidgets);
+    await t.tap(find.byKey(const ValueKey('country-SA')));
+    await t.pump(const Duration(milliseconds: 600));
+    await t.pump(const Duration(milliseconds: 600));
+    expect((t.widget<Text>(find.byKey(const ValueKey('dial-code')))).data, '+966');
   });
 
   for (final lang in ['ar', 'en']) {
@@ -150,7 +196,8 @@ void main() {
           t.view.physicalSize = const Size(360 * 3, 720 * 3);
           t.view.devicePixelRatio = 3;
           addTearDown(t.view.reset);
-          await t.pumpWidget(_app(e.value.$1, e.value.$2, lang, dark));
+          final agreement = e.key == 'agreement';
+          await t.pumpWidget(_app(e.value.$1, agreement ? Stage.pending : e.value.$2, lang, dark, docs: agreement ? 0 : 2));
           await t.pump(const Duration(milliseconds: 400));
           if (e.key == 'shell') {
             for (var i = 0; i < 5; i++) {

@@ -45,6 +45,8 @@ Future<Uint8List> buildReportPdf({
   final statuses = ['approved', 'pending_review', 'rejected', 'refunded'];
   final maxCount = statuses.fold<int>(1, (m, s) => (num0(map(totals[s])['count']).toInt()).clamp(m, 1 << 30));
 
+  List<T> side<T>(List<T> row) => ar ? row.reversed.toList() : row;
+
   pw.TextStyle st(double size, {bool b = false, PdfColor color = _ink}) =>
       pw.TextStyle(font: b ? bold : regular, fontBold: bold, fontSize: size, color: color);
 
@@ -172,18 +174,23 @@ Future<Uint8List> buildReportPdf({
           cellPadding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 4),
           oddRowDecoration: const pw.BoxDecoration(color: _zebra),
           rowDecoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: _line, width: .4))),
-          columnWidths: const {
-            0: pw.FixedColumnWidth(18),
-            1: pw.FlexColumnWidth(1.3),
-            2: pw.FlexColumnWidth(2.2),
-            3: pw.FlexColumnWidth(1.6),
-            4: pw.FlexColumnWidth(1.1),
-            5: pw.FlexColumnWidth(1.4),
-            6: pw.FlexColumnWidth(1.4),
-            7: pw.FlexColumnWidth(1.3),
-            8: pw.FlexColumnWidth(1.2),
+          // pw.Table always lays columns out left to right: in Arabic the
+          // row is mirrored so the table starts from the right (owner 17-12).
+          columnWidths: {
+            for (final (i, w) in const <pw.TableColumnWidth>[
+              pw.FixedColumnWidth(18),
+              pw.FlexColumnWidth(1.3),
+              pw.FlexColumnWidth(2.2),
+              pw.FlexColumnWidth(1.6),
+              pw.FlexColumnWidth(1.1),
+              pw.FlexColumnWidth(1.4),
+              pw.FlexColumnWidth(1.4),
+              pw.FlexColumnWidth(1.3),
+              pw.FlexColumnWidth(1.2),
+            ].indexed)
+              (ar ? 8 - i : i): w,
           },
-          headers: [
+          headers: side([
             '#',
             t('pdfRef'),
             t('pdfCustomer'),
@@ -193,10 +200,10 @@ Future<Uint8List> buildReportPdf({
             t('pdfCommission'),
             t('pdfStatus'),
             t('pdfDate'),
-          ],
+          ]),
           data: [
             for (var i = 0; i < items.length; i++)
-              [
+              side([
                 '${i + 1}',
                 str(items[i]['ref_no']),
                 str(items[i]['customer_name'], '—') +
@@ -207,12 +214,12 @@ Future<Uint8List> buildReportPdf({
                 fmtMoney(num0(items[i]['commission']), str(items[i]['currency'])),
                 t('st_${str(items[i]['status'])}'),
                 DateFormat('d/M/y', 'en').format(date(items[i]['created_at']) ?? DateTime.now()),
-              ],
+              ]),
           ],
           tableDirection: dir,
           headerDirection: dir,
           // the status as a coloured pill
-          cellBuilder: (col, data, row) => col == 7 && row > 0 ? pill(str(items[row - 1]['status'])) : null,
+          cellBuilder: (col, data, row) => col == (ar ? 1 : 7) && row > 0 ? pill(str(items[row - 1]['status'])) : null,
         ),
     ],
   ));

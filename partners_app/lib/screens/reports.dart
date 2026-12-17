@@ -223,7 +223,7 @@ class _TotalCard extends ConsumerWidget {
         for (final a in amounts.take(2))
           FittedBox(
             fit: BoxFit.scaleDown,
-            child: Text(fmtMoney(num0(a['amount']), str(a['currency'])), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+            child: Text(fmtMoneyF(num0(a['amount']), str(a['currency'])), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
           ),
         if (amounts.isEmpty) Text('—', style: TextStyle(color: context.fy.text3)),
       ]),
