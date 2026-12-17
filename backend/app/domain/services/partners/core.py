@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 from uuid import UUID
@@ -383,7 +383,7 @@ async def balances(db: AsyncSession, partner_id) -> dict:
         s = slot(c)
         total = Decimal(str(total or 0))
         s["available"] += total
-        if kind in ("commission", "reversal"):
+        if kind in ("commission", "reversal", "gift"):
             s["earned"] += total
     pend = (await db.execute(select(PartnerReferral).where(
         PartnerReferral.partner_id == partner_id, PartnerReferral.status == "pending_review"))).scalars().all()
@@ -479,7 +479,8 @@ async def request_payout(db: AsyncSession, partner_id, *, amount_usd, account_id
         acc = await bank_account(db, partner)
     if acc is None:
         raise PartnerError("اختر حساب الاستلام", 400, "payout_account_missing", "Choose a receiving account")
-    m = config.method(cfg, acc.method)
+    m = ({"id": BANK_TEXT, "ar": acc.provider_name, "en": acc.provider_name}
+         if acc.method == BANK_TEXT else config.method(cfg, acc.method))
     if m is None or not m.get("enabled", True):
         raise PartnerError("وسيلة الاستلام هذه غير متاحة حالياً، اختر حساباً آخر", 400, "payout_method_closed",
                            "This receiving method is not available now; choose another account")
@@ -654,32 +655,127 @@ def payout_view(p: PartnerPayout, *, admin: bool = False) -> dict:
     return out
 
 
+BANK_TEXT = "bank"   # payout_method of a bank typed by the administration (owner 17-12)
+
+
+def bank_label(p: Partner, cfg: Optional[dict] = None, locale: str = "ar") -> Optional[str]:
+    """The marketer's bank as people read it: the name the administration
+    typed, else the label of an older fixed choice (Jaib / Al-Kuraimi)."""
+    if p.bank_name:
+        return p.bank_name
+    if not p.payout_method:
+        return None
+    m = config.method(cfg or {"payout_methods": config.DEFAULTS["payout_methods"]}, p.payout_method) or {}
+    return m.get("en" if locale.startswith("en") else "ar") or p.payout_method
+
+
 async def bank_account(db: AsyncSession, partner: Partner) -> Optional[PartnerAccount]:
     """The marketer's one receiving account (kept in step with his bank)."""
-    if not partner.payout_method or not partner.payout_account_no:
+    if not partner.payout_method:
         return (await db.execute(select(PartnerAccount).where(
             PartnerAccount.partner_id == partner.id, PartnerAccount.deleted.is_(False))
             .order_by(PartnerAccount.is_default.desc(), PartnerAccount.created_at.desc()).limit(1))).scalar_one_or_none()
     cfg = await config.load(db)
-    m = config.method(cfg, partner.payout_method) or {}
+    name = bank_label(partner, cfg) or partner.payout_method
+    acct = partner.payout_account_no or ""
     rows = (await db.execute(select(PartnerAccount).where(
         PartnerAccount.partner_id == partner.id, PartnerAccount.deleted.is_(False)))).scalars().all()
     keep = None
     for a in rows:
-        if (keep is None and a.method == partner.payout_method and a.account_no == partner.payout_account_no
-                and a.holder_name == (partner.payout_holder or partner.full_name)):
+        if (keep is None and a.method == partner.payout_method and a.account_no == acct
+                and a.provider_name == name and a.holder_name == (partner.payout_holder or partner.full_name)):
             keep = a
         else:
             a.deleted, a.is_default = True, False
     if keep is None:
-        keep = PartnerAccount(partner_id=partner.id, method=partner.payout_method,
-                              provider_name=m.get("ar") or partner.payout_method,
+        keep = PartnerAccount(partner_id=partner.id, method=partner.payout_method, provider_name=name,
                               holder_name=partner.payout_holder or partner.full_name,
-                              account_no=partner.payout_account_no, is_default=True)
+                              account_no=acct, is_default=True)
         db.add(keep)
         await db.flush()
     keep.is_default = True
     return keep
+
+
+async def give_gift(db: AsyncSession, partner: Partner, *, amount, currency: str, message: Optional[str],
+                    idem_key: str, actor: Optional[str] = None) -> PartnerLedger:
+    """A reward from the administration: added to his balance in one of his
+    bank's currencies, with a note of thanks (owner 17-12)."""
+    c = clean_currency(currency)
+    if c not in await wallet_currencies(db, partner.id):
+        raise PartnerError("هذه العملة غير موجودة في بنك المسوق", 400, "currency_not_in_bank",
+                           "This currency is not in the marketer's bank")
+    try:
+        value = config.money(Decimal(str(amount)), c)
+    except Exception:  # noqa: BLE001
+        raise PartnerError("المبلغ غير صالح", 400, "bad_amount", "Invalid amount")
+    if value <= 0:
+        raise PartnerError("المبلغ غير صالح", 400, "bad_amount", "Invalid amount")
+    key = f"gift:{partner.id}:{(idem_key or '').strip()[:80]}"
+    old = (await db.execute(select(PartnerLedger).where(PartnerLedger.idem_key == key))).scalar_one_or_none()
+    if old is not None:
+        return old
+    note = " ".join((message or "").split())[:500] or None
+    await _ledger(db, partner_id=partner.id, entry_type="gift", amount=value, currency=c,
+                  idem_key=key, note=note)
+    row = (await db.execute(select(PartnerLedger).where(PartnerLedger.idem_key == key))).scalar_one()
+    amt = _fmt(value, c)
+    await notify.add(db, partner, "gift",
+                     ar=(f"🎁 مكافأة من إدارة FYONA {amt}", note or "شكراً لجهودك المميزة معنا."),
+                     en=(f"🎁 A reward from FYONA {amt}", note or "Thank you for your great work with us."),
+                     data={"amount": str(value), "currency": c, "message": note or "",
+                           "gift_id": str(row.id), "by": actor or ""})
+    return row
+
+
+# ── the agreement's end date: reminders (owner 17-12) ──
+
+CONTRACT_STAGES = ((30, "30"), (23, "23"), (7, "7"))
+
+
+def contract_stage(days_left: int) -> Optional[str]:
+    """The latest reminder due: a month before, a week later, a week before."""
+    due = None
+    for days, key in CONTRACT_STAGES:
+        if days_left <= days:
+            due = key
+    return due
+
+
+async def contract_tick(db: AsyncSession, today: Optional[date] = None) -> list[tuple[Partner, str, int]]:
+    """Mark the reminders that became due; the marketer hears the last one.
+    Returns (partner, stage, days_left) for every reminder marked now."""
+    today = today or now().date()
+    rows = (await db.execute(select(Partner).where(
+        Partner.status == "approved", Partner.agreement_expires_on.isnot(None),
+        Partner.agreement_expires_on <= today + timedelta(days=30)))).scalars().all()
+    fired = []
+    for p in rows:
+        left = (p.agreement_expires_on - today).days
+        stage = contract_stage(left)
+        if stage is None:
+            continue
+        sent = json.loads(p.contract_alerts or "{}")
+        if stage in sent:
+            continue
+        stamp = now().isoformat()
+        for _days, key in CONTRACT_STAGES:   # an earlier, skipped reminder is not sent late
+            sent.setdefault(key, stamp)
+            if key == stage:
+                break
+        p.contract_alerts = json.dumps(sent)
+        fired.append((p, stage, left))
+        if stage == "7":
+            end = p.agreement_expires_on.isoformat()
+            await notify.add(db, p, "contract_expiring",
+                             ar=("اتفاقيتك مع FYONA قاربت على الانتهاء",
+                                 f"تنتهي اتفاقيتك التسويقية مع شركة FYONA بتاريخ {end}. "
+                                 "يرجى زيارة الشركة لتجديدها."),
+                             en=("Your FYONA agreement ends soon",
+                                 f"Your marketing agreement with FYONA ends on {end}. "
+                                 "Please visit the company to renew it."),
+                             data={"expires_on": end})
+    return fired
 
 
 def partner_view(p: Partner) -> dict:
@@ -687,12 +783,13 @@ def partner_view(p: Partner) -> dict:
         "id": str(p.id), "full_name": p.full_name, "phone": p.phone_e164, "status": p.status,
         "code": p.code, "reject_reason": p.reject_reason, "suspend_reason": p.suspend_reason,
         "locale": p.locale,
-        "bank": {"method": p.payout_method, "account_no": p.payout_account_no,
+        "bank": {"method": p.payout_method, "name": bank_label(p), "account_no": p.payout_account_no,
                  "holder_name": p.payout_holder or p.full_name} if p.payout_method else None,
         "display_currency": p.display_currency or "USD",
         "min_payout_usd": str(p.min_payout_usd) if p.min_payout_usd is not None else None,
         "rate_mobile": format(p.rate_mobile.normalize(), "f") if p.rate_mobile is not None else None,
         "rate_desktop": format(p.rate_desktop.normalize(), "f") if p.rate_desktop is not None else None,
+        "agreement_expires_on": p.agreement_expires_on.isoformat() if p.agreement_expires_on else None,
         "created_at": p.created_at.isoformat() if p.created_at else None,
         "approved_at": p.approved_at.isoformat() if p.approved_at else None,
     }

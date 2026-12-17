@@ -122,9 +122,35 @@ def main() -> int:
     check("control: pending marketer listed", any(i["id"] == pid for i in items), r.text[:300])
     check("control: read-only staff cannot approve",
           c.post(f"{CONTROL}/partners/{pid}/approve", headers=HV, json={}).status_code == 403)
+    # Owner 17-12: two pictures of the signed agreement before any approval.
+    APPROVE = {"bank_name": "بنك التضامن", "account_no": "500600", "agreement_expires_on": "2028-01-31"}
+    r = c.post(f"{CONTROL}/partners/{pid}/approve", headers=H, json=APPROVE)
+    check("control: no approval before the two agreement pictures", r.status_code == 409, r.text[:200])
+    jpg = b"\xff\xd8\xff\xe0" + secrets.token_bytes(600) + b"\xff\xd9"
+    up = [c.post(f"{USERS}/partners/me/documents", headers=PH, data={"slot": str(i)},
+                 files={"file": (f"a{i}.jpg", jpg, "image/jpeg")}) for i in (1, 2)]
+    check("marketer: uploads the agreement's two pictures", all(x.status_code == 200 for x in up)
+          and len(data(up[-1])["items"]) == 2, up[-1].text[:200])
+    bad = c.post(f"{USERS}/partners/me/documents", headers=PH, data={"slot": "1"},
+                 files={"file": ("x.pdf", b"%PDF-1.4 hello", "application/pdf")})
+    check("marketer: only pictures are accepted", bad.status_code == 415, bad.text[:200])
+    check("marketer: /me counts the pictures", data(c.get(f"{USERS}/partners/me", headers=PH)).get("documents") == 2)
     r = c.post(f"{CONTROL}/partners/{pid}/approve", headers=H, json={})
+    check("control: approval asks for the bank typed by hand", r.status_code == 422, r.text[:200])
+    r = c.post(f"{CONTROL}/partners/{pid}/approve", headers=H, json=APPROVE)
     code = (data(r) or {}).get("code")
     check("control: approve gives a permanent code", r.status_code == 200 and bool(code), r.text[:300])
+    got = data(r) or {}
+    check("control: typed bank + agreement date kept", (got.get("bank") or {}).get("name") == "بنك التضامن"
+          and got.get("agreement_expires_on") == "2028-01-31", r.text[:300])
+    doc = c.get(f"{CONTROL}/partners/{pid}/documents/2", headers=H)
+    check("control: the agreement picture opens any time", doc.status_code == 200 and doc.content == jpg)
+    det = data(c.get(f"{CONTROL}/partners/{pid}", headers=H)) or {}
+    check("control: marketer file lists 2 documents + USD bank", len(det.get("documents") or []) == 2
+          and det.get("currencies") == ["USD"], json.dumps(det)[:300])
+    late = c.post(f"{USERS}/partners/me/documents", headers=PH, data={"slot": "1"},
+                  files={"file": ("a.jpg", jpg, "image/jpeg")})
+    check("marketer: documents are frozen after the decision", late.status_code == 409)
     r2 = c.post(f"{CONTROL}/partners/{pid}/approve", headers=H, json={})
     check("control: approving again keeps the same code", (data(r2) or {}).get("code") == code, r2.text[:200])
     me = data(c.get(f"{USERS}/partners/me", headers=PH))
@@ -208,26 +234,24 @@ def main() -> int:
     old_min = cfg["min_payout_usd"]
     # This marketer's own limit (the programme default stays as it is).
     r = c.put(f"{CONTROL}/partners/{pid}/settings", headers=H, json={
-        "min_payout_usd": 2, "payout_method": "jaib", "account_no": "777000111", "holder_name": "اختبار E2E"})
+        "min_payout_usd": 2, "bank_name": "بنك الكريمي", "account_no": "777000111", "holder_name": "اختبار E2E"})
     got = data(r) or {}
     check("control: this marketer's payout limit = 2 USD", r.status_code == 200
           and float(got.get("balances", {}).get("min_payout_usd") or 0) == 2.0, r.text[:300])
     check("control: programme default unchanged", float(data(c.get(f"{CONTROL}/partners/settings", headers=H))["min_payout_usd"]) == float(old_min))
     try:
         acc = data(c.get(f"{USERS}/partners/accounts", headers=PH)) or {}
-        check("marketer: his one bank is Jaib 777000111",
-              (acc.get("bank") or {}).get("method") == "jaib" and acc["bank"]["account_no"] == "777000111", json.dumps(acc))
+        check("marketer: his one bank is the typed «بنك الكريمي» 777000111",
+              (acc.get("bank") or {}).get("name") == "بنك الكريمي" and acc["bank"]["account_no"] == "777000111", json.dumps(acc))
         check("marketer: the commission currency joined his bank by itself", "USD" in (acc.get("currencies") or []), json.dumps(acc))
-        w = c.post(f"{USERS}/partners/wallets", headers=PH, json={"currency": "SAR"})
-        check("marketer: adds a currency (SAR)", w.status_code == 200 and "SAR" in data(w)["currencies"], w.text[:200])
-        check("marketer: an empty currency can be removed", c.delete(f"{USERS}/partners/wallets/SAR", headers=PH).status_code == 200)
-        check("marketer: a currency with money cannot be removed", c.delete(f"{USERS}/partners/wallets/USD", headers=PH).status_code == 400)
-        check("marketer: a bad currency is refused", c.post(f"{USERS}/partners/wallets", headers=PH, json={"currency": "X1"}).status_code >= 400)
+        check("marketer: cannot add a currency by hand (owner 17-12)",
+              c.post(f"{USERS}/partners/wallets", headers=PH, json={"currency": "SAR"}).status_code in (404, 405))
         dc = c.put(f"{USERS}/partners/me/display-currency", headers=PH, json={"currency": "SAR"})
+        check("marketer: totals only in a currency of his bank", dc.status_code == 400, dc.text[:200])
+        dc = c.put(f"{USERS}/partners/me/display-currency", headers=PH, json={"currency": "USD"})
         disp = (data(dc) or {}).get("balances", {}).get("display") or {}
-        check("marketer: totals shown in ONE chosen currency (SAR)", dc.status_code == 200 and disp.get("currency") == "SAR"
-              and float(disp.get("earned") or 0) > 5.0, dc.text[:300])
-        c.put(f"{USERS}/partners/me/display-currency", headers=PH, json={"currency": "USD"})
+        check("marketer: totals in his chosen currency (USD)", dc.status_code == 200 and disp.get("currency") == "USD"
+              and float(disp.get("earned") or 0) > 0, dc.text[:300])
         r = c.put(f"{CONTROL}/partners/{pid}/settings", headers=H, json={"rate_mobile": 20, "rate_desktop": 7})
         rates = (data(c.get(f"{USERS}/partners/me", headers=PH)) or {}).get("rates") or {}
         check("control: this marketer's phone 20% / computer 7%", r.status_code == 200
@@ -290,8 +314,48 @@ def main() -> int:
         check("marketer: report between two dates", rep is not None and "totals" in json.dumps(rep), json.dumps(rep)[:200])
         cust = data(c.get(f"{USERS}/partners/customers", headers=PH, params={"product": "mobile"}))
         check("marketer: mobile customers list", len((cust or {}).get("items") or []) >= 1, json.dumps(cust)[:200])
+        # ── reward (owner 17-12): found by number, paid in one of his currencies ──
+        lk = data(c.get(f"{CONTROL}/partners/lookup", headers=H, params={"q": phone[-9:]})) or {}
+        hit = [i for i in lk.get("items") or [] if i["id"] == pid]
+        check("control: marketer found by his number with his currencies", bool(hit) and hit[0]["currencies"] == ["USD"],
+              json.dumps(lk)[:300])
+        before = float(data(c.get(f"{USERS}/partners/me", headers=PH))["balances"]["usd"]["available"])
+        g = c.post(f"{CONTROL}/partners/{pid}/gift", headers=H, json={"amount": 3, "currency": "USD",
+                   "message": "شكراً لجهودك", "idem_key": "e2e-gift-" + run})
+        g2 = c.post(f"{CONTROL}/partners/{pid}/gift", headers=H, json={"amount": 3, "currency": "USD",
+                    "message": "شكراً لجهودك", "idem_key": "e2e-gift-" + run})
+        after = float(data(c.get(f"{USERS}/partners/me", headers=PH))["balances"]["usd"]["available"])
+        check("control: reward added once (+3 USD)", g.status_code == 200 and g2.status_code == 200
+              and abs(after - before - 3) < 0.001, f"{before} → {after} {g.text[:200]}")
+        check("control: reward refused in a currency outside his bank",
+              c.post(f"{CONTROL}/partners/{pid}/gift", headers=H, json={"amount": 1, "currency": "SAR",
+                     "idem_key": "e2e-gift-x-" + run}).status_code == 400)
+        notes = data(c.get(f"{USERS}/partners/notifications", headers=PH)) or {}
+        gift_note = [n for n in notes.get("items") or [] if n.get("kind") == "gift"]
+        check("marketer: reward notification with the thanks note", bool(gift_note)
+              and "شكراً لجهودك" in gift_note[0].get("body", ""), json.dumps(notes)[:300])
     finally:
         pass
+
+    # ── agreement end date: a week left → last reminder to admin + marketer (owner 17-12) ──
+    soon = (datetime.now(timezone.utc) + timedelta(days=6)).date().isoformat()
+    r = c.put(f"{CONTROL}/partners/{pid}/settings", headers=H, json={"agreement_expires_on": soon})
+    check("control: agreement date updated", r.status_code == 200 and data(r)["partner"]["agreement_expires_on"] == soon, r.text[:200])
+    t_end = time.time() + 150
+    note = alert = None
+    while time.time() < t_end and not (note and alert):
+        time.sleep(8)
+        items = (data(c.get(f"{USERS}/partners/notifications", headers=PH)) or {}).get("items") or []
+        note = note or next((n for n in items if n.get("kind") == "contract_expiring"), None)
+        alert = alert or sqlite3.connect(CONTROL_DB).execute(
+            "SELECT title FROM alerts WHERE link=? AND kind='partner_contract'", (f"partner:{pid}",)).fetchone()
+    check("marketer: told to visit the company to renew", bool(note) and "تجديد" in (note or {}).get("body", ""), str(note))
+    check("control: last agreement reminder for the administration", bool(alert) and "تنبيه أخير" in alert[0], str(alert))
+    time.sleep(6)
+    pushes = sqlite3.connect(CONTROL_DB).execute(
+        "SELECT COUNT(*), SUM(sent_at IS NOT NULL AND (error IS NULL OR error='device removed')), SUM(error IS NULL AND sent_at IS NOT NULL) "
+        "FROM outbox WHERE channel='fcm' AND ts > ?", (time.time() - 900,)).fetchone()
+    check("control: admin pushes really sent (FCM)", pushes[0] > 0 and pushes[0] == pushes[1] and pushes[2] > 0, str(pushes))
 
     # ── suspension ──
     r = c.post(f"{CONTROL}/partners/{pid}/suspend", headers=H, json={"reason": "اختبار الإيقاف"})

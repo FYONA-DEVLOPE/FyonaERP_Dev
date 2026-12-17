@@ -312,3 +312,27 @@ def test_only_real_currency_codes_join_a_bank():
     for bad in ("", "US", "X1", "USDOLLAR", "YER_X", "../USD"):
         with pytest.raises(core.PartnerError):
             core.clean_currency(bad)
+
+
+def test_agreement_reminders_a_month_three_weeks_and_a_week_before():
+    from app.domain.services.partners import core
+
+    assert core.contract_stage(45) is None
+    assert core.contract_stage(31) is None
+    assert core.contract_stage(30) == "30"
+    assert core.contract_stage(24) == "30"
+    assert core.contract_stage(23) == "23"
+    assert core.contract_stage(8) == "23"
+    assert core.contract_stage(7) == "7"
+    assert core.contract_stage(0) == "7"
+    assert core.contract_stage(-3) == "7"
+
+
+def test_marketer_sounds_are_his_own_except_money():
+    from app.domain.services.partners import notify
+
+    assert notify.sound_of("referral_approved") == notify.sound_of("gift") == "money"
+    assert notify.RES["money"] == "money"
+    assert {notify.RES[k] for k in ("review", "reject", "general")} == {"p_review", "p_reject", "p_notify"}
+    assert notify.CHANNEL["review"].endswith("_v2") and notify.CHANNEL["reject"].endswith("_v2")
+    assert notify.sound_of("contract_expiring") == "general"

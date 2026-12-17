@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import uuid as uuid_lib
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 from uuid import UUID
@@ -24,11 +25,12 @@ from app.api.deps import require_admin_perm
 from app.api.responses import ok
 from app.core.database import get_db
 from app.core.logging import get_logger
-from app.domain.entities.partner_entities import (Partner, PartnerLedger, PartnerPayout,
+from app.domain.entities.partner_entities import (Partner, PartnerDocument, PartnerLedger, PartnerPayout,
                                                   PartnerReferral)
 from app.domain.services.partners import config, core, hooks, notify
 
-from .partners import _day_range, receipt_file, receipts_dir
+from .partners import (_day_range, agreement_file, document_view, documents_of, receipt_file,
+                       receipts_dir)
 
 logger = get_logger("admin_partners")
 router = APIRouter(prefix="/admin/partners", tags=["Admin - FYONA Partners"])
@@ -100,11 +102,20 @@ async def list_partners(status: Optional[str] = None, q: Optional[str] = None,
                                       .group_by(PartnerReferral.partner_id))).all())
         for v in items:
             v["customers"] = int(cust.get(UUID(v["id"]), 0))
+        docs = dict((await db.execute(select(PartnerDocument.partner_id, func.count())
+                                      .where(PartnerDocument.partner_id.in_(ids))
+                                      .group_by(PartnerDocument.partner_id))).all())
+        for v in items:
+            v["documents"] = int(docs.get(UUID(v["id"]), 0))
+    soon = core.now().date() + timedelta(days=30)
+    expiring = (await db.execute(select(func.count()).where(
+        Partner.status == "approved", Partner.agreement_expires_on.isnot(None),
+        Partner.agreement_expires_on <= soon))).scalar() or 0
     open_payouts = (await db.execute(select(func.count()).where(
         PartnerPayout.status.in_(core.OPEN_PAYOUT)))).scalar() or 0
     return ok({"items": items, "summary": {k: int(by_status.get(k, 0))
                                            for k in ("pending", "approved", "rejected", "suspended")},
-               "open_payouts": int(open_payouts)})
+               "open_payouts": int(open_payouts), "expiring": int(expiring)})
 
 
 @router.get("/settings")
@@ -147,7 +158,24 @@ async def feed(after: Optional[datetime] = None, db: AsyncSession = Depends(get_
                              .join(Partner, Partner.id == PartnerPayout.partner_id)
                              .where(PartnerPayout.created_at > after)
                              .order_by(PartnerPayout.created_at).limit(200))).all()
+    # Agreement reminders marked since `after` (a month, three weeks, a week).
+    contracts = []
+    for p in (await db.execute(select(Partner).where(Partner.contract_alerts.isnot(None)))).scalars().all():
+        fresh = []
+        for stage, stamp in json.loads(p.contract_alerts or "{}").items():
+            try:
+                if datetime.fromisoformat(stamp) > after:
+                    fresh.append((int(stage), stage, stamp))
+            except (TypeError, ValueError):
+                continue
+        if fresh and p.agreement_expires_on:
+            # Reminders skipped together (a date set close to its end) = only the latest.
+            _days, stage, stamp = min(fresh)
+            contracts.append({"partner": core.partner_view(p), "stage": stage, "at": stamp,
+                              "expires_on": p.agreement_expires_on.isoformat(),
+                              "days_left": (p.agreement_expires_on - core.now().date()).days})
     return ok({
+        "contracts": contracts,
         "registrations": [core.partner_view(p) for p in regs],
         "payouts": [{**core.payout_view(x, admin=True), "partner_name": n, "partner_phone": ph}
                     for x, n, ph in pays],
@@ -157,7 +185,89 @@ async def feed(after: Optional[datetime] = None, db: AsyncSession = Depends(get_
 
 @router.post("/reconcile")
 async def reconcile(db: AsyncSession = Depends(get_db), _=Depends(WRITE)):
-    return ok(await hooks.reconcile(db))
+    out = await hooks.reconcile(db)
+    # FYONA Control calls this every minute: the agreement reminders ride on it.
+    try:
+        fired = await core.contract_tick(db)
+        await _commit(db)
+        out = {**(out or {}), "contract_reminders": len(fired)}
+    except Exception as exc:  # noqa: BLE001 - reminders never break reconciling
+        await db.rollback()
+        notify.discard(db)
+        logger.warning("partner_contract_tick_failed", error=str(exc))
+    return ok(out)
+
+
+# ── lookup by number, rewards ──
+
+@router.get("/lookup")
+async def lookup(q: str = Query(..., min_length=2, max_length=40), db: AsyncSession = Depends(get_db),
+                 _=Depends(READ)):
+    """A marketer by his phone number or his code (the reward form)."""
+    raw = q.strip()
+    digits = "".join(ch for ch in raw if ch.isdigit())
+    conds = [Partner.code == raw.upper()]
+    if len(digits) >= 6:
+        conds.append(Partner.phone_e164.like(f"%{digits[-9:]}"))
+    rows = (await db.execute(select(Partner).where(or_(*conds)).limit(5))).scalars().all()
+    items = []
+    for p in rows:
+        items.append({**core.partner_view(p), "currencies": await core.wallet_currencies(db, p.id)})
+    return ok({"items": items})
+
+
+class GiftIn(BaseModel):
+    amount: Decimal = Field(..., gt=0, max_digits=16, decimal_places=4)
+    currency: str = Field(..., min_length=3, max_length=10)
+    message: Optional[str] = Field(None, max_length=500)
+    idem_key: str = Field(..., min_length=6, max_length=80)
+    actor: Optional[str] = None
+
+
+@router.post("/{partner_id}/gift")
+async def gift(partner_id: str, body: GiftIn, db: AsyncSession = Depends(get_db), _=Depends(WRITE)):
+    p = await _partner(db, partner_id, lock=True)
+    if p.status != "approved":
+        raise HTTPException(409, detail="المكافآت للمسوقين المعتمدين فقط")
+    try:
+        row = await core.give_gift(db, p, amount=body.amount, currency=body.currency, message=body.message,
+                                   idem_key=body.idem_key, actor=body.actor)
+    except core.PartnerError as exc:
+        await db.rollback()
+        notify.discard(db)
+        _err(exc)
+    await _commit(db)
+    return ok({"gift": {"id": str(row.id), "amount": str(row.amount), "currency": row.currency,
+                        "message": row.note}, "balances": await core.balances(db, p.id)})
+
+
+@router.get("/{partner_id}/gifts")
+async def gifts(partner_id: str, db: AsyncSession = Depends(get_db), _=Depends(READ)):
+    p = await _partner(db, partner_id)
+    rows = (await db.execute(select(PartnerLedger).where(PartnerLedger.partner_id == p.id,
+                                                         PartnerLedger.entry_type == "gift")
+                             .order_by(PartnerLedger.created_at.desc()).limit(100))).scalars().all()
+    return ok({"items": [{"id": str(r.id), "amount": str(r.amount), "currency": r.currency, "message": r.note,
+                          "created_at": r.created_at.isoformat()} for r in rows]})
+
+
+# ── the signed agreement (two pictures) ──
+
+@router.get("/{partner_id}/documents")
+async def documents(partner_id: str, db: AsyncSession = Depends(get_db), _=Depends(READ)):
+    p = await _partner(db, partner_id)
+    return ok({"items": [document_view(d) for d in await documents_of(db, p.id)]})
+
+
+@router.get("/{partner_id}/documents/{slot}")
+async def document_file(partner_id: str, slot: int, db: AsyncSession = Depends(get_db), _=Depends(READ)):
+    p = await _partner(db, partner_id)
+    for d in await documents_of(db, p.id):
+        if d.slot == slot:
+            full = agreement_file(d.file_name)
+            if full:
+                return FileResponse(full, media_type=d.mime, headers={"Cache-Control": "private, no-store"})
+    raise HTTPException(404, detail="المستند غير موجود")
 
 
 class NotifyIn(BaseModel):
@@ -391,7 +501,11 @@ async def get_partner(partner_id: str, db: AsyncSession = Depends(get_db), _=Dep
             PartnerReferral.organization_id))).where(PartnerReferral.partner_id == p.id,
                                                      PartnerReferral.product == product,
                                                      PartnerReferral.status == "approved"))).scalar() or 0)
+    gifts = (await db.execute(select(func.count()).where(PartnerLedger.partner_id == p.id,
+                                                         PartnerLedger.entry_type == "gift"))).scalar() or 0
     return ok({"partner": core.partner_view(p), "balances": await core.balances(db, p.id),
+               "documents": [document_view(d) for d in await documents_of(db, p.id)],
+               "currencies": await core.wallet_currencies(db, p.id), "gifts": int(gifts),
                "operations": {k: int(counts.get(k, 0)) for k in ("pending_review", "approved", "rejected", "refunded")},
                "customers": customers, "decided_by": p.decided_by,
                "decided_at": p.decided_at.isoformat() if p.decided_at else None,
@@ -411,9 +525,24 @@ class PartnerSettingsIn(BaseModel):
     rate_mobile: Optional[Decimal] = Field(None, ge=-1, le=100, max_digits=6, decimal_places=3)
     rate_desktop: Optional[Decimal] = Field(None, ge=-1, le=100, max_digits=6, decimal_places=3)
     payout_method: Optional[str] = Field(None, max_length=32)
+    # Owner 17-12: the bank is typed by the administration.
+    bank_name: Optional[str] = Field(None, max_length=120)
     account_no: Optional[str] = Field(None, max_length=64)
     holder_name: Optional[str] = Field(None, max_length=120)
+    agreement_expires_on: Optional[date] = None
     actor: Optional[str] = None
+
+
+def _typed_bank(p: Partner, bank_name: Optional[str], account_no: Optional[str], holder: Optional[str]) -> None:
+    name = " ".join((bank_name or "").split())[:120]
+    if len(name) < 2:
+        raise HTTPException(422, detail="اكتب اسم البنك")
+    no = "".join((account_no or "").split())[:64]
+    if no and not re.match(r"^[0-9A-Za-z+\-]{3,64}$", no):
+        raise HTTPException(422, detail="رقم الحساب غير صالح")
+    p.payout_method, p.bank_name = core.BANK_TEXT, name
+    p.payout_account_no = no or None
+    p.payout_holder = " ".join((holder or "").split())[:120] or p.payout_holder or p.full_name
 
 
 @router.put("/{partner_id}/settings")
@@ -434,7 +563,13 @@ async def partner_settings(partner_id: str, body: PartnerSettingsIn, db: AsyncSe
         if v is not None:
             setattr(p, field, None if v < 0 else v)
             changed.append("rate")
-    if body.payout_method or body.account_no:
+    if body.bank_name:
+        _typed_bank(p, body.bank_name, body.account_no if body.account_no is not None else p.payout_account_no,
+                    body.holder_name)
+        await core.bank_account(db, p)
+        await core.ensure_wallet(db, p.id, "USD")
+        changed.append("bank")
+    elif body.payout_method or body.account_no:
         try:
             bank = await _clean_bank(db, body.payout_method or p.payout_method or "", body.account_no or p.payout_account_no or "",
                                      body.holder_name if body.holder_name is not None else p.payout_holder, p.full_name)
@@ -442,12 +577,17 @@ async def partner_settings(partner_id: str, body: PartnerSettingsIn, db: AsyncSe
             _err(exc)
         for k, v in bank.items():
             setattr(p, k, v)
+        p.bank_name = None
         await core.bank_account(db, p)
         changed.append("bank")
+    if body.agreement_expires_on is not None and body.agreement_expires_on != p.agreement_expires_on:
+        p.agreement_expires_on = body.agreement_expires_on
+        p.contract_alerts = None       # a renewed agreement starts its reminders again
+        changed.append("agreement")
     if changed:
         cfg = await config.load(db)
         lim = core.effective_min_usd(cfg, p)
-        m = config.method(cfg, p.payout_method or "") or {}
+        bank = core.bank_label(p, cfg) or ""
         if "min" in changed:
             await notify.add(db, p, "settings_changed",
                              ar=("تم تحديث حد طلب الصرف", f"يمكنك طلب صرف مستحقاتك عند وصول رصيدك إلى {lim} دولار."),
@@ -460,23 +600,56 @@ async def partner_settings(partner_id: str, body: PartnerSettingsIn, db: AsyncSe
                              en=("Your commission rate was updated", f"Phone subscription: {rm}% — Computer subscription: {rd}%"))
         if "bank" in changed:
             await notify.add(db, p, "settings_changed",
-                             ar=("تم تحديث حساب الاستلام", f"{m.get('ar', p.payout_method)} — {p.payout_account_no}"),
-                             en=("Receiving account updated", f"{m.get('en', p.payout_method)} — {p.payout_account_no}"))
+                             ar=("تم تحديث بنك الاستلام", f"{bank} — {p.payout_account_no or ''}".strip(" —")),
+                             en=("Receiving bank updated", f"{bank} — {p.payout_account_no or ''}".strip(" —")))
+        if "agreement" in changed:
+            end = p.agreement_expires_on.isoformat()
+            await notify.add(db, p, "settings_changed",
+                             ar=("تم تحديث تاريخ اتفاقيتك", f"اتفاقيتك مع FYONA سارية حتى {end}."),
+                             en=("Your agreement date was updated", f"Your agreement with FYONA runs until {end}."))
     await _commit(db)
     return ok({"partner": core.partner_view(p), "balances": await core.balances(db, p.id)})
 
 
+class ApproveIn(BaseModel):
+    reason: Optional[str] = Field(None, max_length=1000)
+    # First approval (owner 17-12): the bank typed by the administration and
+    # the agreement's end date; both kept when reactivating.
+    bank_name: Optional[str] = Field(None, max_length=120)
+    account_no: Optional[str] = Field(None, max_length=64)
+    holder_name: Optional[str] = Field(None, max_length=120)
+    agreement_expires_on: Optional[date] = None
+    actor: Optional[str] = None
+
+
 @router.post("/{partner_id}/approve")
-async def approve_partner(partner_id: str, body: ReasonIn, db: AsyncSession = Depends(get_db), _=Depends(WRITE)):
+async def approve_partner(partner_id: str, body: ApproveIn, db: AsyncSession = Depends(get_db), _=Depends(WRITE)):
     p = await _partner(db, partner_id, lock=True)
     if p.status == "approved":
         return ok(core.partner_view(p))
+    first = p.approved_at is None
+    if first and len(await documents_of(db, p.id)) < 2:
+        raise HTTPException(409, detail="لم يرفع المسوق صورتي مستند الاتفاقية بعد")
+    if body.bank_name:
+        _typed_bank(p, body.bank_name, body.account_no, body.holder_name)
+    elif not p.payout_method:
+        raise HTTPException(422, detail="اكتب اسم البنك المخصص لهذا المسوق")
+    if body.agreement_expires_on is not None:
+        if body.agreement_expires_on <= core.now().date():
+            raise HTTPException(422, detail="تاريخ انتهاء الاتفاقية يجب أن يكون بعد اليوم")
+        if body.agreement_expires_on != p.agreement_expires_on:
+            p.contract_alerts = None
+        p.agreement_expires_on = body.agreement_expires_on
+    elif not p.agreement_expires_on:
+        raise HTTPException(422, detail="حدد تاريخ انتهاء الاتفاقية")
     if not p.code:
         p.code = await core.new_code(db)
-    first = p.approved_at is None
     p.status, p.decided_at, p.decided_by = "approved", datetime.now(timezone.utc), body.actor
     p.approved_at = p.approved_at or p.decided_at
     p.suspend_reason = None
+    await core.bank_account(db, p)
+    # His bank opens in US dollars; other currencies join with their money.
+    await core.ensure_wallet(db, p.id, "USD")
     await notify.add(db, p, "account_approved",
                      ar=("🎉 تم اعتماد حسابك كمسوق" if first else "تم تفعيل حسابك من جديد",
                          f"كودك التسويقي: {p.code} — شاركه مع عملائك عند الاشتراك."),
@@ -525,4 +698,4 @@ async def reactivate_partner(partner_id: str, body: ReasonIn, db: AsyncSession =
     p = await _partner(db, partner_id)
     if p.status not in ("suspended", "rejected"):
         raise HTTPException(409, detail="الحساب ليس موقوفاً")
-    return await approve_partner(partner_id, body, db)
+    return await approve_partner(partner_id, ApproveIn(reason=body.reason, actor=body.actor), db)

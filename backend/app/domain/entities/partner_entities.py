@@ -18,7 +18,7 @@ Money rules
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import (Boolean, Column, DateTime, ForeignKey, Index, Integer, Numeric, String,
+from sqlalchemy import (Boolean, Column, Date, DateTime, ForeignKey, Index, Integer, Numeric, String,
                         Text, UniqueConstraint)
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 
@@ -66,6 +66,28 @@ class Partner(Base):
     # one for phone subscriptions, one for computer subscriptions.
     rate_mobile = Column(Numeric(7, 3))
     rate_desktop = Column(Numeric(7, 3))
+    # Owner 17-12: the bank is typed by the administration on approval
+    # (payout_method = "bank"); the agreement has an end date, and the
+    # contract reminders already sent are kept as JSON {"30": iso, …}.
+    bank_name = Column(String(120))
+    agreement_expires_on = Column(Date)
+    contract_alerts = Column(Text)
+
+
+class PartnerDocument(Base):
+    """The signed agreement: two pictures uploaded by the marketer while his
+    sign-up waits; kept for the administration (files in partner_private)."""
+    __tablename__ = "partner_documents"
+    __table_args__ = (UniqueConstraint("partner_id", "slot", name="uq_partner_document_slot"),)
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    partner_id = Column(PG_UUID(as_uuid=True), ForeignKey("partners.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    slot = Column(Integer, nullable=False)          # 1 | 2
+    file_name = Column(String(120), nullable=False)
+    mime = Column(String(40), nullable=False)
+    size = Column(Integer, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
 class PartnerDevice(Base):
@@ -124,7 +146,7 @@ class PartnerLedger(Base):
     id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     partner_id = Column(PG_UUID(as_uuid=True), ForeignKey("partners.id", ondelete="RESTRICT"),
                         nullable=False)
-    entry_type = Column(String(20), nullable=False)  # commission|reversal|payout_hold|payout_release
+    entry_type = Column(String(20), nullable=False)  # commission|reversal|payout_hold|payout_release|gift
     amount = Column(MONEY, nullable=False)           # signed
     currency = Column(String(10), nullable=False)
     referral_id = Column(PG_UUID(as_uuid=True), nullable=True)
@@ -214,7 +236,7 @@ class PartnerWallet(Base):
 
 
 ALL_TABLES = (Partner, PartnerDevice, PartnerReferral, PartnerLedger, PartnerAccount,
-              PartnerPayout, PartnerNotification, PartnerSetting, PartnerWallet)
+              PartnerPayout, PartnerNotification, PartnerSetting, PartnerWallet, PartnerDocument)
 
 # Columns added after the first test build (16-12b): ``ADD COLUMN IF NOT
 # EXISTS`` on servers whose tables already exist.
@@ -226,4 +248,7 @@ PARTNER_COLUMNS = (
     ("min_payout_usd", "NUMERIC(20, 2)"),
     ("rate_mobile", "NUMERIC(7, 3)"),
     ("rate_desktop", "NUMERIC(7, 3)"),
+    ("bank_name", "VARCHAR(120)"),
+    ("agreement_expires_on", "DATE"),
+    ("contract_alerts", "TEXT"),
 )

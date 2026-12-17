@@ -19,7 +19,7 @@ from decimal import Decimal
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from app.core.jwt_compat import ExpiredSignatureError, JWTError, jwt
 from pydantic import BaseModel, Field
@@ -33,9 +33,8 @@ from app.core.database import get_db
 from app.core.logging import get_logger
 from app.core.rate_limiter import RateLimiter
 from app.core.security import hash_password, verify_password
-from app.domain.entities.partner_entities import (Partner, PartnerDevice, PartnerLedger,
-                                                  PartnerNotification, PartnerPayout,
-                                                  PartnerReferral, PartnerWallet)
+from app.domain.entities.partner_entities import (Partner, PartnerDevice, PartnerDocument,
+                                                  PartnerNotification, PartnerPayout, PartnerReferral)
 from app.domain.services import auth2_service as a2
 from app.domain.services.auth2_service import AuthError
 from app.domain.services.otp import engine
@@ -148,9 +147,10 @@ class RegisterStartIn(BaseModel):
     password: str = Field(..., min_length=8, max_length=128)
     locale: str = Field("ar", max_length=8)
     idempotency_key: Optional[str] = Field(None, max_length=80)
-    # The ONE bank of the marketer (owner 16-12b): Jaib or Al-Kuraimi.
-    payout_method: str = Field(..., min_length=1, max_length=32)
-    account_no: str = Field(..., min_length=3, max_length=64)
+    # Owner 17-12: the bank is typed by the administration when it approves
+    # the marketer; older builds still send one (kept when valid).
+    payout_method: Optional[str] = Field(None, max_length=32)
+    account_no: Optional[str] = Field(None, max_length=64)
     holder_name: Optional[str] = Field(None, max_length=120)
 
 
@@ -225,7 +225,8 @@ async def register_start(body: RegisterStartIn, request: Request, db: AsyncSessi
         if (await db.execute(select(Partner.id).where(Partner.phone_e164 == info.e164))).first():
             raise core.PartnerError("هذا الرقم مسجل كمسوق — سجّل الدخول", 409, "phone_taken",
                                     "This number is already registered — sign in")
-        bank = await _clean_bank(db, body.payout_method, body.account_no, body.holder_name, name)
+        bank = (await _clean_bank(db, body.payout_method, body.account_no or "", body.holder_name, name)
+                if body.payout_method else {})
         ch = await engine.start(
             db, purpose="partner_signup", phone_e164=info.e164, locale=body.locale or "ar",
             ip=_ip(request), idempotency_key=body.idempotency_key, country=info.country,
@@ -407,7 +408,8 @@ async def me(p: Partner = Depends(current_partner), db: AsyncSession = Depends(g
     unread = (await db.execute(select(func.count()).where(
         PartnerNotification.partner_id == p.id, PartnerNotification.read_at.is_(None)))).scalar() or 0
     cfg = await config.load(db)
-    out = {"partner": core.partner_view(p), "unread": int(unread),
+    docs = (await db.execute(select(func.count()).where(PartnerDocument.partner_id == p.id))).scalar() or 0
+    out = {"partner": core.partner_view(p), "unread": int(unread), "documents": int(docs),
            "settings": _public_cfg(cfg),
            # His own commission percent (phone / computer).
            "rates": {"mobile": format(core.rate_of(cfg, p, "mobile", "business").normalize(), "f"),
@@ -533,43 +535,15 @@ class CurrencyIn(BaseModel):
 
 @router.get("/accounts")
 async def accounts(p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
-    """His one bank (set on the sign-up form; changed only by the administration)."""
-    cfg = await config.load(db)
-    m = config.method(cfg, p.payout_method or "") or {}
-    return ok({"bank": {"method": p.payout_method, "method_ar": m.get("ar", p.payout_method),
-                        "method_en": m.get("en", p.payout_method), "account_no": p.payout_account_no,
+    """His one bank (typed by the administration) and its currencies, which
+    join by themselves when a commission or a reward arrives in a new one."""
+    name = core.bank_label(p, await config.load(db), p.locale or "ar")
+    return ok({"bank": {"method": p.payout_method, "name": name, "method_ar": name, "method_en": name,
+                        "account_no": p.payout_account_no,
                         "holder_name": p.payout_holder or p.full_name} if p.payout_method else None,
-               "currencies": await core.wallet_currencies(db, p.id)})
-
-
-@router.post("/wallets")
-async def add_wallet(body: CurrencyIn, p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
-    try:
-        c = core.clean_currency(body.currency)
-    except core.PartnerError as exc:
-        _fail(exc)
-    if len(await core.wallet_currencies(db, p.id)) >= 30:
-        raise HTTPException(400, detail="الحد الأقصى 30 عملة")
-    await core.ensure_wallet(db, p.id, c)
-    await db.commit()
-    return ok({"currencies": await core.wallet_currencies(db, p.id)})
-
-
-@router.delete("/wallets/{currency}")
-async def remove_wallet(currency: str, p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
-    """Only an empty currency leaves (money is never hidden)."""
-    c = (currency or "").upper()
-    used = (await db.execute(select(PartnerLedger.id).where(PartnerLedger.partner_id == p.id,
-                                                            PartnerLedger.currency == c).limit(1))).first()
-    pending = (await db.execute(select(PartnerReferral.id).where(
-        PartnerReferral.partner_id == p.id, PartnerReferral.currency == c,
-        PartnerReferral.status == "pending_review").limit(1))).first()
-    if used or pending:
-        raise HTTPException(400, detail="لا يمكن حذف عملة فيها حركات")
-    await db.execute(PartnerWallet.__table__.delete().where(PartnerWallet.partner_id == p.id,
-                                                             PartnerWallet.currency == c))
-    await db.commit()
-    return ok({"currencies": await core.wallet_currencies(db, p.id)})
+               "currencies": await core.wallet_currencies(db, p.id),
+               "agreement_expires_on": p.agreement_expires_on.isoformat() if p.agreement_expires_on else None,
+               "balances": await core.balances(db, p.id)})
 
 
 @router.put("/me/display-currency")
@@ -580,11 +554,94 @@ async def set_display_currency(body: CurrencyIn, p: Partner = Depends(approved_p
         c = core.clean_currency(body.currency)
     except core.PartnerError as exc:
         _fail(exc)
+    if c != "USD" and c not in await core.wallet_currencies(db, p.id):
+        raise HTTPException(400, detail="هذه العملة غير موجودة في بنكك")
     if await core.usd_rate(c) is None:
         raise HTTPException(400, detail="لا يوجد سعر صرف لهذه العملة")
     p.display_currency = c
     await db.commit()
     return ok({"display_currency": c, "balances": await core.balances(db, p.id)})
+
+
+# ── the signed agreement: two pictures while the sign-up waits (owner 17-12) ──
+
+DOC_MIME = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/heic": ".heic"}
+DOC_MAX = 10 * 1024 * 1024
+
+
+def agreements_dir() -> str:
+    return os.path.join(os.path.dirname(receipts_dir()), "agreements")
+
+
+def agreement_file(name: Optional[str]) -> Optional[str]:
+    if not name or "/" in name or "\\" in name or name.startswith("."):
+        return None
+    full = os.path.join(agreements_dir(), name)
+    return full if os.path.isfile(full) else None
+
+
+def _sniff(head: bytes) -> Optional[str]:
+    if head.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return "image/webp"
+    if head[4:12] in (b"ftypheic", b"ftypheix", b"ftypmif1", b"ftyphevc"):
+        return "image/heic"
+    return None
+
+
+def document_view(d: PartnerDocument) -> dict:
+    return {"id": str(d.id), "slot": d.slot, "mime": d.mime, "size": d.size,
+            "created_at": d.created_at.isoformat() if d.created_at else None}
+
+
+async def documents_of(db: AsyncSession, partner_id) -> list[PartnerDocument]:
+    return list((await db.execute(select(PartnerDocument).where(PartnerDocument.partner_id == partner_id)
+                                  .order_by(PartnerDocument.slot))).scalars().all())
+
+
+@router.get("/me/documents")
+async def my_documents(p: Partner = Depends(current_partner), db: AsyncSession = Depends(get_db)):
+    return ok({"items": [document_view(d) for d in await documents_of(db, p.id)]})
+
+
+@router.post("/me/documents")
+async def upload_document(slot: int = Form(..., ge=1, le=2), file: UploadFile = File(...),
+                          p: Partner = Depends(current_partner), db: AsyncSession = Depends(get_db)):
+    """One page of the signed agreement (slot 1 or 2). Only while the sign-up
+    waits: after the decision the administration keeps what it reviewed."""
+    if p.status != "pending":
+        raise HTTPException(409, detail="لا يمكن تغيير مستندات الاتفاقية بعد مراجعة الطلب")
+    data = await file.read(DOC_MAX + 1)
+    if not data or len(data) > DOC_MAX:
+        raise HTTPException(413, detail="حجم الصورة كبير جداً (الحد 10 ميجابايت)")
+    mime = _sniff(data[:16])
+    if mime is None:
+        raise HTTPException(415, detail="أرفق صورة (JPG أو PNG)")
+    os.makedirs(agreements_dir(), mode=0o700, exist_ok=True)
+    name = f"{p.id}-{slot}-{uuid_lib.uuid4().hex[:10]}{DOC_MIME[mime]}"
+    full = os.path.join(agreements_dir(), name)
+    with open(full, "wb") as fh:
+        fh.write(data)
+    os.chmod(full, 0o600)
+    old = (await db.execute(select(PartnerDocument).where(PartnerDocument.partner_id == p.id,
+                                                          PartnerDocument.slot == slot))).scalar_one_or_none()
+    if old is not None:
+        stale = agreement_file(old.file_name)
+        old.file_name, old.mime, old.size, old.created_at = name, mime, len(data), datetime.now(timezone.utc)
+    else:
+        stale = None
+        db.add(PartnerDocument(partner_id=p.id, slot=slot, file_name=name, mime=mime, size=len(data)))
+    await db.commit()
+    if stale:
+        try:
+            os.remove(stale)
+        except OSError:
+            pass
+    logger.info("partner_document_uploaded", partner_id=str(p.id), slot=slot)
+    return ok({"items": [document_view(d) for d in await documents_of(db, p.id)]})
 
 
 # ── payouts ──

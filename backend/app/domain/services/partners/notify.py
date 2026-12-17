@@ -3,10 +3,14 @@
 The push is sent only AFTER the caller commits (``dispatch``), so a rolled
 back operation never rings a phone. Each kind has its own sound:
 
-* money  — commission added / transfer done (the admin app's money sound)
-* reject — operation or request refused
-* review — operation waiting for review
-* general — everything else
+* money  — commission added / transfer done / reward (the admin's money sound)
+* reject — operation or request refused             (FYONA Partners' own sound)
+* review — operation waiting for review             (FYONA Partners' own sound)
+* general — everything else                         (FYONA Partners' own sound)
+
+Owner 17-12: the review / reject sounds borrowed from the admin app were
+replaced by the marketers' own; Android keeps a channel's sound forever,
+so the new sounds live on new channel ids (…_v2).
 """
 from __future__ import annotations
 
@@ -24,14 +28,16 @@ from app.domain.entities.partner_entities import Partner, PartnerDevice, Partner
 logger = get_logger("partners_notify")
 
 SOUND_OF = {
-    "referral_approved": "money", "payout_paid": "money",
+    "referral_approved": "money", "payout_paid": "money", "gift": "money",
     "referral_rejected": "reject", "referral_refunded": "reject", "payout_rejected": "reject",
     "account_rejected": "reject", "account_suspended": "reject",
     "referral_pending": "review",
 }
-CHANNEL = {"money": "partners_money", "reject": "partners_reject", "review": "partners_review",
-           "general": "partners_general"}
-IOS_SOUND = {"money": "money.wav", "reject": "reject.wav", "review": "review.wav", "general": "default"}
+CHANNEL = {"money": "partners_money", "reject": "partners_reject_v2", "review": "partners_review_v2",
+           "general": "partners_general_v2"}
+# Android raw resource / iOS bundle file of each sound.
+RES = {"money": "money", "reject": "p_reject", "review": "p_review", "general": "p_notify"}
+IOS_SOUND = {k: f"{v}.wav" for k, v in RES.items()}
 
 _PENDING_KEY = "partner_push"
 
@@ -124,7 +130,7 @@ def build_message(token: str, *, kind: str, title: str, body: str, data: dict):
             notification=messaging.AndroidNotification(
                 channel_id=CHANNEL[sound], color="#8E1B32",
                 click_action="FLUTTER_NOTIFICATION_CLICK",
-                **({"sound": sound} if sound != "general" else {}),
+                sound=RES[sound],
             ),
         ),
         apns=messaging.APNSConfig(payload=messaging.APNSPayload(
