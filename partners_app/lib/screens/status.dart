@@ -12,6 +12,7 @@ import '../core/l10n.dart';
 import '../core/push.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
+import '../widgets/fyona_refresh.dart';
 import '../widgets/ui.dart';
 
 /// After sign-up (owner 17-12): first the agreement as two pictures — no
@@ -60,7 +61,7 @@ class _StatusScreenState extends ConsumerState<StatusScreen> with SingleTickerPr
     const color = Fy.danger;
     return Scaffold(
       body: SafeArea(
-        child: RefreshIndicator(
+        child: FyonaRefresh(
           onRefresh: _refresh,
           color: Fy.primary,
           child: ListView(padding: const EdgeInsets.fromLTRB(24, 40, 24, 24), children: [
@@ -317,7 +318,7 @@ class _WaitingRoomState extends ConsumerState<_WaitingRoom> with SingleTickerPro
     final s = ref.watch(sessionProvider).partner;
     return Scaffold(
       body: SafeArea(
-        child: RefreshIndicator(
+        child: FyonaRefresh(
           onRefresh: widget.onRefresh,
           color: Fy.primary,
           child: ListView(padding: const EdgeInsets.fromLTRB(22, 22, 22, 26), children: [

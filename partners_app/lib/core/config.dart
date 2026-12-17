@@ -12,4 +12,7 @@ class AppConfig {
   static const bool dev = String.fromEnvironment('PARTNERS_FLAVOR') == 'dev';
 
   static const String version = String.fromEnvironment('FLUTTER_BUILD_NAME', defaultValue: '1.0.0');
+
+  /// From pubspec.yaml (`version: x.y.z+build`): the in-app update compares it.
+  static const int build = int.fromEnvironment('FLUTTER_BUILD_NUMBER', defaultValue: 0);
 }

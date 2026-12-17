@@ -34,11 +34,15 @@ from ...domain.services.admin_settings_service import AdminSettingsService
 router = APIRouter()
 
 KEY = "app_releases"
-PLATFORMS = ("android", "ios", "windows", "admin_windows", "admin_android")
+PLATFORMS = ("android", "ios", "windows", "admin_windows", "admin_android", "partners_android")
 # Served from this server as a file the app installs itself (owner 12-12):
 # the users' computer edition and the admin app on Windows and Android.
 # Users' phones update from their stores only.
-PACKAGED = {"windows": (".exe", ".msix"), "admin_windows": (".exe",), "admin_android": (".apk",)}
+# The marketers' app (FYONA Partners, owner 17-12) is not in any store: it
+# updates itself from here the same way, always as a required update.
+PACKAGED = {"windows": (".exe", ".msix"), "admin_windows": (".exe",), "admin_android": (".apk",),
+            "partners_android": (".apk",)}
+ALWAYS_FORCED = ("admin_windows", "admin_android", "partners_android")
 KINDS = ("optional", "forced")
 STATUSES = ("active", "halted")
 PACKAGE_DIR = "app_releases"
@@ -120,7 +124,7 @@ async def check_update(
     if platform not in PLATFORMS:
         raise HTTPException(400, detail="منصة غير معروفة")
     out = decide(await _load(db), platform, build, install_id)
-    if not platform.startswith("admin_"):
+    if platform in ("android", "ios", "windows"):
         out["experience"] = await experience_for_app(db)
     return ok(out)
 
@@ -311,7 +315,7 @@ async def _store(package: UploadFile, release_id: str, ext: str) -> dict:
 
 _NAMED = re.compile(r"(\d{1,4}\.\d{1,4}\.\d{1,4})[+_\-. ](\d{1,9})(?=\D*$)")
 APP_NAMES = {"windows": "فيونا للمستخدمين — ويندوز", "admin_windows": "تطبيق الأدمن — ويندوز",
-             "admin_android": "تطبيق الأدمن — أندرويد"}
+             "admin_android": "تطبيق الأدمن — أندرويد", "partners_android": "تطبيق المسوقين — أندرويد"}
 
 
 def detect_package(filename: str) -> dict:
@@ -320,26 +324,31 @@ def detect_package(filename: str) -> dict:
     * ``FYONA-ERP-Setup-1.4.140-6232.exe``      → the users' computer edition
     * ``FYONA_Control_Setup-1.7.8-22.exe``      → the admin app, Windows
     * ``FYONA_Control-1.7.8-22.apk``            → the admin app, Android
+    * ``FYONA_Partners-1.0.3-4.apk``            → the marketers' app, Android
 
     Never guessed: a name that does not say which app and which version is
     refused, so a wrong file cannot stop the users' copies.
     """
     name = os.path.basename(filename or "").strip()
     low, ext = name.lower(), os.path.splitext(name)[1].lower()
-    admin = "control" in low or "admin" in low
+    partners = "partners" in low
+    admin = ("control" in low or "admin" in low) and not partners
     users = "erp" in low
     if ext == ".apk":
-        if not admin:
-            raise HTTPException(400, detail="ملف APK يُقبل لتطبيق الأدمن فقط — تحديث جوال المستخدمين يكون برابط المتجر")
-        platform = "admin_android"
+        if partners:
+            platform = "partners_android"
+        elif not admin:
+            raise HTTPException(400, detail="ملف APK يُقبل لتطبيق الأدمن أو تطبيق المسوقين فقط — تحديث جوال المستخدمين يكون برابط المتجر")
+        else:
+            platform = "admin_android"
     elif ext in (".exe", ".msix"):
-        if admin == users:
+        if partners or admin == users:
             raise HTTPException(400, detail="اسم الملف لا يحدد التطبيق. ارفع الملف باسمه الأصلي: FYONA-ERP-Setup-… للمستخدمين أو FYONA_Control_Setup-… للأدمن")
         platform = "admin_windows" if admin else "windows"
         if ext not in PACKAGED[platform]:
             raise HTTPException(400, detail="نوع الملف لا يطابق التطبيق")
     else:
-        raise HTTPException(400, detail="الملف يجب أن يكون exe (ويندوز) أو apk (أدمن أندرويد)")
+        raise HTTPException(400, detail="الملف يجب أن يكون exe (ويندوز) أو apk (أدمن أو مسوقين أندرويد)")
     # «… (1).exe»: a browser's second download of the same file.
     m = _NAMED.search(re.sub(r"\s*\(\d+\)$", "", os.path.splitext(name)[0]))
     if not m:
@@ -371,7 +380,7 @@ async def upload_release(
     found = detect_package(package.filename or "")
     if kind not in KINDS:
         raise HTTPException(400, detail="نوع التحديث غير معروف")
-    if found["platform"].startswith("admin_"):
+    if found["platform"] in ALWAYS_FORCED:
         kind = "forced"
     notes = _bullets(notes_ar)
     if not notes:

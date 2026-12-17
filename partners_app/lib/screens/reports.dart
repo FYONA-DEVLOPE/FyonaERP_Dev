@@ -9,6 +9,7 @@ import '../core/format.dart';
 import '../core/report_pdf.dart';
 import '../core/l10n.dart';
 import '../core/theme.dart';
+import '../widgets/fyona_refresh.dart';
 import '../widgets/ui.dart';
 import 'operations.dart';
 import 'shell.dart';
@@ -116,7 +117,7 @@ class ReportsTab extends ConsumerWidget {
     final v = ref.watch(reportProvider);
     return SafeArea(
       bottom: false,
-      child: RefreshIndicator(
+      child: FyonaRefresh(
         color: Fy.primary,
         onRefresh: () async => ref.invalidate(reportProvider),
         child: ListView(padding: const EdgeInsets.only(bottom: 110), children: [

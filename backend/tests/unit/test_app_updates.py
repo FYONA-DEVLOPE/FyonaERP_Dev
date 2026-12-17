@@ -97,7 +97,10 @@ def test_the_file_names_its_app():
     assert d("FYONA_Control_Setup-1.7.8+22.exe")["build"] == 22
     assert d("C:\\Users\\me\\Downloads\\FYONA_Control-1.7.8-22.apk")["platform"] == "admin_android"
     assert d("FYONA-ERP-Setup-1.4.140-6232 (1).exe")["build"] == 6232  # a browser's second download
-    for bad in ("setup.exe", "FYONA-ERP-Setup.exe", "FYONA-ERP-1.4.140-6232.apk", "FYONA-ERP-Control-1.0.0-5.exe",
+    # owner 17-12: the marketers' app updates the same way
+    assert d("FYONA_Partners-1.0.3-4.apk") | {"name": 0} == {
+        "platform": "partners_android", "app": "تطبيق المسوقين — أندرويد", "version": "1.0.3", "build": 4, "ext": ".apk", "name": 0}
+    for bad in ("FYONA_Partners-1.0.3-4.exe", "setup.exe", "FYONA-ERP-Setup.exe", "FYONA-ERP-1.4.140-6232.apk", "FYONA-ERP-Control-1.0.0-5.exe",
                 "FYONA-ERP-Setup-1.4.140-6232.zip", ""):
         with pytest.raises(HTTPException):
             d(bad)
@@ -133,12 +136,20 @@ async def test_upload_publishes_a_required_update(env, monkeypatch, tmp_path):
     assert (await c.post("/admin/app-releases/upload", headers=h, files=file, data={"notes_ar": "x"})).status_code == 409
     # the admin app, Windows and Android, the same way
     for name, platform, ext in (("FYONA_Control_Setup-1.7.8-22.exe", "admin_windows", ".exe"),
-                                ("FYONA_Control-1.7.8-22.apk", "admin_android", ".apk")):
+                                ("FYONA_Control-1.7.8-22.apk", "admin_android", ".apk"),
+                                ("FYONA_Partners-1.0.3-22.apk", "partners_android", ".apk")):
         r = await c.post("/admin/app-releases/upload", headers=h, data={"notes_ar": "تحديث الأدمن"},
                          files={"package": (name, b"PK" + name.encode(), "application/octet-stream")})
         assert r.status_code == 200, r.text
         u = (await c.get("/app/update", params={"platform": platform, "build": 21})).json()["data"]["update"]
         assert u["kind"] == "forced" and u["file_ext"] == ext and u["build"] == 22
+        assert (await c.get(u["download_path"])).content == b"PK" + name.encode()
+    # a marketers' build is never offered to the admin app (and the reverse)
+    u = (await c.get("/app/update", params={"platform": "admin_android", "build": 21})).json()["data"]["update"]
+    assert u["version"] == "1.7.8"
+    r = await c.post("/admin/app-releases/upload", headers=h, data={"notes_ar": "x", "kind": "optional"},
+                     files={"package": ("FYONA_Partners-1.0.4-23.apk", b"PK2", "application/octet-stream")})
+    assert r.json()["data"]["release"]["kind"] == "forced"
     assert (await c.get("/app/update", params={"platform": "windows", "build": 6232})).json()["data"]["update"] is None
     # owner 16-12: the users' computer edition may be optional; the admin app never is
     r = await c.post("/admin/app-releases/upload", headers=h, data={"notes_ar": "تحسينات", "kind": "optional"},

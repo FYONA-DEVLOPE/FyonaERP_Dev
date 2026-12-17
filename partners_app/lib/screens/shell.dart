@@ -62,7 +62,8 @@ class _ShellState extends ConsumerState<Shell> {
       final data = map(g['data']);
       Prefs.seeGift(str(data['gift_id'], str(g['id'])));
       _giftOpen = true;
-      await showGift(context, amount: num0(data['amount']), currency: str(data['currency'], 'USD'), message: str(data['message']));
+      await showGift(context, amount: num0(data['amount']), currency: str(data['currency'], 'USD'), message: str(data['message']),
+          at: date(g['created_at']), giftId: str(data['gift_id']));
       _giftOpen = false;
       _gifts();
     } catch (_) {
@@ -105,7 +106,9 @@ class _ShellState extends ConsumerState<Shell> {
       ref.invalidate(payoutsProvider);
       ref.invalidate(notificationsProvider);
       if ('${e['kind'] ?? e['payload'] ?? ''}' == 'gift') {
-        _gifts();
+        // A tapped gift opens its own page (even if already seen); one that
+        // just arrived opens once by itself.
+        e['tap'] == true ? openGiftNotice(context, ref, e) : _gifts();
         return;
       }
       if (e['tap'] == true) _open(e);

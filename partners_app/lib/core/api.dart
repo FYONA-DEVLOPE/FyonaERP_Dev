@@ -87,6 +87,17 @@ class Api {
   Future<dynamic> upload(String path, Map<String, String> fields, List<int> bytes, String fileName) =>
       _call('POST', path, body: FormData.fromMap({...fields, 'file': MultipartFile.fromBytes(bytes, filename: fileName)}));
 
+  /// Saves a public file of the server (the app's own update).
+  Future<void> download(String path, String savePath, {void Function(double)? onProgress}) async {
+    try {
+      await _dio.download(path, savePath,
+          options: Options(receiveTimeout: const Duration(minutes: 15)),
+          onReceiveProgress: (a, b) => onProgress?.call(b <= 0 ? 0 : (a / b).clamp(0, 1).toDouble()));
+    } on DioException catch (e) {
+      throw _error(e);
+    }
+  }
+
   Future<List<int>> bytes(String path) async {
     final r = await _send('GET', path, bytes: true);
     return (r.data as List).cast<int>();

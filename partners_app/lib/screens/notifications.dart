@@ -8,6 +8,8 @@ import '../core/l10n.dart';
 import '../core/push.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
+import '../widgets/fyona_refresh.dart';
+import '../widgets/gift.dart';
 import '../widgets/ui.dart';
 
 final notificationsProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
@@ -41,7 +43,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     final lang = ref.watch(localeProvider);
     return Scaffold(
       appBar: AppBar(title: Text(ref.tr('notifications'))),
-      body: RefreshIndicator(
+      body: FyonaRefresh(
         color: Fy.primary,
         onRefresh: () async => ref.invalidate(notificationsProvider),
         child: v.when(
@@ -56,8 +58,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                   separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (_, i) {
                     final n = items[i];
-                    final c = soundColor(str(n['sound']));
-                    return Box(
+                    final gift = str(n['kind']) == 'gift';
+                    final c = gift ? const Color(0xFFD9A93E) : soundColor(str(n['sound']));
+                    final box = Box(
                       color: n['read'] == true ? null : c.withValues(alpha: context.fy.dark ? .1 : .06),
                       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Container(
@@ -66,7 +69,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                           decoration: BoxDecoration(color: c.withValues(alpha: .14), borderRadius: BorderRadius.circular(13)),
                           child: Center(
                             child: Ic(
-                              switch (str(n['sound'])) {
+                              gift ? HugeIcons.strokeRoundedGift : switch (str(n['sound'])) {
                                 'money' => HugeIcons.strokeRoundedMoneyReceive02,
                                 'reject' => HugeIcons.strokeRoundedCancelCircle,
                                 'review' => HugeIcons.strokeRoundedHourglass,
@@ -88,6 +91,8 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                         ),
                       ]),
                     );
+                    // A gift opens its celebration page again.
+                    return gift ? GestureDetector(onTap: () => openGiftNotice(context, ref, n), child: box) : box;
                   },
                 ),
         ),

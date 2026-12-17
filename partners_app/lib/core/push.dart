@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io' show Platform;
 
 import 'package:firebase_core/firebase_core.dart';
@@ -38,6 +39,17 @@ Future<void> _background(RemoteMessage m) async {
   // The system shows notification messages itself (with the channel's sound).
 }
 
+/// A tapped local notification's payload: the push data as JSON (older
+/// builds sent only the kind).
+Map<String, dynamic> _payload(String? raw) {
+  if (raw == null || raw.isEmpty) return const {};
+  try {
+    final d = jsonDecode(raw);
+    if (d is Map) return {for (final e in d.entries) '${e.key}': e.value};
+  } catch (_) {}
+  return {'payload': raw};
+}
+
 class Push {
   Push._();
   static final instance = Push._();
@@ -70,7 +82,7 @@ class Push {
           android: AndroidInitializationSettings('@mipmap/ic_launcher'),
           iOS: DarwinInitializationSettings(requestAlertPermission: false, requestSoundPermission: false, requestBadgePermission: false),
         ),
-        onDidReceiveNotificationResponse: (r) => events.add({'tap': true, 'payload': r.payload}),
+        onDidReceiveNotificationResponse: (r) => events.add({'tap': true, ..._payload(r.payload)}),
       );
       final android = _local.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
       for (final id in _oldChannels) {
@@ -122,7 +134,9 @@ class Push {
               importance: ch.$3, priority: Priority.high, color: Fy.primary,
               styleInformation: BigTextStyleInformation(m.notification?.body ?? '')),
         ),
-        payload: m.data['kind']?.toString(),
+        // The whole data (a gift's amount, currency, number…) so a tap can
+        // open the right page.
+        payload: jsonEncode(m.data),
       );
     } else {
       Sfx.play(sound); // iOS shows the banner itself; the sound plays here too

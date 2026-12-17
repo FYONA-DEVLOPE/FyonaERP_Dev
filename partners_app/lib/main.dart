@@ -14,6 +14,7 @@ import 'screens/auth.dart';
 import 'screens/intro.dart';
 import 'screens/shell.dart';
 import 'screens/status.dart';
+import 'screens/update.dart';
 import 'widgets/switchers.dart';
 
 Future<void> main() async {
@@ -65,8 +66,12 @@ class _RootState extends ConsumerState<_Root> {
   @override
   Widget build(BuildContext context) {
     final s = ref.watch(sessionProvider);
+    final upd = ref.watch(appUpdateProvider);
     final Widget page;
-    if (!_introDone || s.stage == Stage.loading) {
+    if (upd != null && _introDone) {
+      // A required update from the administration comes before everything.
+      page = UpdateScreen(key: const ValueKey('update'), update: upd);
+    } else if (!_introDone || s.stage == Stage.loading) {
       page = IntroScreen(key: const ValueKey('intro'), onDone: () => setState(() => _introDone = true));
     } else {
       page = switch (s.stage) {
@@ -75,7 +80,7 @@ class _RootState extends ConsumerState<_Root> {
         _ => const StatusScreen(key: ValueKey('status')),
       };
     }
-    return AnimatedSwitcher(
+    return UpdateWatch(child: AnimatedSwitcher(
       duration: const Duration(milliseconds: 650),
       switchInCurve: Curves.easeOutCubic,
       switchOutCurve: Curves.easeInCubic,
@@ -84,6 +89,6 @@ class _RootState extends ConsumerState<_Root> {
         child: ScaleTransition(scale: Tween(begin: .98, end: 1.0).animate(a), child: child),
       ),
       child: page,
-    );
+    ));
   }
 }

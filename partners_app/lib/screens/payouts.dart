@@ -11,6 +11,7 @@ import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
+import '../widgets/fyona_refresh.dart';
 import '../widgets/bank.dart';
 import '../widgets/ui.dart';
 import 'accounts.dart';
@@ -169,7 +170,7 @@ class PayoutsScreen extends ConsumerWidget {
         icon: const Ic(HugeIcons.strokeRoundedMoneySend02, color: Colors.white),
         label: Text(ref.tr('requestPayout'), style: const TextStyle(fontWeight: FontWeight.w800)),
       ),
-      body: RefreshIndicator(
+      body: FyonaRefresh(
         color: Fy.primary,
         onRefresh: () async => ref.invalidate(payoutsProvider),
         child: v.when(

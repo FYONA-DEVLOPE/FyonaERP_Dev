@@ -7,6 +7,7 @@ import '../core/api.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/theme.dart';
+import '../widgets/fyona_refresh.dart';
 import '../widgets/ui.dart';
 import 'shell.dart';
 
@@ -87,7 +88,7 @@ class OperationsTab extends ConsumerWidget {
         ),
         const SizedBox(height: 8),
         Expanded(
-          child: RefreshIndicator(
+          child: FyonaRefresh(
             color: Fy.primary,
             onRefresh: () async => ref.invalidate(opsProvider),
             child: v.when(

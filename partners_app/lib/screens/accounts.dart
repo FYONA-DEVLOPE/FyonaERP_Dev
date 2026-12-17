@@ -10,6 +10,7 @@ import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
+import '../widgets/fyona_refresh.dart';
 import '../widgets/bank.dart';
 import '../widgets/ui.dart';
 import 'payouts.dart';
@@ -50,7 +51,7 @@ class AccountsScreen extends ConsumerWidget {
             for (final c in curs) str(c['currency']): num0(c['available']) * num0(c['usd_rate']),
           };
           final totalUsd = shares.values.fold<double>(0, (a, b) => a + math.max(0, b));
-          return RefreshIndicator(
+          return FyonaRefresh(
             color: Fy.primary,
             onRefresh: () async {
               ref.invalidate(accountsProvider);

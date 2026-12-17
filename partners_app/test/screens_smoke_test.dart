@@ -21,6 +21,8 @@ import 'package:fyona_partners/screens/payouts.dart';
 import 'package:fyona_partners/screens/reports.dart';
 import 'package:fyona_partners/screens/shell.dart';
 import 'package:fyona_partners/screens/status.dart';
+import 'package:fyona_partners/screens/update.dart';
+import 'package:fyona_partners/widgets/gift.dart';
 import 'package:fyona_partners/widgets/switchers.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -134,6 +136,10 @@ void main() {
     'payouts': (const PayoutsScreen(), Stage.approved),
     'accounts': (const AccountsScreen(), Stage.approved),
     'notifications': (const NotificationsScreen(), Stage.approved),
+    // owner 17-12: a gift opened from its notification, and the required update
+    'gift': (GiftScreen(amount: 50, currency: 'USD', message: 'شكرًا لأدائك المميز هذا الشهر', at: DateTime(2026, 12, 17, 10), giftId: 'a1b2c3d4-0000'), Stage.approved),
+    'update': (UpdateScreen(update: AppUpdate.fromJson({'id': 'r1', 'version': '9.0.0', 'build': 999999, 'download_path': '/app/update/package/r1',
+        'notes_ar': ['تحديث داخل التطبيق', 'هدية بتصميم جديد', 'نقاط التحديث المتحركة'], 'notes_en': ['In-app update']})!), Stage.approved),
   };
 
   testWidgets('home: payout buttons same size and colour, theme toggle, earnings panel', (t) async {
@@ -199,6 +205,11 @@ void main() {
           final agreement = e.key == 'agreement';
           await t.pumpWidget(_app(e.value.$1, agreement ? Stage.pending : e.value.$2, lang, dark, docs: agreement ? 0 : 2));
           await t.pump(const Duration(milliseconds: 400));
+          if (e.key == 'gift') {
+            await t.pump(const Duration(milliseconds: 2000));
+            expect(find.textContaining('GF-A1B2C3D4'), findsOneWidget);
+          }
+          if (e.key == 'update') expect(find.text(lang == 'en' ? 'Version 9.0.0' : 'الإصدار 9.0.0'), findsOneWidget);
           if (e.key == 'shell') {
             for (var i = 0; i < 5; i++) {
               t.container().read(tabProvider.notifier).state = i;

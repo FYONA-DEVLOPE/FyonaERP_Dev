@@ -11,6 +11,7 @@ import '../core/l10n.dart';
 import '../core/session.dart';
 import '../core/settings_state.dart';
 import '../core/theme.dart';
+import '../widgets/fyona_refresh.dart';
 import '../widgets/balance_cards.dart';
 import '../widgets/bank.dart';
 import '../widgets/earnings.dart';
@@ -67,7 +68,7 @@ class _HomeTabState extends ConsumerState<HomeTab> {
     final code = str(s.partner['code']);
     return SafeArea(
       bottom: false,
-      child: RefreshIndicator(
+      child: FyonaRefresh(
         color: Fy.primary,
         onRefresh: () async {
           ref.invalidate(opsProvider);
