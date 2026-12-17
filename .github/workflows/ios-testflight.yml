@@ -31,6 +31,14 @@ on:
           - 'https://qa.fyonacompany.com:18443/api/v1'
           - 'https://api.fyonacompany.com/api/v1'
         default: 'https://qa.fyonacompany.com:18443/api/v1'
+      runner:
+        description: 'macOS machine (change only when GitHub has no free machine of the usual kind)'
+        type: choice
+        options:
+          - 'macos-latest'
+          - 'macos-26-intel'
+          - 'macos-26'
+        default: 'macos-latest'
 
 permissions:
   contents: read
@@ -48,7 +56,10 @@ jobs:
   testflight:
     # Same image as CI's iOS job: Xcode 26 / iOS 26 SDK (workmanager uses
     # BGContinuedProcessingTask).
-    runs-on: macos-latest
+    # The usual machine is macos-latest (Apple silicon, Xcode 26). On 17-12
+    # GitHub had none free for hours ("job was not acquired by Runner"), so
+    # the kind of machine can be chosen for one run; all need Xcode 26.
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
