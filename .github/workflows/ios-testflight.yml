@@ -1,6 +1,11 @@
-# iOS → TestFlight (INTERNAL testing only). Manual trigger only.
-# Never submits for App Store review / public release: that needs the owner's
-# final approval in App Store Connect.
+# iOS → App Store Connect (full distribution build). Manual trigger only.
+# The upload is a normal App Store Connect build: it can go to internal
+# testers, to EXTERNAL TestFlight testers (after Beta App Review) and can
+# later be picked for an App Store version. It is NOT marked "TestFlight
+# internal only" (such a build can never leave the internal group).
+# The workflow itself only uploads: adding the build to an external group,
+# Beta App Review and any App Store submission are separate steps taken on
+# the owner's word.
 #
 # Keys come ONLY from GitHub Secrets (never from the repo, never printed):
 #   ASC_KEY_ID      App Store Connect API key id (Team key, App Manager role)
@@ -11,7 +16,7 @@
 #   IOS_APPSTORE_PROFILE   "FYONA AppStore CI" App Store profile (base64)
 # Manual signing applies to the Runner target only (appended to
 # ios/Flutter/Release.xcconfig on the runner, never committed); Pods unsigned.
-name: iOS TestFlight (internal)
+name: iOS App Store Connect upload
 
 on:
   workflow_dispatch:
@@ -154,7 +159,7 @@ jobs:
           test -f "$app/ar.lproj/InfoPlist.strings"
           id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
           test "$id" = "$BUNDLE_ID"
-      - name: Export and upload to App Store Connect (TestFlight)
+      - name: Export and upload to App Store Connect (TestFlight internal + external, App Store eligible)
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -173,7 +178,6 @@ jobs:
               <key>${BUNDLE_ID}</key><string>FYONA AppStore CI</string>
             </dict>
             <key>uploadSymbols</key><true/>
-            <key>testFlightInternalTestingOnly</key><true/>
             <key>manageAppVersionAndBuildNumber</key><false/>
           </dict></plist>
           PLIST
