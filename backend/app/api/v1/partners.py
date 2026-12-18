@@ -630,6 +630,10 @@ class OnlineAgreementIn(BaseModel):
     full_name: str = Field(..., min_length=3, max_length=120)
     bank_name: str = Field(..., min_length=2, max_length=120)
     account_no: str = Field(..., min_length=3, max_length=64)
+    # Owner 18-12b: the government document written in the contract. Its
+    # picture comes as the agreement's second picture (slot 2).
+    id_type: Optional[str] = Field(None, max_length=40)
+    id_number: Optional[str] = Field(None, max_length=40)
 
 
 @router.post("/me/agreement-online")
@@ -646,6 +650,10 @@ async def online_agreement(body: OnlineAgreementIn, p: Partner = Depends(current
         raise HTTPException(422, detail="اكتب اسم البنك")
     if not re.match(r"^[0-9A-Za-z+\-]{3,64}$", no):
         raise HTTPException(422, detail="رقم الحساب غير صالح")
+    id_type = " ".join((body.id_type or "").split())[:40]
+    id_no = "".join((body.id_number or "").split())[:32]
+    if (id_type or id_no) and (len(id_type) < 2 or not re.match(r"^[0-9A-Za-z\-/]{4,32}$", id_no)):
+        raise HTTPException(422, detail="رقم الوثيقة الحكومية غير صالح")
     today = core.now().date()
     p.payout_method, p.bank_name = core.BANK_TEXT, bank
     p.payout_account_no, p.payout_holder = no, name
@@ -657,7 +665,7 @@ async def online_agreement(body: OnlineAgreementIn, p: Partner = Depends(current
     return ok({"number": f"ON-{str(p.id).replace('-', '')[:8].upper()}", "date": today.isoformat(),
                "expires_on": p.agreement_expires_on.isoformat(), "years": 1,
                "min_payout_usd": str(ONLINE_AGREEMENT_MIN_USD), "full_name": name, "phone": p.phone_e164,
-               "bank_name": bank, "account_no": no})
+               "bank_name": bank, "account_no": no, "id_type": id_type or None, "id_number": id_no or None})
 
 
 @router.get("/me/documents")

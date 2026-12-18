@@ -3,7 +3,10 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/foundation.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:image/image.dart' as im;
+import 'package:image_picker/image_picker.dart';
 
 import '../core/api.dart';
 import '../core/format.dart';
@@ -42,10 +45,12 @@ class AgreementData {
     required this.phone,
     required this.bank,
     required this.account,
+    this.idType = '',
+    this.idNumber = '',
     this.term = 'سنة واحدة',
     this.minPayout = '70',
   });
-  final String number, date, name, phone, bank, account, term, minPayout;
+  final String number, date, name, phone, bank, account, idType, idNumber, term, minPayout;
 }
 
 /// One state of the signature: its strokes (in pad coordinates) and pen width.
@@ -179,6 +184,10 @@ Future<Uint8List> composeAgreement({required ui.Image page, required AgreementDa
   final rec = ui.PictureRecorder();
   final c = Canvas(rec);
   c.drawImage(page, Offset.zero, Paint()..filterQuality = FilterQuality.none);
+  // Signed online: there is no fingerprint, so the marketer's «البصمة» label
+  // and its dashed box are taken off the page (owner 18-12). The box around
+  // them is plain white, and the company's stamp box is not touched.
+  c.drawRect(Rect.fromLTRB(153 * k, 745 * k, 286 * k, 799.5 * k), Paint()..color = Colors.white);
 
   // A value on its line: [right] is where it ends (just before its label),
   // or [center] for a blank inside a sentence. Same size as the labels (10
@@ -206,6 +215,8 @@ Future<Uint8List> composeAgreement({required ui.Image page, required AgreementDa
   put(d.date, 84.77, right: 255, max: 190);
   put(d.name, 138.03, right: 254, max: 205);
   put(d.phone, 151.82, right: 232, max: 180);
+  put(d.idType, 165.60, right: 194.5, max: 148);
+  put(d.idNumber, 179.38, right: 234.3, max: 188);
   put(d.term, 253.82, center: 450, max: 95);
   put(d.minPayout, 301.90, center: 188.8, max: 60);
   put(d.bank, 351.83, right: 516, max: 220);
@@ -233,6 +244,46 @@ Future<ui.Image> loadAgreementPage() async {
   final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
   return (await codec.getNextFrame()).image;
 }
+
+/// One picture of the identity document is sent as it is; two are joined
+/// one above the other into a single picture (JPEG), so the administration
+/// sees the whole document beside the contract.
+Future<Uint8List> joinIdPictures(List<Uint8List> pics) async {
+  if (pics.length == 1) return pics.first;
+  const w = 1400;
+  final parts = <ui.Image>[];
+  for (final b in pics) {
+    final codec = await ui.instantiateImageCodec(b, targetWidth: w);
+    parts.add((await codec.getNextFrame()).image);
+  }
+  const gap = 24;
+  final h = parts.fold<int>(0, (a, i) => a + i.height) + gap * (parts.length - 1);
+  final rec = ui.PictureRecorder();
+  final c = Canvas(rec)..drawRect(Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()), Paint()..color = Colors.white);
+  var y = 0.0;
+  for (final i in parts) {
+    c.drawImage(i, Offset(0, y), Paint());
+    y += i.height + gap;
+  }
+  final all = await rec.endRecording().toImage(w, h);
+  final rgba = (await all.toByteData(format: ui.ImageByteFormat.rawRgba))!.buffer.asUint8List();
+  for (final i in [...parts, all]) {
+    i.dispose();
+  }
+  return compute(_jpeg, (rgba, w, h));
+}
+
+Uint8List _jpeg((Uint8List, int, int) a) =>
+    im.encodeJpg(im.Image.fromBytes(width: a.$2, height: a.$3, bytes: a.$1.buffer, numChannels: 4), quality: 85);
+
+/// The kinds of government document offered (the Arabic name is what is
+/// written in the contract, whatever the app's language).
+const idTypes = <(String, String)>[
+  ('بطاقة شخصية', 'National ID card'),
+  ('جواز سفر', 'Passport'),
+  ('رخصة قيادة', 'Driving licence'),
+  ('إقامة', 'Residence permit'),
+];
 
 /// The white pad the marketer signs on.
 class SignaturePad extends StatelessWidget {
@@ -280,11 +331,14 @@ class _PadPainter extends CustomPainter {
 
 /// Opens the online agreement; true when the signed contract reached the
 /// administration.
-Future<bool> openOnlineAgreement(BuildContext context) async =>
-    await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const OnlineAgreementScreen())) ?? false;
+Future<bool> openOnlineAgreement(BuildContext context, {@visibleForTesting List<Uint8List>? idPictures}) async =>
+    await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => OnlineAgreementScreen(idPictures: idPictures))) ?? false;
 
 class OnlineAgreementScreen extends ConsumerStatefulWidget {
-  const OnlineAgreementScreen({super.key});
+  const OnlineAgreementScreen({super.key, this.idPictures});
+
+  /// Tests only: identity pictures as if the camera had taken them.
+  final List<Uint8List>? idPictures;
   @override
   ConsumerState<OnlineAgreementScreen> createState() => _OnlineAgreementScreenState();
 }
@@ -293,6 +347,9 @@ class _OnlineAgreementScreenState extends ConsumerState<OnlineAgreementScreen> {
   late final _name = TextEditingController(text: str(ref.read(sessionProvider).partner['full_name']));
   final _bank = TextEditingController();
   final _account = TextEditingController();
+  final _idNo = TextEditingController();
+  String? _idType;
+  late final _idPics = <int, Uint8List>{for (final (i, b) in (widget.idPictures ?? const <Uint8List>[]).indexed) i + 1: b};
   final _sign = SignatureController();
   Size _pad = Size.zero;
   int _step = 0;
@@ -301,7 +358,7 @@ class _OnlineAgreementScreenState extends ConsumerState<OnlineAgreementScreen> {
 
   @override
   void dispose() {
-    for (final c in [_name, _bank, _account]) {
+    for (final c in [_name, _bank, _account, _idNo]) {
       c.dispose();
     }
     _sign.dispose();
@@ -317,6 +374,10 @@ class _OnlineAgreementScreenState extends ConsumerState<OnlineAgreementScreen> {
       e = ref.tr('onlineNeedBank');
     } else if (!RegExp(r'^[0-9A-Za-z+\-]{3,64}$').hasMatch(acc)) {
       e = ref.tr('onlineNeedAccount');
+    } else if (_idType == null) {
+      e = ref.tr('onlineNeedIdType');
+    } else if (!RegExp(r'^[0-9A-Za-z\-/]{4,32}$').hasMatch(_idNo.text.replaceAll(' ', ''))) {
+      e = ref.tr('onlineNeedIdNo');
     }
     FocusScope.of(context).unfocus();
     setState(() {
@@ -324,6 +385,61 @@ class _OnlineAgreementScreenState extends ConsumerState<OnlineAgreementScreen> {
       if (e == null) _step = 1;
     });
   }
+
+  /// Step 2 → 3: at least one picture of the identity document.
+  void _toSign() => setState(() {
+        _error = _idPics.isEmpty ? ref.tr('onlineNeedIdPic') : null;
+        if (_error == null) _step = 2;
+      });
+
+  Future<void> _pickId(int slot, ImageSource src) async {
+    Navigator.of(context).maybePop();
+    try {
+      final x = await ImagePicker().pickImage(source: src, maxWidth: 2000, imageQuality: 85);
+      if (x == null) return;
+      final b = await x.readAsBytes();
+      if (mounted) {
+        setState(() {
+          _idPics[slot] = b;
+          _error = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    }
+  }
+
+  void _chooseId(int slot) => showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: context.fy.surface,
+        shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+        builder: (_) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              ListTile(
+                leading: const Ic(HugeIcons.strokeRoundedCamera01, color: Fy.primary),
+                title: Text(ref.tr('takePhoto'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                onTap: () => _pickId(slot, ImageSource.camera),
+              ),
+              ListTile(
+                leading: const Ic(HugeIcons.strokeRoundedImage01, color: Fy.primary),
+                title: Text(ref.tr('fromGallery'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                onTap: () => _pickId(slot, ImageSource.gallery),
+              ),
+              if (_idPics[slot] != null)
+                ListTile(
+                  leading: const Icon(Icons.delete_outline_rounded, color: Fy.danger),
+                  title: Text(ref.tr('signClear'), style: const TextStyle(fontWeight: FontWeight.w800, color: Fy.danger)),
+                  onTap: () {
+                    Navigator.of(context).maybePop();
+                    setState(() => _idPics.remove(slot));
+                  },
+                ),
+            ]),
+          ),
+        ),
+      );
 
   Future<void> _submit() async {
     if (_sign.isEmpty) return setState(() => _error = ref.tr('onlineNeedSignature'));
@@ -337,6 +453,8 @@ class _OnlineAgreementScreenState extends ConsumerState<OnlineAgreementScreen> {
         'full_name': _name.text.trim(),
         'bank_name': _bank.text.trim(),
         'account_no': _account.text.replaceAll(' ', ''),
+        'id_type': _idType,
+        'id_number': _idNo.text.replaceAll(' ', ''),
       }));
       final day = DateTime.tryParse(str(r['date'])) ?? DateTime.now();
       String two(int n) => n.toString().padLeft(2, '0');
@@ -352,10 +470,17 @@ class _OnlineAgreementScreenState extends ConsumerState<OnlineAgreementScreen> {
           phone: str(r['phone'], str(ref.read(sessionProvider).partner['phone'])),
           bank: str(r['bank_name'], _bank.text.trim()),
           account: str(r['account_no'], _account.text.trim()),
+          idType: _idType ?? '',
+          idNumber: _idNo.text.replaceAll(' ', ''),
           minPayout: str(r['min_payout_usd'], '70'),
         ),
       );
       page.dispose();
+      // The identity document first (slot 2), the signed contract last: the
+      // request reaches the administration only when it is complete.
+      final ids = [for (final s in [1, 2]) ?_idPics[s]];
+      final id = await joinIdPictures(ids);
+      await api.upload('/partners/me/documents', {'slot': '2'}, id, 'identity.jpg');
       await api.upload('/partners/me/documents', {'slot': '1'}, png, 'agreement-online.png');
       HapticFeedback.mediumImpact();
       if (mounted) Navigator.of(context).pop(true);
@@ -374,12 +499,12 @@ class _OnlineAgreementScreenState extends ConsumerState<OnlineAgreementScreen> {
     return PopScope(
       canPop: _step == 0 && !_busy,
       onPopInvokedWithResult: (did, _) {
-        if (!did && !_busy && _step == 1) setState(() => _step = 0);
+        if (!did && !_busy && _step > 0) setState(() => _step--);
       },
       child: Scaffold(
         appBar: AppBar(
           title: Text(ref.tr('onlineAgreement'), style: const TextStyle(fontWeight: FontWeight.w900)),
-          leading: BackButton(onPressed: _busy ? null : () => _step == 1 ? setState(() => _step = 0) : Navigator.of(context).maybePop()),
+          leading: BackButton(onPressed: _busy ? null : () => _step > 0 ? setState(() => _step--) : Navigator.of(context).maybePop()),
         ),
         body: SafeArea(
           child: ListView(padding: const EdgeInsets.fromLTRB(22, 10, 22, 26), children: [
@@ -409,6 +534,25 @@ class _OnlineAgreementScreenState extends ConsumerState<OnlineAgreementScreen> {
                 onSubmitted: (_) => _next(),
                 decoration: InputDecoration(labelText: ref.tr('onlineAccount'), prefixIcon: const Icon(Icons.numbers)),
               ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                key: const ValueKey('online-id-type'),
+                initialValue: _idType,
+                isExpanded: true,
+                decoration: InputDecoration(labelText: ref.tr('onlineIdType'), prefixIcon: const Icon(Icons.badge_outlined)),
+                items: [for (final t in idTypes) DropdownMenuItem(value: t.$1, child: Text(ref.watch(localeProvider) == 'ar' ? t.$1 : t.$2))],
+                onChanged: (v) => setState(() => _idType = v),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const ValueKey('online-id-no'),
+                controller: _idNo,
+                keyboardType: TextInputType.visiblePassword,
+                textDirection: TextDirection.ltr,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _next(),
+                decoration: InputDecoration(labelText: ref.tr('onlineIdNo'), prefixIcon: const Icon(Icons.pin_outlined)),
+              ),
               const SizedBox(height: 16),
               Box(
                 child: Column(children: [
@@ -416,6 +560,22 @@ class _OnlineAgreementScreenState extends ConsumerState<OnlineAgreementScreen> {
                   KV(ref.tr('onlineMin'), '70 \$'),
                 ]),
               ),
+            ] else if (_step == 1) ...[
+              Text(ref.tr('onlineIdHint'), style: TextStyle(color: p.text2, height: 1.6)),
+              const SizedBox(height: 16),
+              Row(children: [
+                for (final slot in const [1, 2]) ...[
+                  if (slot == 2) const SizedBox(width: 12),
+                  Expanded(
+                    child: _IdSlot(
+                      key: ValueKey('online-id-pic-$slot'),
+                      label: ref.tr(slot == 1 ? 'onlineIdPic1' : 'onlineIdPic2'),
+                      image: _idPics[slot],
+                      onTap: () => _chooseId(slot),
+                    ),
+                  ),
+                ],
+              ]),
             ] else ...[
               Text(ref.tr('onlineSignHint'), style: TextStyle(color: p.text2, height: 1.6)),
               const SizedBox(height: 14),
@@ -445,10 +605,51 @@ class _OnlineAgreementScreenState extends ConsumerState<OnlineAgreementScreen> {
             ],
             const SizedBox(height: 20),
             if (_step == 0)
-              Btn(ref.tr('onlineNext'), key: const ValueKey('online-next'), icon: HugeIcons.strokeRoundedSignature, onPressed: _next)
+              Btn(ref.tr('onlineNextId'), key: const ValueKey('online-next'), icon: HugeIcons.strokeRoundedArrowLeft01, onPressed: _next)
+            else if (_step == 1)
+              Btn(ref.tr('onlineNext'), key: const ValueKey('online-to-sign'), icon: HugeIcons.strokeRoundedSignature, onPressed: _toSign)
             else
               Btn(ref.tr('onlineSend'), key: const ValueKey('online-send'), icon: HugeIcons.strokeRoundedSent, busy: _busy, onPressed: _submit),
           ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// One side of the identity document: empty, or its picture.
+class _IdSlot extends StatelessWidget {
+  const _IdSlot({super.key, required this.label, required this.image, required this.onTap});
+  final String label;
+  final Uint8List? image;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.fy;
+    final col = image != null ? Fy.success : Fy.primary;
+    return GestureDetector(
+      onTap: onTap,
+      child: AspectRatio(
+        aspectRatio: 1.25,
+        child: Container(
+          decoration: BoxDecoration(
+            color: p.surface,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: col.withValues(alpha: image != null ? .9 : .45), width: image != null ? 2 : 1.4),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: image != null
+                ? Image.memory(image!, fit: BoxFit.cover)
+                : Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                    Ic(HugeIcons.strokeRoundedCamera01, color: col, size: 28),
+                    const SizedBox(height: 8),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(label, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                    ),
+                  ]),
+          ),
         ),
       ),
     );

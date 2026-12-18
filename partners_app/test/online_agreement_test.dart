@@ -29,8 +29,7 @@ class _FakeApi extends Api {
   _FakeApi() : super(() => 'ar');
   final calls = <String>[];
   Map<String, dynamic>? terms;
-  List<int>? picture;
-  Map<String, String>? fields;
+  List<int>? picture, identity;
   @override
   Future<dynamic> post(String path, [Object? body]) async {
     calls.add(path);
@@ -40,9 +39,9 @@ class _FakeApi extends Api {
 
   @override
   Future<dynamic> upload(String path, Map<String, String> f, List<int> bytes, String fileName) async {
-    calls.add(path);
-    fields = f;
-    picture = bytes;
+    calls.add('$path#${f['slot']}');
+    if (f['slot'] == '1') picture = bytes;
+    if (f['slot'] == '2') identity = bytes;
     return {'items': []};
   }
 }
@@ -59,6 +58,19 @@ void main() {
     addTearDown(t.view.reset);
     final api = _FakeApi();
     bool? result;
+    // two sides of an identity card, as the camera gives them (PNG here)
+    late final List<Uint8List> ids;
+    List<Uint8List> idsFor() => ids;
+    await t.runAsync(() async {
+      Future<Uint8List> card(Color c) async {
+        final r = ui.PictureRecorder();
+        Canvas(r).drawRect(const Rect.fromLTWH(0, 0, 320, 200), Paint()..color = c);
+        final i = await r.endRecording().toImage(320, 200);
+        return (await i.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+      }
+
+      ids = [await card(Colors.teal), await card(Colors.orange)];
+    });
     await t.pumpWidget(ProviderScope(
       overrides: [
         apiProvider.overrideWith((ref) => api),
@@ -68,7 +80,7 @@ void main() {
       ],
       child: MaterialApp(
         theme: fyTheme(false),
-        home: Builder(builder: (c) => Scaffold(body: Center(child: TextButton(onPressed: () async => result = await openOnlineAgreement(c), child: const Text('open'))))),
+        home: Builder(builder: (c) => Scaffold(body: Center(child: TextButton(onPressed: () async => result = await openOnlineAgreement(c, idPictures: idsFor()), child: const Text('open'))))),
       ),
     ));
     await t.tap(find.text('open'));
@@ -81,7 +93,23 @@ void main() {
     expect(find.byKey(const ValueKey('signature-pad')), findsNothing, reason: 'no bank yet');
     await t.enterText(find.byKey(const ValueKey('online-bank')), 'بنك الكريمي');
     await t.enterText(find.byKey(const ValueKey('online-account')), '300 123 4567');
+    await t.ensureVisible(find.byKey(const ValueKey('online-next')));
     await t.tap(find.byKey(const ValueKey('online-next')));
+    await t.pump();
+    expect(find.byKey(const ValueKey('online-id-pic-1')), findsNothing, reason: 'document type and number are asked first');
+    await t.ensureVisible(find.byKey(const ValueKey('online-id-type')));
+    await t.tap(find.byKey(const ValueKey('online-id-type')));
+    await t.pumpAndSettle();
+    await t.tap(find.text('جواز سفر').last);
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const ValueKey('online-id-no')), 'A0 1234567');
+    await t.ensureVisible(find.byKey(const ValueKey('online-next')));
+    await t.tap(find.byKey(const ValueKey('online-next')));
+    await t.pumpAndSettle();
+    // step 2: the identity pictures
+    expect(find.byKey(const ValueKey('online-id-pic-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('online-id-pic-2')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('online-to-sign')));
     await t.pumpAndSettle();
     final pad = find.byKey(const ValueKey('signature-pad'));
     expect(pad, findsOneWidget);
@@ -104,15 +132,15 @@ void main() {
     await t.pump();
     await t.runAsync(() async {
       await t.tap(find.byKey(const ValueKey('online-send')));
-      for (var i = 0; i < 100 && result == null; i++) {
+      for (var i = 0; i < 200 && result == null; i++) {
         await Future<void>.delayed(const Duration(milliseconds: 50));
         await t.pump();
       }
     });
     await t.pumpAndSettle();
-    expect(api.calls, ['/partners/me/agreement-online', '/partners/me/documents']);
-    expect(api.terms, {'full_name': 'سالم علي', 'bank_name': 'بنك الكريمي', 'account_no': '3001234567'});
-    expect(api.fields, {'slot': '1'});
+    expect(api.calls, ['/partners/me/agreement-online', '/partners/me/documents#2', '/partners/me/documents#1']);
+    expect(api.terms, {'full_name': 'سالم علي', 'bank_name': 'بنك الكريمي', 'account_no': '3001234567', 'id_type': 'جواز سفر', 'id_number': 'A01234567'});
+    expect(api.identity!.sublist(0, 3), [0xFF, 0xD8, 0xFF], reason: 'two pictures joined into one JPEG');
     expect(api.picture!.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47], reason: 'a PNG the server accepts');
     expect(result, true);
   });
@@ -173,7 +201,7 @@ void main() {
         page: page,
         ink: c.ink,
         padSize: const Size(300, 300 / signatureAspect),
-        d: const AgreementData(number: 'ON-4F2A91C7', date: '18/12/2026', name: 'عبد الرحمن محمد القرشي', phone: '+967771234567', bank: 'بنك الكريمي للتمويل الأصغر', account: '3001234567'),
+        d: const AgreementData(number: 'ON-4F2A91C7', date: '18/12/2026', name: 'عبد الرحمن محمد القرشي', phone: '+967771234567', bank: 'بنك الكريمي للتمويل الأصغر', account: '3001234567', idType: 'بطاقة شخصية', idNumber: '01010203040'),
       );
       if (out != null) File(out).writeAsBytesSync(png);
       final back = (await (await ui.instantiateImageCodec(png)).getNextFrame()).image;
@@ -188,7 +216,7 @@ void main() {
       }
       final share = changed / (a.lengthInBytes / 4);
       expect(share > .001, true, reason: 'values were written');
-      expect(share < .02, true, reason: 'only the blanks changed: $share');
+      expect(share < .03, true, reason: 'only the blanks changed: $share');
     });
   });
 }

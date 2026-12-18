@@ -226,8 +226,14 @@ async def test_online_agreement_sets_bank_one_year_and_seventy_dollars(pg):
         with pytest.raises(HTTPException) as bad:
             await online_agreement(OnlineAgreementIn(full_name="سالم علي", bank_name="بنك الكريمي", account_no="12 ؟؟"), p=p, db=s)
         assert bad.value.status_code == 422
+        with pytest.raises(HTTPException) as bad_id:
+            await online_agreement(OnlineAgreementIn(full_name="سالم علي", bank_name="بنك الكريمي", account_no="300400",
+                                                     id_type="جواز سفر", id_number="؟"), p=p, db=s)
+        assert bad_id.value.status_code == 422
         got = json.loads((await online_agreement(OnlineAgreementIn(
-            full_name="  سالم   علي ", bank_name="بنك  الكريمي", account_no="300 400 500"), p=p, db=s)).body)["data"]
+            full_name="  سالم   علي ", bank_name="بنك  الكريمي", account_no="300 400 500",
+            id_type=" جواز  سفر ", id_number="A0 1234567"), p=p, db=s)).body)["data"]
+        assert got["id_type"] == "جواز سفر" and got["id_number"] == "A01234567"
         today = core.now().date()
         assert got["full_name"] == "سالم علي" and got["bank_name"] == "بنك الكريمي" and got["account_no"] == "300400500"
         assert got["date"] == today.isoformat() and got["expires_on"] == online_agreement_end(today).isoformat()
