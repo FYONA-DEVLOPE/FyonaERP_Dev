@@ -609,6 +609,57 @@ async def documents_of(db: AsyncSession, partner_id) -> list[PartnerDocument]:
                                   .order_by(PartnerDocument.slot))).scalars().all())
 
 
+# ── online agreement (owner 18-12) ─────────────────────────────────────────────
+# The marketer fills the contract inside the app instead of photographing a
+# paper one: his name, the bank that receives his money and its account. The
+# terms are fixed here, never by the phone: one year from signing and a
+# payout limit of 70 dollars. The app then draws these on the contract page
+# with his signature and sends it as the agreement picture (slot 1).
+ONLINE_AGREEMENT_MIN_USD = Decimal("70")
+
+
+def online_agreement_end(day: date) -> date:
+    """Same day next year (29 February → 28 February)."""
+    try:
+        return day.replace(year=day.year + 1)
+    except ValueError:
+        return day.replace(year=day.year + 1, day=28)
+
+
+class OnlineAgreementIn(BaseModel):
+    full_name: str = Field(..., min_length=3, max_length=120)
+    bank_name: str = Field(..., min_length=2, max_length=120)
+    account_no: str = Field(..., min_length=3, max_length=64)
+
+
+@router.post("/me/agreement-online")
+async def online_agreement(body: OnlineAgreementIn, p: Partner = Depends(current_partner),
+                           db: AsyncSession = Depends(get_db)):
+    if p.status != "pending":
+        raise HTTPException(409, detail="لا يمكن تغيير الاتفاقية بعد مراجعة الطلب")
+    name = " ".join(body.full_name.split())[:120]
+    bank = " ".join(body.bank_name.split())[:120]
+    no = "".join(body.account_no.split())[:64]
+    if len(name) < 3:
+        raise HTTPException(422, detail="اكتب اسمك الكامل")
+    if len(bank) < 2:
+        raise HTTPException(422, detail="اكتب اسم البنك")
+    if not re.match(r"^[0-9A-Za-z+\-]{3,64}$", no):
+        raise HTTPException(422, detail="رقم الحساب غير صالح")
+    today = core.now().date()
+    p.payout_method, p.bank_name = core.BANK_TEXT, bank
+    p.payout_account_no, p.payout_holder = no, name
+    p.agreement_expires_on = online_agreement_end(today)
+    p.contract_alerts = None
+    p.min_payout_usd = ONLINE_AGREEMENT_MIN_USD
+    await db.commit()
+    logger.info("partner_online_agreement", partner_id=str(p.id))
+    return ok({"number": f"ON-{str(p.id).replace('-', '')[:8].upper()}", "date": today.isoformat(),
+               "expires_on": p.agreement_expires_on.isoformat(), "years": 1,
+               "min_payout_usd": str(ONLINE_AGREEMENT_MIN_USD), "full_name": name, "phone": p.phone_e164,
+               "bank_name": bank, "account_no": no})
+
+
 @router.get("/me/documents")
 async def my_documents(p: Partner = Depends(current_partner), db: AsyncSession = Depends(get_db)):
     return ok({"items": [document_view(d) for d in await documents_of(db, p.id)]})

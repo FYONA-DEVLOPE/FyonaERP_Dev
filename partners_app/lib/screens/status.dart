@@ -14,6 +14,7 @@ import '../core/session.dart';
 import '../core/theme.dart';
 import '../widgets/fyona_refresh.dart';
 import '../widgets/ui.dart';
+import 'online_agreement.dart';
 
 /// After sign-up (owner 17-12d): first one picture of the agreement — no
 /// account is approved without it — then a waiting room until the
@@ -221,7 +222,19 @@ class _AgreementUploadScreenState extends ConsumerState<AgreementUploadScreen> {
             const SizedBox(height: 12),
             Text(_error!, style: const TextStyle(color: Fy.danger, fontWeight: FontWeight.w700)),
           ],
-          const SizedBox(height: 22),
+          const SizedBox(height: 18),
+          // Owner 18-12: the agreement can be filled and signed in the app.
+          Center(child: Text(ref.tr('onlineOr'), style: TextStyle(color: p.text3, fontWeight: FontWeight.w700, fontSize: 12.5))),
+          const SizedBox(height: 8),
+          Btn(ref.tr('onlineAgreement'), key: const ValueKey('agreement-online'), kind: BtnKind.ghost, icon: HugeIcons.strokeRoundedSignature,
+              onPressed: _sending != null
+                  ? null
+                  : () async {
+                      if (!await openOnlineAgreement(context) || !mounted) return;
+                      setState(() => _sent.add(1));
+                      await widget.onDone();
+                    }),
+          const SizedBox(height: 14),
           Btn(ref.tr('sendForReview'), icon: HugeIcons.strokeRoundedSent, onPressed: done ? widget.onDone : null),
           const SizedBox(height: 10),
           Btn(ref.tr('logout'), kind: BtnKind.ghost, onPressed: () => ref.read(sessionProvider.notifier).signOut()),

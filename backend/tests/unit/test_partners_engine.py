@@ -206,6 +206,46 @@ async def test_own_firebase_identity_drops_the_borrowed_token(pg):
         assert {t for pid, t in rows if pid == other.id} == {"old-other"}
 
 
+async def test_online_agreement_sets_bank_one_year_and_seventy_dollars(pg):
+    """Owner 18-12: the marketer fills the contract in the app — his bank is
+    kept, the term is one year from signing and the payout limit is 70 $;
+    with the signed page sent, the administration approves without typing."""
+    from datetime import date
+    from fastapi import HTTPException
+    from app.api.v1 import admin_partners as adm
+    from app.api.v1.partners import OnlineAgreementIn, online_agreement, online_agreement_end
+    from app.domain.entities.partner_entities import PartnerDocument
+    from app.domain.services.partners import core
+    assert online_agreement_end(date(2026, 12, 18)) == date(2027, 12, 18)
+    assert online_agreement_end(date(2028, 2, 29)) == date(2029, 2, 28)
+    async with S(pg)() as s:
+        p = await _partner(s)
+        p.status, p.approved_at, p.code = "pending", None, None
+        p.payout_method = p.bank_name = p.payout_account_no = p.agreement_expires_on = None
+        await s.commit()
+        with pytest.raises(HTTPException) as bad:
+            await online_agreement(OnlineAgreementIn(full_name="سالم علي", bank_name="بنك الكريمي", account_no="12 ؟؟"), p=p, db=s)
+        assert bad.value.status_code == 422
+        got = json.loads((await online_agreement(OnlineAgreementIn(
+            full_name="  سالم   علي ", bank_name="بنك  الكريمي", account_no="300 400 500"), p=p, db=s)).body)["data"]
+        today = core.now().date()
+        assert got["full_name"] == "سالم علي" and got["bank_name"] == "بنك الكريمي" and got["account_no"] == "300400500"
+        assert got["date"] == today.isoformat() and got["expires_on"] == online_agreement_end(today).isoformat()
+        assert got["min_payout_usd"] == "70" and got["number"].startswith("ON-")
+        await s.refresh(p)
+        assert (p.payout_method, p.bank_name, p.payout_account_no, p.payout_holder) == (
+            core.BANK_TEXT, "بنك الكريمي", "300400500", "سالم علي")
+        assert p.min_payout_usd == Decimal("70") and p.agreement_expires_on == online_agreement_end(today)
+        # the signed page arrives → the administration approves with nothing typed
+        s.add(PartnerDocument(partner_id=p.id, slot=1, file_name="x.png", mime="image/png", size=10))
+        await s.commit()
+        view = json.loads((await adm.approve_partner(str(p.id), adm.ApproveIn(), db=s)).body)["data"]
+        assert view["status"] == "approved" and view["code"]
+        with pytest.raises(HTTPException) as late:
+            await online_agreement(OnlineAgreementIn(full_name="سالم علي", bank_name="بنك آخر", account_no="999"), p=p, db=s)
+        assert late.value.status_code == 409
+
+
 def test_a_refused_message_never_deletes_the_phone_and_no_reserved_key_is_sent():
     """Root cause 17-12: the broadcast's «from» key made FCM refuse the
     message (INVALID_ARGUMENT) and the refusal deleted the marketer's device."""
