@@ -174,7 +174,7 @@ void main() {
     expect(await svc.snoozed(u), isFalse);
   });
 
-  testWidgets('returning to the app checks again, at most every 30 minutes', (t) async {
+  testWidgets('returning to the app checks again, but not twice within seconds', (t) async {
     PackageInfo.setMockInitialValues(appName: 'FYONA ERP', packageName: 'com.fyona.erp',
         version: '1.4.133', buildNumber: '6193', buildSignature: '');
     var calls = 0;
@@ -200,10 +200,10 @@ void main() {
     }
     await tap('start');
     expect(calls, 1);
-    clock = clock.add(const Duration(minutes: 10));
+    clock = clock.add(const Duration(seconds: 10));
     await tap('resume');
     expect(calls, 1); // throttled
-    clock = clock.add(const Duration(minutes: 25));
+    clock = clock.add(const Duration(seconds: 15));
     await tap('resume');
     expect(calls, 2);
   });

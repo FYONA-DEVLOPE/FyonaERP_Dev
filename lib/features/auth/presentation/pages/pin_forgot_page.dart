@@ -7,8 +7,12 @@ import '../../../../core/security/app_pin_crypto.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../di/auth_providers.dart' hide authProvider;
 import '../providers/auth_provider.dart';
+import '../../auth2/auth2_api.dart';
 import '../../auth2/auth2_models.dart';
 import '../../auth2/auth2_service.dart';
+import '../../auth2/auth2_strings.dart';
+import '../../auth2/widgets/auth2_widgets.dart';
+import '../../auth2/widgets/otp_view.dart';
 import '../widgets/app_pin_pad.dart';
 import 'package:fyona_flutter/shared/widgets/fyona_text_field.dart';
 
@@ -19,6 +23,11 @@ import 'package:fyona_flutter/shared/widgets/fyona_text_field.dart';
 /// address is yours and never touches the account password, so accounts
 /// signed in with Google (no password) work too. Pops `true` when a new PIN
 /// was saved.
+///
+/// The account password forgotten too (owner 18-12): «نسيت كلمة مرور
+/// الحساب؟» sends the usual code to the account's phone (WhatsApp, then SMS
+/// when the server allows), asks for a new password, and goes on to the new
+/// PIN — the same server steps as «forgot password» on the sign-in page.
 class PinForgotPage extends ConsumerStatefulWidget {
   const PinForgotPage({super.key});
 
@@ -36,6 +45,17 @@ class _PinForgotPageState extends ConsumerState<PinForgotPage> {
   final _codeCtrl = TextEditingController();
   final _padKey = GlobalKey<AppPinPadState>();
 
+  // Forgotten account password: code to the account's phone → new password.
+  OtpChallenge? _challenge;
+  String _phone = '';
+  String? _resetCode;
+  bool _forgotBusy = false;
+  bool _pwBusy = false;
+  String? _pwError;
+  final _pwForm = GlobalKey<FormState>();
+  final _newPw = TextEditingController();
+  final _newPw2 = TextEditingController();
+
   @override
   void initState() {
     super.initState();
@@ -46,6 +66,8 @@ class _PinForgotPageState extends ConsumerState<PinForgotPage> {
   void dispose() {
     _emailCtrl.dispose();
     _codeCtrl.dispose();
+    _newPw.dispose();
+    _newPw2.dispose();
     super.dispose();
   }
 
@@ -92,6 +114,91 @@ class _PinForgotPageState extends ConsumerState<PinForgotPage> {
       _pinSubStep = 0;
       _first = '';
     });
+  }
+
+  /// «نسيت كلمة مرور الحساب؟»: the code goes to the phone of the account
+  /// that is open on this device — nothing is typed.
+  Future<void> _forgotPassword() async {
+    if (_forgotBusy) return;
+    final l10n = AppLocalizations.of(context);
+    final phone = (ref.read(authProvider).user?.phone ?? '').trim();
+    if (!phone.startsWith('+')) {
+      _snack(l10n.translate('pinForgotNoPhone'));
+      return;
+    }
+    setState(() => _forgotBusy = true);
+    try {
+      final ch = await ref.read(auth2ServiceProvider).passwordForgot(phone);
+      if (!mounted) return;
+      setState(() {
+        _forgotBusy = false;
+        _phone = phone;
+        _challenge = ch;
+        _resetCode = null;
+        _pwError = null;
+        _newPw.clear();
+        _newPw2.clear();
+        _step = 3;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _forgotBusy = false);
+      _snack(auth2ErrorTextOf(context, e));
+    }
+  }
+
+  Future<void> _saveNewPassword() async {
+    final ch = _challenge;
+    final code = _resetCode;
+    if (_pwBusy || ch == null || code == null) return;
+    if (!_pwForm.currentState!.validate()) return;
+    setState(() {
+      _pwBusy = true;
+      _pwError = null;
+    });
+    try {
+      final result = await ref.read(auth2ServiceProvider).passwordReset(
+            challengeId: ch.challengeId,
+            code: code,
+            newPassword: _newPw.text,
+          );
+      // The server closed every session of the account and opened a new
+      // one for this device: keep it, so the app stays signed in.
+      if (result != null) {
+        await ref
+            .read(authProvider.notifier)
+            .completeAuth2(result, password: _newPw.text);
+      }
+      if (!mounted) return;
+      _snack(a2(context, 'passwordChanged'), bg: AppColors.success);
+      setState(() {
+        _pwBusy = false;
+        _challenge = null;
+        _resetCode = null;
+        _step = 2;
+        _pinSubStep = 0;
+        _first = '';
+      });
+    } on Auth2Exception catch (e) {
+      if (!mounted) return;
+      final wrongCode = e.code == 'invalid_code' || e.code == 'wrong_code';
+      setState(() {
+        _pwBusy = false;
+        _pwError = auth2ErrorTextOf(context, e);
+        if (wrongCode) {
+          // Back to the code boxes to type it again.
+          _resetCode = null;
+          _step = 3;
+        }
+      });
+      if (wrongCode) _snack(auth2ErrorTextOf(context, e));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _pwBusy = false;
+        _pwError = auth2ErrorTextOf(context, e);
+      });
+    }
   }
 
   Future<void> _verifyCode() async {
@@ -160,7 +267,14 @@ class _PinForgotPageState extends ConsumerState<PinForgotPage> {
         leading: IconButton(
           icon: const Icon(Icons.arrow_back_ios_new, size: 20),
           color: AppColors.textPrimary,
-          onPressed: () => Navigator.of(context).pop(false),
+          onPressed: () {
+            // From the code / new password steps: back to the password.
+            if (_step == 3 || _step == 4) {
+              setState(() => _step = _step == 4 ? 3 : 0);
+              return;
+            }
+            Navigator.of(context).pop(false);
+          },
         ),
         title: Text(l10n.translate('pinForgotTitle'),
             style: TextStyle(
@@ -176,7 +290,11 @@ class _PinForgotPageState extends ConsumerState<PinForgotPage> {
               ? _buildEmail(l10n)
               : _step == 1
                   ? _buildCode(l10n)
-                  : _buildNewPin(l10n),
+                  : _step == 3
+                      ? _buildResetCode(l10n)
+                      : _step == 4
+                          ? _buildNewPassword(l10n)
+                          : _buildNewPin(l10n),
         ),
       ),
     );
@@ -265,7 +383,92 @@ class _PinForgotPageState extends ConsumerState<PinForgotPage> {
           _sending ? null : _sendCode,
           busy: _sending,
         ),
+        const SizedBox(height: 10),
+        TextButton(
+          key: const Key('pin-forgot-account-password'),
+          onPressed: _forgotBusy || _sending ? null : _forgotPassword,
+          child: _forgotBusy
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2.2))
+              : Text(l10n.translate('pinForgotAccountPassword'),
+                  style: TextStyle(
+                      fontFamily: 'Cairo',
+                      fontSize: R.fontSize(context, 13),
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.primary)),
+        ),
       ],
+    );
+  }
+
+  Widget _buildResetCode(AppLocalizations l10n) {
+    final ch = _challenge;
+    if (ch == null) return const SizedBox.shrink();
+    final api = ref.read(auth2ApiProvider);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Auth2Title(a2(context, 'otpTitle')),
+        OtpView(
+          key: ValueKey(ch.challengeId),
+          challenge: ch,
+          destination: _phone,
+          onVerify: (code) async {
+            if (!mounted) return;
+            setState(() {
+              _resetCode = code;
+              _step = 4;
+            });
+          },
+          loadStatus: api.otpStatus,
+          resend: (id, channel) async {
+            final next = await api.otpResend(id, channel: channel);
+            if (mounted) setState(() => _challenge = next);
+            return next;
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNewPassword(AppLocalizations l10n) {
+    return Form(
+      key: _pwForm,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Auth2Title(a2(context, 'newPasswordTitle')),
+          Auth2PasswordField(
+            fieldKey: const Key('pin-new-password'),
+            controller: _newPw,
+            hint: a2(context, 'newPassword'),
+            onChanged: (_) => setState(() {}),
+            validator: (v) =>
+                (v ?? '').length < 8 ? a2(context, 'errPasswordShort') : null,
+          ),
+          PasswordStrengthBar(password: _newPw.text),
+          const SizedBox(height: 14),
+          Auth2PasswordField(
+            fieldKey: const Key('pin-new-password-confirm'),
+            controller: _newPw2,
+            hint: a2(context, 'confirmPassword'),
+            textInputAction: TextInputAction.done,
+            onSubmitted: _saveNewPassword,
+            validator: (v) =>
+                v != _newPw.text ? a2(context, 'errMismatch') : null,
+          ),
+          if (_pwError != null) Auth2ErrorBox(_pwError!),
+          const SizedBox(height: 20),
+          Auth2PrimaryButton(
+            key: const Key('pin-new-password-save'),
+            label: a2(context, 'savePassword'),
+            loading: _pwBusy,
+            onPressed: _saveNewPassword,
+          ),
+        ],
+      ),
     );
   }
 

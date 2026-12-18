@@ -6508,6 +6508,8 @@
   "pinPasswordWrong": "Wrong password",
   "pinPasswordNotSet": "Your account has no password. Sign out and sign in again to reset the code.",
   "pinPasswordContinue": "Continue",
+  "pinForgotAccountPassword": "Forgot the account password?",
+  "pinForgotNoPhone": "This account has no phone number on this device.",
   "bk2Title": "Continuous backup",
   "bk2EntrySubtitle": "Every operation is saved at once in an encrypted copy on your device and on FYONA SERVER, with verified restore",
   "bk2IntroPersonal": "An encrypted copy of your personal data, updated automatically after every operation. The key stays on your device; no one else can open it — not even FYONA.",

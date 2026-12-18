@@ -48,8 +48,14 @@ bool _gateRan = false;
 DateTime? _lastGateRun;
 bool _promptOpen = false;
 
-/// How often a return to the app checks for a new release again.
-const kUpdateGateResumeEvery = Duration(minutes: 30);
+/// A return to the app checks for a new release again unless it was checked
+/// in the last seconds (owner 18-12: a published release took close to an
+/// hour to show — it was every 30 minutes, and only on a return).
+const kUpdateGateResumeEvery = Duration(seconds: 20);
+
+/// A phone that stays open asks on a clock too, so a release published by
+/// the admin (required or optional) shows within a minute.
+const kUpdateGatePhoneEvery = Duration(seconds: 60);
 
 /// The computer edition asks on a clock (it is never «resumed»).
 const kUpdateGateDesktopEvery = Duration(minutes: 5);
@@ -114,6 +120,10 @@ Future<void> runUpdateGate(BuildContext context, WidgetRef ref,
     _promptOpen = true;
     try {
       await showUpdatePrompt(context, ref, u, route);
+      // Closed in any way (outside tap, back, «later», the store button): an
+      // optional offer waits until tomorrow — the clock asks every minute
+      // now, and it stays reachable from «التحديثات» in the profile.
+      if (!u.forced) await svc.snooze(u);
     } finally {
       _promptOpen = false;
     }
