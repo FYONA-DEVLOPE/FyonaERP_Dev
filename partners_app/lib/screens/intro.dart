@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../core/sfx.dart';
 import '../core/theme.dart';
+import '../widgets/logo.dart';
 
 /// Opening motion (owner 17-12c: tidier). One calm sequence on a still
 /// background, everything on the same centre line: a soft bordeaux light
@@ -105,7 +106,7 @@ class _IntroScreenState extends State<IntroScreen> with SingleTickerProviderStat
                               stops: [sweep - .15, sweep, sweep + .15].map((x) => x.clamp(0.0, 1.0)).toList(),
                               colors: [Colors.transparent, Colors.white.withValues(alpha: sweep > 0 && sweep < 1 ? .3 : 0), Colors.transparent],
                             ).createShader(r),
-                            child: Image.asset('assets/images/partners_logo.png', width: logo, height: logo, fit: BoxFit.contain, filterQuality: FilterQuality.high),
+                            child: PartnersLogo(size: logo, dark: true),
                           ),
                         ),
                       ),

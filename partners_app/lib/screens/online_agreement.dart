@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:image/image.dart' as im;
 import 'package:image_picker/image_picker.dart';
@@ -90,7 +91,7 @@ class SignatureController extends ChangeNotifier {
   void extend(Offset p) {
     final l = _live;
     if (l == null) return;
-    if ((l.last - p).distance < .8) return;
+    if ((l.last - p).distance < .35) return;
     l.add(p);
     notifyListeners();
   }
@@ -297,16 +298,28 @@ class SignaturePad extends StatelessWidget {
           final size = Size(box.maxWidth, box.maxHeight);
           onSize(size);
           Offset inside(Offset p) => Offset(p.dx.clamp(0, size.width), p.dy.clamp(0, size.height));
-          return GestureDetector(
-            key: const ValueKey('signature-pad'),
+          // Owner 18-12c: signing was hard. The pad sat in a scrolling
+          // page, so the page took every stroke that moved up or down, and a
+          // drag only began after the finger had travelled. Now the pad
+          // claims the finger the moment it touches (the page cannot scroll
+          // from inside it) and ink follows the raw touch from its first
+          // point, with every sample the screen reports.
+          return RawGestureDetector(
             behavior: HitTestBehavior.opaque,
-            onPanStart: (e) => controller.start(inside(e.localPosition)),
-            onPanUpdate: (e) => controller.extend(inside(e.localPosition)),
-            onPanEnd: (_) => controller.end(),
-            onPanCancel: controller.end,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(16),
-              child: CustomPaint(painter: _PadPainter(controller), size: size),
+            gestures: {
+              EagerGestureRecognizer: GestureRecognizerFactoryWithHandlers<EagerGestureRecognizer>(EagerGestureRecognizer.new, (_) {}),
+            },
+            child: Listener(
+              key: const ValueKey('signature-pad'),
+              behavior: HitTestBehavior.opaque,
+              onPointerDown: (e) => controller.start(inside(e.localPosition)),
+              onPointerMove: (e) => controller.extend(inside(e.localPosition)),
+              onPointerUp: (_) => controller.end(),
+              onPointerCancel: (_) => controller.end(),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: RepaintBoundary(child: CustomPaint(painter: _PadPainter(controller), size: size)),
+              ),
             ),
           );
         }),

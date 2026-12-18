@@ -12,6 +12,7 @@ import '../core/l10n.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
 import '../widgets/phone_field.dart';
+import '../widgets/logo.dart';
 import '../widgets/ui.dart';
 import '../widgets/switchers.dart';
 
@@ -165,7 +166,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
           children: [
             const LanguageThemeRow(compact: true),
             const SizedBox(height: 2),
-            Center(child: _Halo(child: FrameLessLogo(size: 120, dark: p.dark))),
+            Center(child: _Halo(child: PartnersLogo(size: 118, dark: p.dark))),
             const SizedBox(height: 14),
             Text(ref.tr('welcome'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
             const SizedBox(height: 4),

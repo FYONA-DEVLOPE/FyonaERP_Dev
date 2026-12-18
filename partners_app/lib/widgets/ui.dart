@@ -1,4 +1,3 @@
-import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -349,31 +348,4 @@ Future<T?> sheet<T>(BuildContext context, {required String title, required Widge
       ),
     ),
   );
-}
-
-
-/// The partners logo cut out of its black square. On a light page its white
-/// parts get a soft shadow so they stay visible (the logo itself unchanged).
-class FrameLessLogo extends StatelessWidget {
-  const FrameLessLogo({super.key, required this.size, required this.dark});
-  final double size;
-  final bool dark;
-  @override
-  Widget build(BuildContext context) {
-    final img = Image.asset('assets/images/partners_logo.png', width: size, height: size, filterQuality: FilterQuality.high);
-    if (dark) return img;
-    return Stack(alignment: Alignment.center, children: [
-      Transform.translate(
-        offset: const Offset(0, 2),
-        child: ImageFiltered(
-          imageFilter: ui.ImageFilter.blur(sigmaX: 2.2, sigmaY: 2.2),
-          child: ColorFiltered(
-            colorFilter: const ColorFilter.mode(Color(0x8C3A0A14), BlendMode.srcIn),
-            child: img,
-          ),
-        ),
-      ),
-      img,
-    ]);
-  }
 }

@@ -13,6 +13,7 @@ import '../core/config.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/theme.dart';
+import '../widgets/logo.dart';
 import '../widgets/ui.dart';
 
 /// Owner 17-12: the administration publishes a new marketers' build from the
@@ -259,7 +260,7 @@ class _UpdateScreenState extends ConsumerState<UpdateScreen> with SingleTickerPr
                           ),
                           child: c,
                         ),
-                        child: Image.asset('assets/images/partners_logo.png', fit: BoxFit.contain),
+                        child: const PartnersLogo(size: 80, dark: false),
                       ),
                       const SizedBox(height: 18),
                       Text(ref.tr('updTitle'), style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w900)),
