@@ -107,6 +107,12 @@ jobs:
   tests:
     name: Full test suite
     needs: preflight
+    # The suite's Windows job declares id-token (Azure signing by OIDC); a
+    # called workflow may not hold more than its caller grants, so the same
+    # is granted here. Builds are off in a release: no signing ever runs.
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/ci.yml
     with:
       builds: false
