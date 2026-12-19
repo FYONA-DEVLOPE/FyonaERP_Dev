@@ -635,6 +635,16 @@ class DeskContentFrame extends StatelessWidget {
   );
 
   static ThemeData theme(ThemeData t) => t.copyWith(
+    // A page opens with a short fade of the new page only. The framework's
+    // own computer transition redraws two whole windows, scaled and faded,
+    // for 300 ms — slow to open every page on a weak PC (owner 19-12).
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.windows: DeskPageTransitionsBuilder(),
+        TargetPlatform.linux: DeskPageTransitionsBuilder(),
+        TargetPlatform.macOS: DeskPageTransitionsBuilder(),
+      },
+    ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: _size(t.elevatedButtonTheme.style),
     ),
@@ -1433,13 +1443,11 @@ class _GlassMenuButtonState extends State<_GlassMenuButton> {
         child: AnimatedScale(
           duration: const Duration(milliseconds: 120),
           scale: _down ? 0.97 : (_hover ? 1.02 : 1),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: BackdropFilter(
-              filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-              child: body,
-            ),
-          ),
+          // Owner 19-12: the computer edition was heavy on a weak PC. Every
+          // button of the side menu blurred what is behind it on every
+          // frame (some fifteen blurs always on screen) — over a smooth
+          // gradient, where a blur changes nothing the eye can see.
+          child: body,
         ),
       ),
     );
@@ -1477,6 +1485,29 @@ class _Bloom extends StatelessWidget {
         ),
       ),
     ),
+  );
+}
+
+/// The computer's page change: the new page fades in quickly; the page under
+/// it is not moved, scaled or faded.
+class DeskPageTransitionsBuilder extends PageTransitionsBuilder {
+  const DeskPageTransitionsBuilder();
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 140);
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 110);
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) => FadeTransition(
+    opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
+    child: child,
   );
 }
 

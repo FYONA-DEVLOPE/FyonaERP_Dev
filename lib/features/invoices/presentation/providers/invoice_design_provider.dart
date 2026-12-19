@@ -160,15 +160,26 @@ class InvoiceDesignNotifier
     // device-ledger branch reads the saved designs through its own reader,
     // which other screens keep alive — it kept the designs it read first.
     _ref.invalidate(localInvoiceDesignProvider);
+    // Owner 19-12 (computer): «أضغط حفظ وينحفظ متأخر جداً». The button waited
+    // for the server's copy — seconds on a slow line, the whole timeout with
+    // none. The design is already saved here; the copy for the other devices
+    // follows by itself.
+    sharedCopy = _share(bk == null
+        ? {'invoice_design': {preset.templateId: preset.toJson()}}
+        : {
+            'branch_invoice_design': {
+              'branch_id': branch,
+              'design': {preset.templateId: preset.toJson()},
+            },
+          });
+  }
+
+  /// The last copy on its way to the server (tests wait for it).
+  Future<void> sharedCopy = Future.value();
+
+  Future<void> _share(Map<String, dynamic> body) async {
     try {
-      await _ref.read(projectSettingsApiProvider).save(bk == null
-          ? {'invoice_design': {preset.templateId: preset.toJson()}}
-          : {
-              'branch_invoice_design': {
-                'branch_id': branch,
-                'design': {preset.templateId: preset.toJson()},
-              },
-            });
+      await _ref.read(projectSettingsApiProvider).save(body);
     } catch (_) {}
   }
 

@@ -1,5 +1,7 @@
 // Owner 19-12: «خصصت الفواتير وغيّرت أشكالها وما تغيّرت». The printing of a
 // device-ledger branch kept the designs it had read before the change.
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fyona_flutter/features/branches/data/branch_scope.dart';
@@ -7,6 +9,7 @@ import 'package:fyona_flutter/features/core_business/data/local_directory/direct
 import 'package:fyona_flutter/features/core_business/data/local_directory/directory_scope.dart';
 import 'package:fyona_flutter/features/core_business/data/project_settings_api.dart';
 import 'package:fyona_flutter/features/invoices/presentation/providers/invoice_design_provider.dart';
+import 'package:fyona_flutter/shared/providers/current_user_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -36,6 +39,8 @@ void main() {
     final container = ProviderContainer(overrides: [
       businessLocalLedgerScopeProvider.overrideWith((ref) => scope),
       projectSettingsProvider.overrideWith((ref) async => <String, dynamic>{}),
+      currentUserProvider.overrideWithValue(null),
+      projectSettingsApiProvider.overrideWithValue(_SlowServer()..answer.complete()),
     ]);
     addTearDown(container.dispose);
     // Another screen keeps the reader alive (the QR switch of the lists).
@@ -57,4 +62,40 @@ void main() {
     }
     expect(container.read(invoiceQrPrintedProvider), isFalse);
   });
+
+  // Owner 19-12 (computer): «أضغط زر الحفظ وينحفظ متأخر جداً».
+  test('saving does not wait for the server', () async {
+    SharedPreferences.setMockInitialValues({});
+    final server = _SlowServer();
+    final container = ProviderContainer(overrides: [
+      projectSettingsProvider.overrideWith((ref) async => <String, dynamic>{}),
+      currentUserProvider.overrideWithValue(null),
+      projectSettingsApiProvider.overrideWithValue(server),
+    ]);
+    addTearDown(container.dispose);
+    final notifier = container.read(invoiceDesignProvider.notifier);
+    await notifier.load();
+    final watch = Stopwatch()..start();
+    await notifier
+        .savePreset(notifier.getPreset('paper').copyWith(brandName: 'متجري'))
+        .timeout(const Duration(seconds: 2));
+    expect(watch.elapsedMilliseconds, lessThan(1000));
+    expect(notifier.getPreset('paper').brandName, 'متجري');
+    expect(server.asked, 1, reason: 'the copy for the other devices is on its way');
+    server.answer.complete();
+    await notifier.sharedCopy;
+  });
+}
+
+class _SlowServer implements ProjectSettingsApi {
+  final answer = Completer<void>();
+  var asked = 0;
+  @override
+  Future<void> save(Map<String, dynamic> patch) {
+    asked++;
+    return answer.future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
