@@ -33,7 +33,9 @@ final personalFinanceServiceProvider = Provider<PersonalFinanceService>((ref) {
         if (uid > 0) {
           service.setUserId(PersonalCacheRepository.stableIdSync(userId));
         }
-      });
+        // The old plain store may be unreadable (it has no engine on a
+        // computer): the namespace stays on its deterministic fallback.
+      }, onError: (_) {});
     } catch (_) {}
   }
   return service;

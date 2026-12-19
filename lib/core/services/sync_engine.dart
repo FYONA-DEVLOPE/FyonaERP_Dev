@@ -18,6 +18,7 @@ import '../offline/sync_integrity.dart';
 import '../offline/sync_logger.dart';
 import '../offline/sync_operation_types.dart';
 import '../services/currency/currency_engine.dart';
+import '../desktop/desktop_edition.dart';
 import 'connectivity_service.dart';
 
 /// Connectivity states surfaced to the UI (single source of truth).
@@ -116,9 +117,13 @@ class SyncEngine {
       if (online) {
         _updateStatus(SyncState.syncing);
         // Re-arm operations that were stuck while the network was down.
-        try {
-          unawaited(SyncOutbox.resetStaleForRetry(userId: _activeUserId));
-        } catch (_) {}
+        if (_nothingToSync) {
+          _updateStatus(SyncState.online);
+          return;
+        }
+        // Fire-and-forget: a store that cannot open is retried by the queue.
+        unawaited(SyncOutbox.resetStaleForRetry(userId: _activeUserId)
+            .then<void>((_) {}, onError: (_) {}));
         processQueue();
       } else {
         _updateStatus(SyncState.offline);
@@ -147,8 +152,20 @@ class SyncEngine {
     _statusController.close();
   }
 
+  /// The Personal queue has no work on this device now: the computer
+  /// edition has no Personal section (its store is never opened there), and
+  /// before sign-in there is no user whose queue could be sent.
+  bool get _nothingToSync {
+    if (DesktopEdition.enabled) return true;
+    final override = _userIdOverride;
+    if (override != null && override > 0) return false;
+    if (PersonalLedger.owner != null || PersonalLedger.fallbackOwner != null) return false;
+    return (_ref.read(authProvider).user?.id ?? '').isEmpty;
+  }
+
   Future<void> processQueue() async {
     if (_disposed || _isSyncing || !(_connectivity?.isOnline ?? false)) return;
+    if (_nothingToSync) return;
     // Device-only Personal (Stage 6): after the cutover the old server sync
     // is off; before it, it only drains the old outbox (never pulls).
     if (PersonalLocalMode.active && PersonalLocalMode.oldSyncRetired) return;
