@@ -1,3 +1,4 @@
+import 'dart:io' show Platform;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -23,6 +24,23 @@ abstract final class DeskGlass {
     ],
     stops: [0, 0.35, 0.72, 1],
   );
+
+  /// A weak computer (4 cores or fewer): the panels keep their glass tint and
+  /// border but do not blur what is behind them. The blur was redrawn on
+  /// every frame of every panel and made the subscription pages stutter
+  /// there (monitoring #71); behind the panels is a soft gradient only.
+  static bool get light {
+    final forced = debugLight;
+    if (forced != null) return forced;
+    try {
+      return Platform.numberOfProcessors <= 4;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @visibleForTesting
+  static bool? debugLight;
 
   static TextStyle text(
     double size, {
@@ -114,28 +132,31 @@ class GlassPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(radius),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: strong
-                  ? [Colors.white.withAlpha(46), Colors.white.withAlpha(14)]
-                  : [Colors.white.withAlpha(26), Colors.white.withAlpha(6)],
-            ),
-            border: Border.all(
-              color: borderColor ?? Colors.white.withAlpha(strong ? 70 : 38),
-            ),
-          ),
-          child: child,
+    final glass = Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: strong
+              ? [Colors.white.withAlpha(46), Colors.white.withAlpha(14)]
+              : [Colors.white.withAlpha(26), Colors.white.withAlpha(6)],
+        ),
+        border: Border.all(
+          color: borderColor ?? Colors.white.withAlpha(strong ? 70 : 38),
         ),
       ),
+      child: child,
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: DeskGlass.light
+          ? glass
+          : BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+              child: glass,
+            ),
     );
   }
 }
