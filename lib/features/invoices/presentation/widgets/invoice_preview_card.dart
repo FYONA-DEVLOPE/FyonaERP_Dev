@@ -536,6 +536,11 @@ class InvoicePreviewCard extends StatelessWidget {
                 Text(design.brandName, style: _t(15, weight: FontWeight.w900)),
                 if (design.showCompanyInfo)
                   Text(design.companyName, style: _t(7.5, color: _secondary)),
+                if (design.receiptPhone.isNotEmpty)
+                  Text(design.receiptPhone,
+                      key: const Key('receipt-phone'),
+                      textDirection: TextDirection.ltr,
+                      style: _t(8, color: _secondary, weight: FontWeight.w700)),
               ],
             ),
           ),
@@ -651,6 +656,21 @@ class InvoicePreviewCard extends StatelessWidget {
             ],
           ]),
         ),
+        if (design.receiptNote(doc.notes, isReturn: doc.isReturn).isNotEmpty) ...[
+          const SizedBox(height: 5),
+          Container(
+            key: const Key('receipt-notes'),
+            decoration: BoxDecoration(border: Border.all(color: line, width: .6)),
+            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 7),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(L.notes,
+                  style: _t(base + .5, color: _primary, weight: FontWeight.w800)),
+              const SizedBox(height: 2),
+              Text(design.receiptNote(doc.notes, isReturn: doc.isReturn),
+                  style: _t(base - .5, color: _text)),
+            ]),
+          ),
+        ],
         if (design.showQR) ...[
           const SizedBox(height: 8),
           Row(

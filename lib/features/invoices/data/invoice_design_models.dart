@@ -115,6 +115,27 @@ class InvoiceDesignPreset {
       );
 
   static const String companyPhonePlaceholder = '777 000 000';
+  static const String notesPlaceholder =
+      'شكراً لتعاملك معنا. يمكن تخصيص سياسة الاسترجاع أو أي ملاحظة خاصة بالفاتورة.';
+
+  /// Small (thermal) receipts, owner 19-12: the note written in the design
+  /// had no place on them. The invoice's own note first, else the design's
+  /// note — never the sample text nobody wrote. A return already prints its
+  /// own note as the reason.
+  String receiptNote(String own, {bool isReturn = false}) {
+    if (!showNotes) return '';
+    final mine = isReturn ? '' : own.trim();
+    if (mine.isNotEmpty) return mine;
+    final written = notesText.trim();
+    return written == notesPlaceholder ? '' : written;
+  }
+
+  /// The merchant's number on a small receipt (never the sample number).
+  String get receiptPhone {
+    if (!showCompanyInfo) return '';
+    final p = companyPhone.trim();
+    return p == companyPhonePlaceholder ? '' : p;
+  }
 
   InvoiceDesignPreset copyWith({
     String? templateId,

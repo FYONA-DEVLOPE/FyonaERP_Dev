@@ -156,6 +156,10 @@ class InvoiceDesignNotifier
     final bk = _branchKey(preset.templateId);
     await p.setString(bk ?? _key(preset.templateId), jsonEncode(preset.toJson()));
     if (mounted) state = {...state, preset.templateId: preset};
+    // Owner 19-12: «غيّرت أشكال الفواتير وما تغيّرت». The printing of a
+    // device-ledger branch reads the saved designs through its own reader,
+    // which other screens keep alive — it kept the designs it read first.
+    _ref.invalidate(localInvoiceDesignProvider);
     try {
       await _ref.read(projectSettingsApiProvider).save(bk == null
           ? {'invoice_design': {preset.templateId: preset.toJson()}}

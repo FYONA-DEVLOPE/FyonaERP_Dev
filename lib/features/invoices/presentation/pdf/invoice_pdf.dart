@@ -704,6 +704,14 @@ double _thermalHeight(
   h += 12;
   h += 150 + doc.payments.length * 15; // totals + payment boxes
   if (d.showQR) h += 80;
+  final note = d.receiptNote(doc.notes, isReturn: doc.isReturn);
+  if (note.isNotEmpty) {
+    final perLine = (usable / (baseFont * 0.5)).floor().clamp(6, 200);
+    final noteLines = note.split('\n').fold<int>(
+        0, (n, part) => n + (part.length / perLine).ceil().clamp(1, 60));
+    h += 32 + noteLines * 12;
+  }
+  if (d.receiptPhone.isNotEmpty) h += 11 * fs;
   h += 14; // bottom bar
   h += 40; // safety
   // Generous margin so nothing is ever clipped; MultiPage still paginates as a
@@ -867,6 +875,11 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
               if (d.showCompanyInfo)
                 _tx(d.companyName,
                     style: pw.TextStyle(color: secondary, fontSize: 7.5)),
+              if (d.receiptPhone.isNotEmpty)
+                _tx(d.receiptPhone,
+                    textDirection: pw.TextDirection.ltr,
+                    style: pw.TextStyle(
+                        color: secondary, fontWeight: pw.FontWeight.bold, fontSize: 8)),
             ],
           ),
         ),
@@ -1009,6 +1022,24 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
           ],
         ),
       ),
+      if (d.receiptNote(doc.notes, isReturn: doc.isReturn).isNotEmpty) ...[
+        pw.SizedBox(height: 5),
+        pw.Container(
+          decoration: pw.BoxDecoration(border: pw.Border.all(color: line, width: .6)),
+          padding: const pw.EdgeInsets.symmetric(vertical: 4, horizontal: 7),
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+            children: [
+              _tx(L.notes,
+                  style: pw.TextStyle(
+                      color: primary, fontWeight: pw.FontWeight.bold, fontSize: baseFont + .5)),
+              pw.SizedBox(height: 2),
+              _tx(d.receiptNote(doc.notes, isReturn: doc.isReturn),
+                  style: pw.TextStyle(color: text, fontSize: baseFont - .5)),
+            ],
+          ),
+        ),
+      ],
       if (d.showQR) ...[
         pw.SizedBox(height: 8),
         pw.Row(
