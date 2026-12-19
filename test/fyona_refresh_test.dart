@@ -1,4 +1,7 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/material.dart';
+import 'package:fyona_flutter/core/desktop/desktop_frame.dart' show DeskScrollBehavior;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fyona_flutter/shared/widgets/fyona_refresh.dart';
 
@@ -47,4 +50,44 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  // Owner 19-12 (computer): «أسحب بالماوس وأحدّث الصفحة».
+  testWidgets('computer: a mouse drag moves the list and a pull down refreshes', (tester) async {
+    Future<int> run(ScrollBehavior? behavior) async {
+      var refreshed = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          key: ValueKey(behavior),
+          theme: ThemeData(platform: TargetPlatform.windows),
+          scrollBehavior: behavior,
+          home: Scaffold(
+            body: FyonaRefresh(
+              onRefresh: () async => refreshed++,
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: [
+                  for (var i = 0; i < 60; i++) ListTile(title: Text('row $i')),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      // Dragging up with the mouse moves the list, dragging back returns.
+      final top = tester.getTopLeft(find.text('row 3')).dy;
+      await tester.drag(find.text('row 3'), const Offset(0, -120), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      final moved = tester.getTopLeft(find.text('row 3')).dy < top - 60;
+      await tester.drag(find.byType(ListView), const Offset(0, 120), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      await tester.drag(find.text('row 0'), const Offset(0, 300), kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      await tester.pumpAndSettle(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull);
+      return moved ? refreshed : -1;
+    }
+
+    expect(await run(null), -1, reason: 'the framework alone ignores a mouse drag');
+    expect(await run(const DeskScrollBehavior()), 1);
+  });
 }

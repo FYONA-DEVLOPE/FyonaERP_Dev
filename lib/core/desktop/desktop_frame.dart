@@ -1480,8 +1480,21 @@ class _Bloom extends StatelessWidget {
   );
 }
 
+/// Computer edition (owner 19-12): «أسحب بالماوس وأحدّث الصفحة». A mouse held
+/// down drags a list like a finger does, so pulling a page down refreshes it
+/// and lists move by dragging, in pages, dialogs and sheets alike.
+class DeskScrollBehavior extends MaterialScrollBehavior {
+  const DeskScrollBehavior();
+  @override
+  Set<ui.PointerDeviceKind> get dragDevices =>
+      {...super.dragDevices, ui.PointerDeviceKind.mouse};
+}
+
 class _NoGlow extends ScrollBehavior {
   const _NoGlow();
+  @override
+  Set<ui.PointerDeviceKind> get dragDevices =>
+      {...super.dragDevices, ui.PointerDeviceKind.mouse};
   @override
   Widget buildOverscrollIndicator(
     BuildContext context,

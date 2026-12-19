@@ -3,7 +3,7 @@ import 'core/desktop/desk_keys.dart';
 import 'package:fyona_flutter/core/desktop/desk_intro.dart';
 import 'package:fyona_flutter/core/backup/presentation/operation_motion.dart' show playMotionSound;
 import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
-import 'package:fyona_flutter/core/desktop/desktop_frame.dart' show DeskContentFrame;
+import 'package:fyona_flutter/core/desktop/desktop_frame.dart' show DeskContentFrame, DeskScrollBehavior;
 import 'features/core_business/presentation/providers/remote_business_reset.dart';
 import 'dart:async';
 import 'dart:io' show Platform;
@@ -89,6 +89,7 @@ class FYONAApp extends ConsumerWidget {
         // the framework also blend the two themes rebuilt the whole app on
         // every frame for 200 ms (owner 16-12: slow and heavy on computers).
         themeAnimationDuration: Duration.zero,
+        scrollBehavior: DesktopEdition.enabled ? const DeskScrollBehavior() : null,
         // Computer edition (owner 11-12): buttons sized to their content
         // (the phone theme stretches them across the screen) — also in
         // dialogs and sheets, which sit above the desktop frame.
