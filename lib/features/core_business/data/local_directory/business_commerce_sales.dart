@@ -370,7 +370,10 @@ extension BusinessCommerceSales on BusinessLedger {
           final delta = supplier ? -entry.originalMinor : entry.originalMinor;
           final account = await _account(txn, branch, payment.accountId);
           final next = BusinessLedger._balance(account, delta);
-          if (next < 0 && !await _allowsNegative(txn, branch)) {
+          // Only money going OUT can be short. Owner 19-12: a sale paid into
+          // an account that was below zero was refused with «رصيد غير كافٍ»
+          // although it ADDS money to it.
+          if (delta < 0 && next < 0 && !await _allowsNegative(txn, branch)) {
             throw const BusinessLedgerError(
               BusinessLedgerProblem.insufficientBalance,
             );
@@ -1428,7 +1431,7 @@ extension BusinessCommerceSales on BusinessLedger {
       final account = await _account(txn, branch, entry.key);
       await cashSync._requirePrivate(txn, branch, entry.key);
       final next = BusinessLedger._balance(account, delta);
-      if (next < 0 && !await _allowsNegative(txn, branch)) {
+      if (delta < 0 && next < 0 && !await _allowsNegative(txn, branch)) {
         throw const BusinessLedgerError(
           BusinessLedgerProblem.insufficientBalance,
         );

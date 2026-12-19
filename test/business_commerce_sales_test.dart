@@ -404,6 +404,49 @@ void main() {
     expect(after['balance'], 0);
   });
 
+  // Owner 19-12: a sale paid into an account with no money was refused with
+  // «رصيد غير كافٍ» — a sale ADDS money, only money going out can be short.
+  test('a sale is paid into an empty or overdrawn account; a purchase from it is still refused', () async {
+    final empty = await bank('Empty', 'SAR', 0);
+    final buyer = await party(_customer, 'Buyer');
+    final vendor = await party(_supplier, 'Vendor');
+    Future<void> sell(String account, int paid) => ledger().issueCommerceDocument(
+          access,
+          kind: BusinessInvoiceKind.sale,
+          commandId: _id(),
+          currency: 'SAR',
+          partyId: buyer.id,
+          lines: [service('Service', '1', 5000)],
+          payments: [CommerceIssuePayment(accountId: account, originalMinor: paid, paymentCurrency: 'SAR')],
+        );
+    await sell(empty, 5000);
+    expect(await balance(empty), 5000);
+
+    // An account left below zero while overdrafts were allowed.
+    final low = await bank('Low', 'SAR', 100);
+    await ledger().setAllowNegative(access, true);
+    await ledger().move(access, commandId: _id(), accountId: low, amountMinor: 900, withdraw: true);
+    await ledger().setAllowNegative(access, false);
+    expect(await balance(low), -800);
+    await sell(low, 300);
+    expect(await balance(low), -500, reason: 'the sale adds its money');
+
+    await expectLater(
+      () => ledger().issueCommerceDocument(
+        access,
+        kind: BusinessInvoiceKind.purchase,
+        commandId: _id(),
+        currency: 'SAR',
+        partyId: vendor.id,
+        lines: [service('Service', '1', 5000)],
+        payments: [CommerceIssuePayment(accountId: low, originalMinor: 100, paymentCurrency: 'SAR')],
+      ),
+      throwsA(isA<BusinessLedgerError>()
+          .having((e) => e.problem, 'problem', BusinessLedgerProblem.insufficientBalance)),
+    );
+    expect(await balance(low), -500);
+  });
+
   test('a document cannot overspend its account or overpay its total', () async {
     final till = await bank('Cash', 'SAR', 500);
     final buyer = await party(_customer, 'Buyer');
