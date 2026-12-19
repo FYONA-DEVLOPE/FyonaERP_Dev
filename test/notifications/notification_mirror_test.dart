@@ -55,4 +55,57 @@ void main() {
     expect(await other.getCached(), isEmpty);
     expect(await NotificationServiceImpl(apiClient: ApiClient(dio: dio)).getCached(), isEmpty);
   });
+
+  // Owner 19-12 (computer): a notification already seen in the list came
+  // back as unread.
+  test('seen = read on this device at once, and the server is told even after an outage', () async {
+    final server = _Flaky()..rows = [row('a1'), row('b2')];
+    final dio = Dio(BaseOptions(baseUrl: 'https://x.test'))..interceptors.add(server);
+    final s = NotificationServiceImpl(apiClient: ApiClient(dio: dio))..accountKey = 'user-1';
+    await s.getAll();
+    expect((await s.getCached()).where((n) => !n.isRead), hasLength(2));
+
+    // The user opens the notifications with no internet.
+    server.down = true;
+    await expectLater(s.markAllRead(), throwsException);
+    expect((await s.getCached()).every((n) => n.isRead), isTrue,
+        reason: 'what was seen is read on the device, with or without internet');
+    expect(server.readAll, 0);
+
+    // The internet is back: the bell asks for the count — the server hears
+    // «read all» first, so the count does not come back.
+    server.down = false;
+    expect(await s.getUnreadCount(), 0);
+    expect(server.readAll, 1);
+    await s.getUnreadCount();
+    expect(server.readAll, 1, reason: 'told once');
+  });
+}
+
+class _Flaky extends Interceptor {
+  List<Map<String, dynamic>> rows = [];
+  var down = false;
+  var readAll = 0;
+  @override
+  void onRequest(RequestOptions o, RequestInterceptorHandler h) {
+    if (down) {
+      h.reject(DioException(requestOptions: o, type: DioExceptionType.connectionError));
+      return;
+    }
+    if (o.path.endsWith('/read-all')) {
+      readAll++;
+      rows = [for (final r in rows) {...r, 'is_read': true}];
+      h.resolve(Response(requestOptions: o, statusCode: 200, data: {'success': true}));
+      return;
+    }
+    if (o.path.endsWith('/unread-count')) {
+      h.resolve(Response(requestOptions: o, statusCode: 200, data: {
+        'data': {'count': rows.where((r) => r['is_read'] != true).length}
+      }));
+      return;
+    }
+    h.resolve(Response(requestOptions: o, statusCode: 200, data: {
+      'data': {'items': rows, 'total': rows.length}
+    }));
+  }
 }

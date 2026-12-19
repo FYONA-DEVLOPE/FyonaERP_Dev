@@ -123,6 +123,7 @@ class NotificationServiceImpl implements NotificationService {
   @override
   Future<int> getUnreadCount() async {
     if (apiClient != null) {
+      await _replayReadAll();
       try {
         final response = await apiClient!.get(ApiEndpoints.notificationsUnreadCount);
         final data = response.data;
@@ -153,14 +154,55 @@ class NotificationServiceImpl implements NotificationService {
 
   @override
   Future<void> markAllRead() async {
+    // Owner 19-12 (computer): a notification already seen came back as
+    // unread. What the user saw is read on this device at once — the saved
+    // list too — and the server is told now, or as soon as it answers.
+    await _markMirrorRead();
     if (apiClient != null) {
+      await _setReadAllPending(true);
       try {
         await apiClient!.post(ApiEndpoints.notificationsReadAll);
+        await _setReadAllPending(false);
         return;
       } catch (e) {
         throw Exception(AppLocalizations.t('notificationsFailedToSetAll', {'e': e.toString()}));
       }
     }
+  }
+
+  String? get _readAllKey {
+    final account = accountKey;
+    return account == null || account.isEmpty ? null : 'notif_read_all_pending_$account';
+  }
+
+  Future<void> _setReadAllPending(bool pending) async {
+    final key = _readAllKey;
+    if (key == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      pending ? await prefs.setBool(key, true) : await prefs.remove(key);
+    } catch (_) {}
+  }
+
+  /// A «read all» the server has not heard yet (no internet when the user
+  /// opened the notifications) is sent before the unread count is asked.
+  Future<void> _replayReadAll() async {
+    final key = _readAllKey;
+    if (key == null || apiClient == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(key) != true) return;
+      await apiClient!.post(ApiEndpoints.notificationsReadAll);
+      await prefs.remove(key);
+    } catch (_) {}
+  }
+
+  Future<void> _markMirrorRead() async {
+    try {
+      final cached = await _readCached();
+      if (cached.every((r) => r['is_read'] == true)) return;
+      await _cacheLocally([for (final r in cached) {...r, 'is_read': true}]);
+    } catch (_) {}
   }
 
   Future<NotificationPreferences> getPreferences() async {

@@ -395,13 +395,24 @@ class _NotificationListPageState extends ConsumerState<NotificationListPage>
   }
 
   /// Silent version used automatically on page open (no snackbar).
+  bool _markingRead = false;
   Future<void> _markAllReadSilent() async {
+    if (_markingRead) return;
+    _markingRead = true;
     try {
-      await ref.read(notificationServiceProvider).markAllRead();
-      if (!mounted) return;
-      ref.invalidate(notificationListProvider);
-      ref.invalidate(unreadCountProvider);
-    } catch (_) {}
+      // The device's own notices too (an operation cancelled after a
+      // conflict): they were never marked here, so the bell kept counting
+      // them after the user had read them (owner 19-12).
+      ref.invalidate(markAllReadProvider);
+      await ref.read(markAllReadProvider.future);
+    } catch (_) {
+      // No internet: read on this device now, the server is told later.
+    } finally {
+      _markingRead = false;
+    }
+    if (!mounted) return;
+    ref.invalidate(notificationListProvider);
+    ref.invalidate(unreadCountProvider);
   }
 
   Future<void> _markAllRead() async {
