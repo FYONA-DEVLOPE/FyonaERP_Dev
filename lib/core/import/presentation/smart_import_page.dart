@@ -600,7 +600,17 @@ class _SmartImportPageState extends ConsumerState<SmartImportPage> {
   Future<void> _apply() async {
     final s = _session;
     if (s == null) return;
-    final ready = [for (final e in s.reviews.entries) if (e.value.acceptedCount > 0) e];
+    // Owner 19-12: the banks came last, long after thousands of customers.
+    // The few banks and boxes are saved first, then products, then the
+    // customers and suppliers — every device also receives them in that order.
+    int order(TableAnalysis a) => switch (a.role) {
+          TableRole.accounts => 0,
+          TableRole.products => 1,
+          TableRole.customers => 2,
+          _ => 3,
+        };
+    final ready = [for (final e in s.reviews.entries) if (e.value.acceptedCount > 0) e]
+      ..sort((a, b) => order(a.key).compareTo(order(b.key)));
     final total = ready.fold<int>(0, (a, e) => a + e.value.acceptedCount);
     if (total == 0 || _file == null || _sha == null) return;
     if (!await ref.read(smartImportConfirmProvider)(context, ref, _t('siConfirmReason', {'n': '$total'}))) return;

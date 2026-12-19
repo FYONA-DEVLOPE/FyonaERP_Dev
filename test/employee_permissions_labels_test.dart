@@ -18,8 +18,10 @@ void main() {
   test('permission names match app actions and HR is never grantable', () {
     const labels = {
       'ai': ('سارة', 'Sara'),
-      'falcon': ('صقر', 'Saqr'),
-      'transactions': ('العمليات', 'Transactions'),
+      // Owner 19-12: the names are the ones written on the system's own
+      // buttons («تحليل الصقر», «المعاملات»).
+      'falcon': ('تحليل الصقر', 'Falcon analysis'),
+      'transactions': ('المعاملات', 'Transactions'),
       'income': ('إضافة دخل', 'Add income'),
       'expenses': ('سحب مصروف', 'Add expense'),
       'returns': ('المرتجعات', 'Returns'),
@@ -100,7 +102,9 @@ void main() {
               of: tile,
               matching: find.text(employeeChildLabel(child, arabic: arabic)),
             ),
-            findsOneWidget,
+            // Owner 19-12: a permission with no screen behind it (deleting
+            // invoices does not exist) is not offered.
+            employeePermissionHidden.contains('$group.$child') ? findsNothing : findsOneWidget,
           );
         }
       }

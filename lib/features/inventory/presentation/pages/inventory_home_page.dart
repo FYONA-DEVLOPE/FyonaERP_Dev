@@ -601,13 +601,7 @@ class _InventoryHomePageState extends ConsumerState<InventoryHomePage> {
                    ? _noCategoriesBody(context, l10n)
                   : GridView.builder(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 3,
-                            mainAxisSpacing: 10,
-                            crossAxisSpacing: 10,
-                            childAspectRatio: 0.92,
-                          ),
+                      gridDelegate: inventoryCategoryGrid(context),
                       itemCount: cats.length,
                       itemBuilder: (_, i) {
                         final c = cats[i];

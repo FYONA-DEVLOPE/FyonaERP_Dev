@@ -45,6 +45,21 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
   bool _adding = false;
   int _loadRevision = 0;
 
+  /// How many cards are read from the device: more as the list is scrolled
+  /// (owner 19-12: thousands of imported cards, the page showed 20).
+  static const _pageSize = 80;
+  int _shown = _pageSize;
+
+  bool _more(ScrollNotification n) {
+    if (_pilot != null &&
+        n.metrics.extentAfter < 700 &&
+        _items.length >= _shown) {
+      _shown += _pageSize * 2;
+      _load();
+    }
+    return false;
+  }
+
   Provider<DirectoryAccess?> get _scopeProvider => widget.debtsContext
       ? businessLocalLedgerScopeProvider
       : directoryPilotAccessProvider;
@@ -77,7 +92,7 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
               for (final s in (await ref.read(purchaseApiProvider).searchCustomers(query)).whereType<Map>())
                 Map<String, dynamic>.from(s),
             ]
-          : (await ref.read(directoryPilotStoreProvider).search(pilot, _kind, query))
+          : (await ref.read(directoryPilotStoreProvider).search(pilot, _kind, query, limit: _shown))
               .map(directoryListRow).toList();
       if (mounted && revision == _loadRevision && sameDirectoryScope(pilot, _pilot)) {
         setState(() => _items = rows);
@@ -491,6 +506,7 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
               style: const TextStyle(fontFamily: 'Cairo'),
               onChanged: (v) {
                 _q = v;
+                _shown = _pageSize;
                 _load();
               },
             ),
@@ -505,7 +521,9 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                       style: const TextStyle(fontFamily: 'Cairo'),
                     ),
                   )
-                : ListView.separated(
+                : NotificationListener<ScrollNotification>(
+                    onNotification: _more,
+                    child: ListView.separated(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     itemCount: items.length,
                     separatorBuilder: (context, index) => const SizedBox(height: 8),
@@ -521,6 +539,7 @@ class _CustomersPageState extends ConsumerState<CustomersPage> {
                               : '${items[i]['id']}',
                       ),
                     ),
+                  ),
                   ),
           ),
         ],

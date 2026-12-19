@@ -402,6 +402,23 @@ class InventorySmallAction extends StatelessWidget {
 
 /// Category square (image or icon + name + products count), shared by the
 /// inventory categories grid and the invoice product picker.
+/// The categories grid: three across on a phone; on a computer's wide
+/// window small tiles of a fixed size (owner 19-12: three huge squares).
+SliverGridDelegate inventoryCategoryGrid(BuildContext context) =>
+    MediaQuery.sizeOf(context).width >= 700
+        ? const SliverGridDelegateWithMaxCrossAxisExtent(
+            maxCrossAxisExtent: 132,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 0.92,
+          )
+        : const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 0.92,
+          );
+
 class InventoryCategoryTile extends StatelessWidget {
   final String name;
   final String? imageUrl;

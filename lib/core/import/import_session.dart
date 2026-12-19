@@ -161,7 +161,8 @@ class ImportSession {
       final parts = a.role == TableRole.products
           ? await joinProductParts(analysis, a.table, branchKeys: keys, currency: currency, currencyCodes: context.currencyCodes)
           : null;
-      final party = target == ImportTarget.parties && analysis.any((x) => x.role.partyPart && x.link?.parent == a.table)
+      final party = (target == ImportTarget.parties || target == ImportTarget.accounts) &&
+              analysis.any((x) => x.role.partyPart && x.link?.parent == a.table)
           ? await joinPartyParts(analysis, a.table, currencyCodes: context.currencyCodes, branchKeys: keys)
           : null;
       final ImportReview review;

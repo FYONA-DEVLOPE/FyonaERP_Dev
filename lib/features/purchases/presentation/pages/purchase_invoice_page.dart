@@ -2,6 +2,7 @@ import 'package:fyona_flutter/core/desktop/desk_invoice_layout.dart';
 import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import 'dart:async';
 
+import 'package:fyona_flutter/features/core_business/data/invoice_rate_lookup.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -295,7 +296,7 @@ class _PurchaseInvoicePageState extends ConsumerState<PurchaseInvoicePage>
 
   Future<void> _issue() async {
     final notifier = ref.read(purchaseDraftProvider.notifier);
-    final draft = ref.read(purchaseDraftProvider);
+    var draft = ref.read(purchaseDraftProvider);
     final l10n = AppLocalizations.of(context);
     if (draft.issuing) return;
     _followSource(clearOtherBranch: false);
@@ -304,7 +305,14 @@ class _PurchaseInvoicePageState extends ConsumerState<PurchaseInvoicePage>
       return;
     }
 
-    final problem = notifier.validateForIssue();
+    var problem = notifier.validateForIssue();
+    if (problem == 'saleErrItemRate') {
+      await resolveInvoiceLineRates(ref, draft.items, draft.currency);
+      if (!mounted) return;
+      applyPurchaseInvoiceCurrency(ref, draft.currency, findMissing: false);
+      draft = ref.read(purchaseDraftProvider);
+      problem = notifier.validateForIssue();
+    }
     if (problem != null) {
       showSnackbar(context,
           message: l10n.translate(problem), color: AppColors.danger);

@@ -26,6 +26,15 @@ Future<bool> verifySensitiveAction(
   } catch (_) {}
   if (!context.mounted) return false;
   final bio = ref.read(biometricProvider);
+  if (existingCredentialsOnly && !bio.isEnabled) {
+    // Owner 19-12: a restore or a smart import asked for the fingerprint of
+    // someone who never turned on the fingerprint or the app code — and then
+    // refused. It confirms with the protection the user HAS chosen: the app
+    // code when there is one, and nothing when there is none.
+    if (!await _hasAppPin(ref)) return true;
+    if (!context.mounted) return false;
+    return showAppPinVerifySheet(context, ref, title: reason, allowRecovery: false);
+  }
   var usable = bio.isDeviceSupported && bio.canCheckBiometrics;
   if (usable && context.mounted) {
     try {

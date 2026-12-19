@@ -275,8 +275,15 @@ class _InvoiceDesignEditorPageState
           child: Container(
             color: AppColors.surfaceVariant.withAlpha(60),
             padding: const EdgeInsets.all(8),
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
+            // Computer (owner 19-12): the sheet is shown larger on a wide
+            // window, so the signature and the stamp are clear to place.
+            alignment: Alignment.center,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: isThermal ? 620 : 920),
+              child: FittedBox(
+              fit: isThermal || MediaQuery.sizeOf(context).width < 900
+                  ? BoxFit.scaleDown
+                  : BoxFit.contain,
               child: SizedBox(
                 width: isNarrow ? 220 : (isThermal ? 300 : 620),
                 child: InvoicePreviewCard(
@@ -290,6 +297,7 @@ class _InvoiceDesignEditorPageState
                       _update(_preset.copyWith(stampX: x, stampY: y, stampW: w)),
                 ),
               ),
+            ),
             ),
           ),
         ),
@@ -325,6 +333,42 @@ class _InvoiceDesignEditorPageState
               ),
             ]),
           ),
+
+        // Size of the signature and of the stamp, by a slider as well (owner
+        // 19-12: no pinch on a computer, and the picture came in tiny).
+        if (!isThermal)
+          for (final (shown, bytes, key, value, set) in [
+            (_preset.showSignature, _preset.signatureBytes, 'invDesignSignatureSize', _preset.sigW,
+                (double v) => _update(_preset.copyWith(sigW: v))),
+            (_preset.showStamp, _preset.stampBytes, 'invDesignStampSize', _preset.stampW,
+                (double v) => _update(_preset.copyWith(stampW: v))),
+          ])
+            if (shown && bytes != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(children: [
+                  SizedBox(
+                    width: 96,
+                    child: Text(l10n.translate(key),
+                        style: TextStyle(
+                            fontFamily: 'Cairo',
+                            fontSize: R.fontSize(context, 12),
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.textPrimary)),
+                  ),
+                  Icon(Icons.photo_size_select_small_rounded, size: 16, color: AppColors.textSecondary),
+                  Expanded(
+                    child: Slider(
+                      key: Key('$key-slider'),
+                      value: value.clamp(0.15, 2.2).toDouble(),
+                      min: 0.15,
+                      max: 2.2,
+                      onChanged: set,
+                    ),
+                  ),
+                  Icon(Icons.photo_size_select_large_rounded, size: 20, color: AppColors.textSecondary),
+                ]),
+              ),
 
         _section(l10n.translate('logo')),
         _card(child: Column(children: [

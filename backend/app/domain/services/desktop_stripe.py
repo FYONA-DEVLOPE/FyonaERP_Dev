@@ -230,6 +230,10 @@ class DesktopStripe(PaymentService):
         data["activated"] = True
         data["end_date"] = end.isoformat()
         payment.metadata_ = json.dumps(data)
+        await self._paid_invoice(
+            org, payment.user_id, amount=payment.amount or (payment.amount_minor or 0) / 100,
+            currency=payment.currency, start=_start, end=end, renewal=False,
+            provider_id=payment.stripe_payment_intent_id or payment.stripe_checkout_session_id)
         self.db.add(AppNotification(
             organization_id=org.id, user_id=payment.user_id, type="success",
             title="تم تفعيل اشتراك الكمبيوتر",
@@ -246,6 +250,36 @@ class DesktopStripe(PaymentService):
             await self._start_renewal(payment, org, end)
         except Exception as exc:  # noqa: BLE001 - the paid period stays active
             logger.warning("desktop_renewal_setup_failed", org_id=str(org.id), error=str(exc))
+
+    async def _invoice_number(self) -> str:
+        from app.api.v1.subscription_invoices import _generate_invoice_number
+        return await _generate_invoice_number(self.db)
+
+    async def _paid_invoice(self, org, user_id, *, amount, currency, start, end, renewal: bool,
+                            provider_id) -> None:
+        """The paid invoice of a computer plan bought or renewed by card.
+
+        Owner 19-12: a computer subscription paid by card activated without
+        the admin hearing anything — the transfer path announced itself (the
+        receipt) and the phone plans' card path too (their invoice), this one
+        wrote no invoice. The admin's watcher announces every new card
+        invoice with the money sound; the customer gets the invoice as well.
+        Added to the caller's own commit; never stops the activation.
+        """
+        try:
+            if user_id is None or not amount or float(amount) <= 0:
+                return
+            from app.domain.entities.subscription_invoice_entities import SubscriptionInvoice
+            number = await self._invoice_number()
+            self.db.add(SubscriptionInvoice(
+                invoice_number=number, organization_id=org.id, user_id=user_id,
+                plan_name=desk.PLAN_KEY, plan_description="اشتراك التاجر · كمبيوتر", period="yearly",
+                amount=float(amount), currency=(currency or "USD").upper(), status="paid",
+                payment_method="stripe", provider_payment_id=provider_id,
+                subscription_start_date=start, subscription_end_date=end,
+                notes="تجديد اشتراك الكمبيوتر بالبطاقة" if renewal else "اشتراك نسخة الكمبيوتر بالبطاقة"))
+        except Exception as exc:  # noqa: BLE001 - the paid period stays active
+            logger.warning("desktop_card_invoice_failed", org_id=str(org.id), error=str(exc))
 
     async def _product_id(self, stripe) -> str:
         cached = await self._cfg_get(PRODUCT_SETTING)
@@ -325,6 +359,11 @@ class DesktopStripe(PaymentService):
         cfg = await desk.load_config(self.db)
         _start, end = desk.activate(org, int(cfg.get("duration_days") or 365))
         desk.note_invoice(org, invoice_id)
+        await self._paid_invoice(
+            org, _uuid(meta.get("fyona_user_id")),
+            amount=int(getattr(invoice, "amount_paid", 0) or 0) / 100,
+            currency=getattr(invoice, "currency", None), start=_start, end=end, renewal=True,
+            provider_id=invoice_id)
         self.db.add(AppNotification(
             organization_id=org.id, user_id=_uuid(meta.get("fyona_user_id")), type="success",
             title="تم تجديد اشتراك الكمبيوتر",

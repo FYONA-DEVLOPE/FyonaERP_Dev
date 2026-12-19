@@ -253,8 +253,12 @@ Future<TableAnalysis> _classify(ImportTable t) async {
   final parties = autoMapColumns(ImportTarget.parties, t.columns);
   final accounts = autoMapColumns(ImportTarget.accounts, t.columns);
   // Columns pointing at another table (not the table's own row number).
-  final linkish = t.columns.where((c) => importIsKey(c) && !_ownKey(c, t.name)).length;
+  final linkish = t.columns.where((c) => (importIsKey(c) || _foreignCode(c)) && !_ownKey(c, t.name)).length;
 
+  // A cover / summary sheet (totals of the other sheets) holds no records.
+  if (_words(t.name).any(const {'summary', 'overview', 'dashboard', 'readme', 'notes', 'الملخص', 'ملخص', 'ملاحظات', 'الفهرس', 'فهرس'}.contains)) {
+    return TableAnalysis(t, TableRole.unsupported, const {}, reason: 'no_place');
+  }
   // Things FYONA does not hold: said so, never stored.
   if (roleByName.contains(TableRole.unsupported) || col(_unsupportedColumns)) {
     return TableAnalysis(t, TableRole.unsupported, const {}, reason: 'no_place');
@@ -295,6 +299,13 @@ Future<TableAnalysis> _classify(ImportTable t) async {
           ..removeWhere((_, v) => v == rest)
           ..['amount'] = rest
           ..remove('paid');
+      }
+      // Today's balance wins over the opening one when the table has both.
+      final now = t.columns.where((c) => _hint(importFold(importWords(c)), const ['current', 'closing', 'الحالي', 'الختامي'])).firstOrNull;
+      if (now != null && rest == null) {
+        map
+          ..removeWhere((_, v) => v == now)
+          ..['amount'] = now;
       }
       map['branch'] ??= t.columns.where((c) => _hint(importWords(c), const ['branch', 'فرع'])).firstOrNull ?? '';
       map.removeWhere((_, v) => v.isEmpty);
@@ -349,6 +360,15 @@ Future<TableAnalysis> _classify(ImportTable t) async {
   };
   final clear = roleByName.contains(role) || (role == TableRole.customers && map.containsKey('kind'));
   return TableAnalysis(t, role, map, confidence: clear ? 1 : .75);
+}
+
+/// «رمز الحساب», «كود الصنف», "account code": the code of another table's
+/// row (a link), written without the word id.
+bool _foreignCode(String column) {
+  final w = importFold(importWords(column)).split(' ').where((x) => x.isNotEmpty).toList();
+  if (w.length != 2) return false;
+  const code = {'رمز', 'كود', 'code'};
+  return code.contains(w.first) || code.contains(w.last);
 }
 
 /// "UnitID" in a units table, "ID" anywhere: the table's own row number.
@@ -412,6 +432,9 @@ Future<void> linkImportSchema(List<TableAnalysis> all, {ImportContext? context})
   final products = all.where((a) => a.role == TableRole.products).toList();
   final parties = all.where((a) => a.role == TableRole.customers || a.role == TableRole.suppliers).toList();
   final cats = all.where((a) => a.role == TableRole.categories).toList();
+  // Bank / cash accounts: a balances table may hold THEIR balances, one row
+  // per currency (owner 19-12: every bank came in empty and in one currency).
+  final banks = all.where((a) => a.role == TableRole.accounts).toList();
   for (final part in all.where((a) => a.role.productPart && a.role != TableRole.categories)) {
     final best = await _bestLink(part, products, _productKeys, const ['item', 'product', 'article', 'صنف', 'منتج', 'مادة']);
     part.link = best;
@@ -448,10 +471,15 @@ Future<void> linkImportSchema(List<TableAnalysis> all, {ImportContext? context})
     final tableWords = importFold(importWords(part.table.name));
     final buy = _hint(tableWords, const ['supplier', 'vendor', 'payable', 'creditor', 'مورد', 'دائن']);
     final sell = _hint(tableWords, const ['customer', 'client', 'receivable', 'debtor', 'عميل', 'زبون', 'مدين']);
-    final best = await _bestLink(part, parties, _partyKeys,
-        const ['customer', 'client', 'supplier', 'vendor', 'party', 'partner', 'عميل', 'مورد'], prefer: (p, fk) {
+    const bankWords = ['account', 'bank', 'cash', 'wallet', 'treasury', 'حساب', 'بنك', 'صندوق', 'خزين', 'خزنه'];
+    final ofBank = _hint(tableWords, bankWords) && !buy && !sell;
+    final best = await _bestLink(part, [...parties, ...banks], [..._partyKeys, 'الرمز', 'رمز', 'كود', 'رقم'],
+        const ['customer', 'client', 'supplier', 'vendor', 'party', 'partner', 'عميل', 'مورد', 'account', 'bank', 'حساب', 'بنك'], prefer: (p, fk) {
       final w = importFold(importWords(fk));
       final colBuy = _hint(w, const ['supplier', 'vendor', 'مورد']), colSell = _hint(w, const ['customer', 'client', 'عميل', 'زبون']);
+      final colBank = !colBuy && !colSell && _hint(w, bankWords);
+      if (colBank || ofBank) return p.role == TableRole.accounts ? 4 : -4;
+      if (p.role == TableRole.accounts) return colBuy || colSell || buy || sell ? -4 : 0;
       final wantSuppliers = colBuy || (!colSell && buy && !sell);
       final wantCustomers = colSell || (!colBuy && sell && !buy);
       if (wantSuppliers) return p.role == TableRole.suppliers ? 4 : -4;
@@ -520,7 +548,7 @@ Future<void> linkImportSchema(List<TableAnalysis> all, {ImportContext? context})
     final ki = c.table.columns.indexOf(key), ci = c.table.columns.indexOf(code);
     await for (final r in c.table.rows()) {
       final k = ki < r.length ? r[ki]?.trim() : null, v = ci < r.length ? r[ci]?.trim().toUpperCase() : null;
-      if (k != null && v != null && RegExp(r'^[A-Z]{3}$').hasMatch(v)) ctx.currencyCodes[_canon(k)] = v;
+      if (k != null && v != null && RegExp(r'^[A-Z]{3}(_[A-Z]{3})?$').hasMatch(v)) ctx.currencyCodes[_canon(k)] = v;
     }
   }
   // A currency id column that no currencies table explains is dropped

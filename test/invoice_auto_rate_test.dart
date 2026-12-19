@@ -6,6 +6,7 @@ import 'package:fyona_flutter/features/core_business/data/invoice_rate_lookup.da
 import 'package:fyona_flutter/features/reports/data/business_report_rates.dart';
 import 'package:fyona_flutter/features/sales/presentation/providers/invoice_defaults.dart';
 import 'package:fyona_flutter/features/sales/presentation/providers/sale_providers.dart';
+import 'package:fyona_flutter/features/sales/presentation/widgets/sale_payment_section.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Engine extends CurrencyEngine {
@@ -167,4 +168,86 @@ void main() {
     d = d.copyWith(customer: const SaleCustomer(id: 'x', name: 'عميل'));
     expect(d.hasEnteredData, isTrue);
   });
+
+  // Owner 19-12: a product priced in «ريال يمني جديد» on an invoice in «ريال
+  // يمني قديم» stopped the invoice («حدّد سعر الصرف»). The line is priced
+  // by the app itself from the saved rates, with no tap and no internet.
+  testWidgets('a product line in another currency is priced by itself from the saved rate', (tester) async {
+    final engine = _SleepingEngine()..saved['YER_NEW>YER_OLD'] = 0.3;
+    late ProviderContainer box;
+    late WidgetRef widgetRef;
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        currencyEngineProvider.overrideWithValue(engine),
+        businessReportRatesProvider.overrideWithValue(null),
+      ],
+      child: Consumer(builder: (context, ref, _) {
+        box = ProviderScope.containerOf(context);
+        widgetRef = ref;
+        return const SizedBox();
+      }),
+    ));
+    final notifier = box.read(saleDraftProvider.notifier);
+    notifier.setPayMode(0);
+    notifier.setCurrencyAndPayments('YER_OLD', const []);
+    notifier.setItems(const [
+      SaleItem(
+        productId: 'p1',
+        description: 'سكر',
+        quantity: 2,
+        unitPrice: 1000,
+        sellPrices: {'YER_NEW': 1000},
+        priceCurrency: 'YER_NEW',
+        originalUnitPrice: 1000,
+      ),
+    ]);
+    // Nothing loaded the saved table yet: the engine alone knows nothing.
+    expect(engine.getRate('YER_NEW', 'YER_OLD'), isNull);
+    expect(notifier.validateForIssue(), 'saleErrItemRate');
+
+    applySaleInvoiceCurrency(widgetRef, 'YER_OLD');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+
+    final line = box.read(saleDraftProvider).items.single;
+    expect(line.exchangeRateUsed, 0.3);
+    expect(line.unitPrice, 300);
+    expect(line.priceCurrency, 'YER_NEW');
+    expect(line.originalUnitPrice, 1000);
+    expect(notifier.validateForIssue(), isNot('saleErrItemRate'));
+    expect(engine.fetches, 0, reason: 'the saved rate was enough: no internet was needed');
+  });
+
+  test('a line asks only for the currencies it is really priced in', () {
+    expect(
+      invoiceLineSources(const [
+        SaleItem(description: 'a', priceCurrency: 'YER_NEW'),
+        SaleItem(description: 'b', priceCurrency: 'YER_OLD'),
+        SaleItem(description: 'c', priceManual: true, manualPriceCurrency: 'USD', priceCurrency: 'SAR'),
+        SaleItem(description: 'd', sellPrices: {'SAR': 4}),
+        SaleItem(description: 'e'),
+      ], 'YER_OLD'),
+      {'YER_NEW', 'USD', 'SAR'},
+    );
+  });
+}
+
+/// A device where nothing has loaded the saved rates yet (the computer
+/// edition has no Personal section doing it): they answer only after
+/// [load], and never need the network.
+class _SleepingEngine extends CurrencyEngine {
+  final saved = <String, double>{};
+  var loaded = false;
+  var fetches = 0;
+
+  @override
+  Future<void> load({bool forceRefresh = false}) async => loaded = true;
+
+  @override
+  Future<void> refreshIfStale({Duration? maxAge, bool refreshSources = true}) async {
+    fetches++;
+  }
+
+  @override
+  double? getRate(String from, String to) => from == to ? 1 : (loaded ? saved['$from>$to'] : null);
 }

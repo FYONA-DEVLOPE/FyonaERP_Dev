@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:io';
 
+import 'package:fyona_flutter/features/notifications/presentation/providers/notifications_providers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import 'package:fyona_flutter/features/core_business/data/local_directory/directory_database.dart';
@@ -394,6 +395,13 @@ void main() {
       expect(await stock(b, s.product), 400);
       expect(await a.db.syncNotices(), isEmpty);
       expect(await b.db.syncNotices(), hasLength(1));
+      // Owner 19-12: the person whose operation was cancelled is told, by
+      // name, whose operation was kept.
+      final told = businessSyncNotification((await b.db.syncNotices()).single);
+      expect(told.title, 'تم إلغاء عملية');
+      expect(told.message, contains('الكمبيوتر'));
+      expect(told.message, contains('اعتمد النظام عمليته'));
+      expect(told.isRead, isFalse);
     });
   }
 

@@ -309,7 +309,7 @@ class BusinessImporter {
       }
     } else if (preview.target == ImportTarget.accounts) {
       for (final r in preview.accounts) {
-        final cmd = _rowCommand(id, r.row, 'account');
+        final cmd = _rowCommand(id, r.row, r.part == 0 ? 'account' : 'account|${r.currency}');
         if (r.cash) {
           // Cash: FYONA's one «كاش» account per currency; the balance is a
           // deposit into it (FYONA's way of adding to an existing account).
@@ -349,7 +349,7 @@ class BusinessImporter {
             // Below zero (only when the branch allows it): an account opens
             // at zero in FYONA, then the amount is taken out of it — its
             // own import movement (undo knows it as the opening).
-            opening = _rowCommand(id, r.row, 'account-below-zero');
+            opening = _rowCommand(id, r.row, r.part == 0 ? 'account-below-zero' : 'account-below-zero|${r.currency}');
             final moved = await row(r.row, () => store.withLedger(g, () => access, (l) => l.move(
                   g,
                   commandId: opening,

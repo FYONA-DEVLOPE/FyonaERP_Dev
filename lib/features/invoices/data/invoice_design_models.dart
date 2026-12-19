@@ -7,7 +7,21 @@ import 'dart:typed_data';
 ///
 /// The same preset is applied to BOTH sale and purchase invoices; the kind
 /// only changes the printed title/party labels.
+double _size(Object? saved, double oldDefault, double now) {
+  final v = (saved as num?)?.toDouble();
+  return v == null || (v - oldDefault).abs() < 0.0005 ? now : v;
+}
+
 class InvoiceDesignPreset {
+  /// The signature / stamp boxes grow with a picture enlarged past their
+  /// usual size (1 = usual, up to 2.2), on the screen and on paper alike.
+  double get signatureBoxScale {
+    var w = 1.0;
+    if (showSignature && signatureBytes != null && sigW > w) w = sigW;
+    if (showStamp && stampBytes != null && stampW > w) w = stampW;
+    return w > 2.2 ? 2.2 : w;
+  }
+
   final String templateId; // 'paper' | 'thermal'
 
   // Brand colours.
@@ -76,10 +90,10 @@ class InvoiceDesignPreset {
     this.stampBytes,
     this.sigX = 0.30,
     this.sigY = 0.25,
-    this.sigW = 0.32,
+    this.sigW = 1.0,
     this.stampX = 0.70,
     this.stampY = 0.25,
-    this.stampW = 0.28,
+    this.stampW = 1.0,
     this.fontSizeScale = 1.0,
     this.showLogo = true,
     this.showQR = true,
@@ -258,10 +272,12 @@ class InvoiceDesignPreset {
       stampBytes: dec(j['stamp_bytes']),
       sigX: (j['sigX'] as num?)?.toDouble() ?? d.sigX,
       sigY: (j['sigY'] as num?)?.toDouble() ?? d.sigY,
-      sigW: (j['sigW'] as num?)?.toDouble() ?? d.sigW,
+      // 0.32 / 0.28 were the old untouched sizes (far too small to read,
+      // owner 19-12): a design never resized gets today's clear size.
+      sigW: _size(j['sigW'], 0.32, d.sigW),
       stampX: (j['stampX'] as num?)?.toDouble() ?? d.stampX,
       stampY: (j['stampY'] as num?)?.toDouble() ?? d.stampY,
-      stampW: (j['stampW'] as num?)?.toDouble() ?? d.stampW,
+      stampW: _size(j['stampW'], 0.28, d.stampW),
       fontSizeScale:
           (j['fontSizeScale'] as num?)?.toDouble() ?? d.fontSizeScale,
       showLogo: (j['showLogo'] as bool?) ?? d.showLogo,

@@ -5,12 +5,17 @@ import 'dart:async';
 
 import '../../../../core/utils/currency_formatter.dart';
 import 'dart:convert';
+import 'dart:io' show Platform;
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/config/directory_pilot_build.dart';
+import '../../../../core/desktop/desk_sound.dart';
+import '../../../../shared/services/notification_service.dart' show notificationServiceProvider;
+import '../../../notifications/presentation/providers/notifications_providers.dart' show businessSyncNotification;
 import '../../../../core/di/providers.dart' show secureStorageProvider;
 import '../../../../core/services/connectivity_service.dart';
 import '../../../../core/utils/document_number.dart';
@@ -30,6 +35,14 @@ import 'business_relay_http_provider.dart';
 /// screens re-read the local database (no network wait, no spinner).
 final businessSyncRevisionProvider = StateProvider<int>((ref) => 0);
 
+/// The shortest time between two «the store changed» notices to the open
+/// screens while sync batches keep arriving (tests set it to zero).
+Duration businessSyncTellEvery = _underTest
+    ? Duration.zero
+    : const Duration(milliseconds: 1200);
+
+final bool _underTest = !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+
 /// A backup was restored on this device (owner 14-12: the phone showed the
 /// restored data, the computer stayed empty): the restore writes straight
 /// into the store, outside the operations the relay carries, so the relay is
@@ -48,6 +61,35 @@ const _restoreAnnounce = 'biz_restore_announce_';
 /// another device (owner 13-12: a new computer showed only what was done on
 /// it, with nothing saying that the earlier data was still on its way).
 final businessSyncWaitingCopyProvider = StateProvider<bool>((ref) => false);
+
+/// Owner 19-12: two devices did the same thing with no internet (the same
+/// balance, the same last pieces of a product); when the internet came back
+/// one operation was kept and the other cancelled — and the person whose
+/// operation was cancelled heard nothing (the notice only sat in the bell).
+/// Each new notice is now announced once on the device, like any
+/// notification, saying whose operation was kept.
+///
+/// Tests replace it; null = nothing is shown.
+Future<void> Function(Ref ref, List<BusinessSyncNotice> fresh)?
+    businessSyncNoticeAnnouncer = _underTest ? null : _announceNotices;
+
+Future<void> _announceNotices(Ref ref, List<BusinessSyncNotice> fresh) async {
+  if (DeskSound.on) unawaited(DeskSound.play('audio/sound_1.wav'));
+  for (final n in fresh.take(3)) {
+    final item = businessSyncNotification(n);
+    try {
+      await ref.read(notificationServiceProvider).showFcmNotification(
+        title: item.title,
+        body: item.message ?? '',
+        payload: 'notifications',
+      );
+    } catch (_) {
+      // The computer has no system tray notice: the sound and the bell do it.
+    }
+  }
+}
+
+const _noticesTold = 'biz_sync_notices_told';
 
 /// Unread system notices (e.g. an operation cancelled because another device
 /// did the same thing first).
@@ -229,8 +271,60 @@ final _businessSyncRuntimeProvider = Provider.autoDispose<void>((ref) {
     ref.read(businessOperationsRevisionProvider.notifier).state++;
   }
 
+  // Owner 19-12: while thousands of imported records arrive from another
+  // device, every received batch made every open screen read the whole
+  // store again (data vanishing and loading over and over, and the device
+  // slow). The first batch still shows at once; after that the screens are
+  // told at most once in a short while, and always once at the end.
+  DateTime? toldAt;
+  Timer? tellLater;
+  var announcing = false;
+  Future<void> announce() async {
+    final tell = businessSyncNoticeAnnouncer;
+    if (tell == null || announcing || !current()) return;
+    announcing = true;
+    try {
+      final unread = (await local((db) => db.syncNotices()))
+          .where((n) => !n.read)
+          .toList();
+      if (unread.isEmpty) return;
+      final prefs = await SharedPreferences.getInstance();
+      final told = prefs.getStringList(_noticesTold) ?? const <String>[];
+      final fresh = unread.where((n) => !told.contains(n.id)).toList();
+      if (fresh.isEmpty) return;
+      final all = [...told, for (final n in fresh) n.id];
+      await prefs.setStringList(
+        _noticesTold,
+        all.length > 400 ? all.sublist(all.length - 400) : all,
+      );
+      if (!current()) return;
+      // The bell and the list show it at once, whatever the pace of the
+      // other screens.
+      ref.read(businessSyncRevisionProvider.notifier).state++;
+      await tell(ref, fresh);
+    } catch (_) {
+    } finally {
+      announcing = false;
+    }
+  }
+
   void changed() {
     if (!current()) return;
+    unawaited(announce());
+    final last = toldAt;
+    final now = DateTime.now();
+    if (businessSyncTellEvery > Duration.zero &&
+        last != null &&
+        now.difference(last) < businessSyncTellEvery) {
+      tellLater ??= Timer(businessSyncTellEvery - now.difference(last), () {
+        tellLater = null;
+        changed();
+      });
+      return;
+    }
+    tellLater?.cancel();
+    tellLater = null;
+    toldAt = now;
     ref.read(businessSyncRevisionProvider.notifier).state++;
     ref.read(businessBankRevisionProvider.notifier).state++;
     ref.read(businessOperationsRevisionProvider.notifier).state++;
@@ -576,6 +670,7 @@ final _businessSyncRuntimeProvider = Provider.autoDispose<void>((ref) {
     subscription.cancel();
     lifecycle.dispose();
     timer.cancel();
+    tellLater?.cancel();
   });
 });
 

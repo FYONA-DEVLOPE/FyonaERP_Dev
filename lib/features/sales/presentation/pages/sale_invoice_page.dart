@@ -3,6 +3,7 @@ import 'package:fyona_flutter/core/desktop/desk_invoice_layout.dart';
 import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import 'dart:async';
 
+import 'package:fyona_flutter/features/core_business/data/invoice_rate_lookup.dart';
 import 'package:flutter/material.dart';
 import '../../../../core/desktop/desk_scan.dart';
 import '../../../core_business/presentation/widgets/business_number_field.dart';
@@ -309,7 +310,7 @@ class _SaleInvoicePageState extends ConsumerState<SaleInvoicePage>
 
   Future<void> _issue() async {
     final notifier = ref.read(saleDraftProvider.notifier);
-    final draft = ref.read(saleDraftProvider);
+    var draft = ref.read(saleDraftProvider);
     final l10n = AppLocalizations.of(context);
     if (draft.issuing) return;
     _followSource(clearOtherBranch: false);
@@ -318,7 +319,17 @@ class _SaleInvoicePageState extends ConsumerState<SaleInvoicePage>
       return;
     }
 
-    final problem = notifier.validateForIssue();
+    var problem = notifier.validateForIssue();
+    if (problem == 'saleErrItemRate') {
+      // The rate is found by the app itself (saved table, then the
+      // reports' rates, then one fetch) — the merchant is asked only when
+      // no source at all has one.
+      await resolveInvoiceLineRates(ref, draft.items, draft.currency);
+      if (!mounted) return;
+      applySaleInvoiceCurrency(ref, draft.currency, findMissing: false);
+      draft = ref.read(saleDraftProvider);
+      problem = notifier.validateForIssue();
+    }
     if (problem != null) {
       showSnackbar(context,
           message: l10n.translate(problem), color: AppColors.danger);

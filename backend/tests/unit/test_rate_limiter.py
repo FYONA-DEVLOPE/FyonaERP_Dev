@@ -299,3 +299,21 @@ async def test_background_sync_cannot_starve_linking(force_memory):
     async with AsyncClient(transport=ASGITransport(app=app2)) as c2:
         assert (await c2.get("http://test/api/v1/employees/lookup")).status_code == 200
         assert (await c2.get("http://test/api/v1/controls")).status_code == 429
+
+
+async def test_entering_the_store_is_not_refused_by_the_first_load(force_memory):
+    """Owner 19-12: an employee accepted the job request, entered from the
+    computer at once, and the phone answered «تجاوزت الحد المسموح من
+    الطلبات» — the phone's own first load had used the general bucket.
+    Choosing the store / branch has its own bucket."""
+    app = RateLimitMiddleware(_ok_app, per_ip=100, per_user=3)
+    headers = {"Authorization": f"Bearer {_token('employee-7')}"}
+    async with AsyncClient(transport=ASGITransport(app=app)) as client:
+        for _ in range(3):
+            assert (await client.get("http://test/api/v1/users", headers=headers)).status_code == 200
+        assert (await client.get("http://test/api/v1/users", headers=headers)).status_code == 429
+        # The general bucket is full; entering the store still answers.
+        r = await client.get("http://test/api/v1/branches", headers=headers)
+        assert r.status_code == 200
+        r = await client.post("http://test/api/v1/branches/select", headers=headers)
+        assert r.status_code == 200

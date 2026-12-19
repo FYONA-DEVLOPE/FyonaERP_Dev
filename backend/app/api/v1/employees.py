@@ -541,7 +541,6 @@ async def invite_employee(employee_id: uuid.UUID, data: InviteBody, request: Req
     if target is None:
         raise HTTPException(404, detail='ما لقينا حساب برقم الهاتف أو الرقم المميز المدخل')
     await _check_duplicate(db, org, target, data.code, user_id, employee.id)
-    await _desktop_invite_check(db, org, target)
     ws = await _workspace_get_or_create(db, employee)
     if ws.linked_user_id:
         raise HTTPException(409, detail=LINKED_CONFLICT)
@@ -553,18 +552,6 @@ async def invite_employee(employee_id: uuid.UUID, data: InviteBody, request: Req
     await db.commit()
     await _push_invitation(db, invitation, base_url=str(request.base_url))
     return ok(_invite_dict(invitation), 'تم إرسال طلب التوظيف')
-
-
-async def _desktop_invite_check(db: AsyncSession, org: uuid.UUID, target: User) -> None:
-    """Owner 11-12: an employee who uses a computer is invited only when the
-    merchant OR the employee holds the computer plan (from phone or computer)."""
-    from ...domain.services import desktop_edition as desk
-    if not await desk.user_uses_computer(db, target.id):
-        return
-    cfg = await desk.load_config(db)
-    merchant = await db.get(Organization, org)
-    if not await desk.workspace_allowed(db, merchant_org=merchant, user=target, cfg=cfg):
-        raise HTTPException(409, detail=desk.EMPLOYEE_NEEDS_PLAN)
 
 
 def _invite_dict(inv: EmployeeInvitation) -> Dict:

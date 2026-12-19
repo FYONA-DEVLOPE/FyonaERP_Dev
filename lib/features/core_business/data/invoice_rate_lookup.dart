@@ -182,3 +182,45 @@ List<SalePaymentRow> reRateInvoiceRows(
         );
       }(),
 ];
+
+
+/// Owner 19-12: a product priced in «ريال يمني جديد» on an invoice in «ريال
+/// يمني قديم» stopped the invoice with «حدّد سعر الصرف». The payment rows
+/// were already filled from every saved source; the product LINES asked the
+/// engine alone, which on a device that had not loaded its saved table yet
+/// knows nothing. The lines now use the same sources (saved table first —
+/// it works with no internet — then the reports' rates, then one fetch).
+///
+/// The currencies a line's price may have to be converted from.
+Set<String> invoiceLineSources(List<SaleItem> items, String currency) => {
+  for (final it in items)
+    for (final from in [
+      if (it.priceManual) it.manualPriceCurrency else it.priceCurrency,
+      if (!it.priceManual && it.priceCurrency == null)
+        it.sellPrices?.keys.firstOrNull,
+    ])
+      if (from != null && from.isNotEmpty && from != currency) from,
+};
+
+/// The rate for a product line, from what is known now (null = none yet).
+double? invoiceLineRate(CurrencyEngine engine, String from, String to) {
+  final r = knownInvoiceRate(engine, from, to);
+  return r > 0 ? r : null;
+}
+
+/// Finds every rate the lines still lack. True when at least one was found
+/// (the caller then prices the lines again).
+Future<bool> resolveInvoiceLineRates(
+  WidgetRef ref,
+  List<SaleItem> items,
+  String currency,
+) async {
+  if (currency.isEmpty) return false;
+  final engine = ref.read(currencyEngineProvider);
+  var found = false;
+  for (final from in invoiceLineSources(items, currency)) {
+    if (knownInvoiceRate(engine, from, currency) > 0) continue;
+    if (await resolveInvoiceRate(ref, from, currency) > 0) found = true;
+  }
+  return found;
+}

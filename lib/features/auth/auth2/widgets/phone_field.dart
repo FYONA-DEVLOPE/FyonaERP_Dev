@@ -10,11 +10,12 @@ import '../auth2_strings.dart';
 /// Every country with a dialling code (offline data from country_picker).
 final List<Country> kAllCountries = CountryService()
     .getAll()
-    .where((c) => c.phoneCode.isNotEmpty && c.countryCode != 'WW')
+    // Owner 19-12: Israel is not listed anywhere in FYONA (Palestine is).
+    .where((c) => c.phoneCode.isNotEmpty && c.countryCode != 'WW' && c.countryCode != 'IL')
     .toList(growable: false);
 
 Country countryByCode(String? code) =>
-    CountryService().findByCode(code) ??
+    (code?.toUpperCase() == 'IL' ? null : CountryService().findByCode(code)) ??
     CountryService().findByCode('YE') ??
     kAllCountries.first;
 

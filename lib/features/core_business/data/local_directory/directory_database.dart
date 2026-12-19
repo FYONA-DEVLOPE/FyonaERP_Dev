@@ -326,8 +326,9 @@ final class DirectoryDatabase {
   Future<List<DirectoryParty>> search(
     DirectoryAccess access,
     DirectoryPartyKind kind,
-    String query,
-  ) async {
+    String query, {
+    int limit = 20,
+  }) async {
     _check(access, kind);
     final search = '%${query.toLowerCase()}%';
     final extra = query.isEmpty
@@ -346,7 +347,10 @@ final class DirectoryDatabase {
           if (query.isNotEmpty) ...[search, search, search],
         ],
         orderBy: 'created_us DESC, id',
-        limit: 20, // Same first page as the current lists.
+        // 20 = what a picker shows; the customers and suppliers pages ask
+        // for more as the merchant scrolls (owner 19-12: thousands were
+        // imported and the page showed the newest 20 only).
+        limit: limit,
       ),
     );
     return rows.map((row) => _party(row, kind)).toList(growable: false);

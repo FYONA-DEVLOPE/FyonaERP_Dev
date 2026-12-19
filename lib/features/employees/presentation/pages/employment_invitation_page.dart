@@ -149,16 +149,19 @@ class _EmploymentInvitationPageState
                   fontWeight: FontWeight.w800,
                 ),
               ),
-              if ('${merchant['phone'] ?? ''}'.trim().isNotEmpty)
-                Text(
-                  '${merchant['phone']}',
-                  textAlign: TextAlign.center,
-                  textDirection: TextDirection.ltr,
-                  style: TextStyle(
-                    fontFamily: 'Cairo',
-                    color: AppColors.textSecondary,
+              for (final (label, value) in [
+                ('الرقم المميز', '${merchant['public_code'] ?? ''}'.trim()),
+                ('رقم الجوال', '${merchant['phone'] ?? ''}'.trim()),
+              ])
+                if (value.isNotEmpty)
+                  Text(
+                    '$label  \u200E$value',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: 'Cairo',
+                      color: AppColors.textSecondary,
+                    ),
                   ),
-                ),
               const SizedBox(height: 28),
               Card(
                 color: AppColors.surface,

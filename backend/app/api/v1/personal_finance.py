@@ -683,7 +683,7 @@ CASH_ACCOUNT_NAMES = ("كاش", "Cash")
 CASH_CURRENCY_BY_COUNTRY = {
     "YE": "YER", "SA": "SAR", "AE": "AED", "KW": "KWD", "QA": "QAR",
     "BH": "BHD", "OM": "OMR", "JO": "JOD", "LB": "LBP", "IQ": "IQD",
-    "SY": "SYP", "PS": "ILS", "EG": "EGP", "TR": "TRY", "MA": "MAD",
+    "SY": "SYP", "PS": "JOD", "EG": "EGP", "TR": "TRY", "MA": "MAD",
     "TN": "TND", "DZ": "DZD", "LY": "LYD", "SD": "SDG", "DJ": "DJF",
     "SO": "SOS", "KM": "KMF", "MR": "MRU", "CM": "XAF", "NG": "NGN",
     "GH": "GHS", "KE": "KES", "ET": "ETB", "TZ": "TZS", "ZA": "ZAR",

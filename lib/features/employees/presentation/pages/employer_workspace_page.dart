@@ -160,36 +160,37 @@ class EmployerWorkspacePage extends ConsumerWidget {
                     color: ink,
                   ),
                 ),
-                if (code.isNotEmpty || phone.isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        code.isNotEmpty ? Icons.tag_rounded : Icons.phone_iphone_rounded,
-                        size: 15,
-                        color: soft,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        code.isNotEmpty ? 'رقم التاجر' : 'جوال التاجر',
-                        style: TextStyle(fontFamily: 'Cairo', fontSize: 12, height: 1.4, color: soft),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(
-                        code.isNotEmpty ? code : phone,
-                        key: const Key('workspace-merchant-number'),
-                        textDirection: TextDirection.ltr,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: .6,
-                          color: ink,
+                // Owner 19-12: the merchant's special number AND phone number.
+                for (final (label, value, icon, key) in [
+                  ('الرقم المميز', code, Icons.tag_rounded, 'workspace-merchant-number'),
+                  ('رقم الجوال', phone, Icons.phone_iphone_rounded, 'workspace-merchant-phone'),
+                ])
+                  if (value.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(icon, size: 15, color: soft),
+                        const SizedBox(width: 4),
+                        Text(
+                          label,
+                          style: TextStyle(fontFamily: 'Cairo', fontSize: 12, height: 1.4, color: soft),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
+                        const SizedBox(width: 8),
+                        Text(
+                          value,
+                          key: Key(key),
+                          textDirection: TextDirection.ltr,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: .6,
+                            color: ink,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 const SizedBox(height: 12),
                 Container(
                   key: Key(linked ? 'workspace-linked' : 'workspace-unlinked'),

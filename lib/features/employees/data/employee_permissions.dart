@@ -25,26 +25,26 @@ const employeePermissionGroups = <String, List<String>>{
 const _groupLabels = <String, (String, String)>{
   'dashboard': ('الرئيسية', 'Dashboard'),
   'ai': ('سارة', 'Sara'),
-  'falcon': ('صقر', 'Saqr'),
-  'transactions': ('العمليات', 'Transactions'),
+  'falcon': ('تحليل الصقر', 'Falcon analysis'),
+  'transactions': ('المعاملات', 'Transactions'),
   'income': ('إضافة دخل', 'Add income'),
   'expenses': ('سحب مصروف', 'Add expense'),
   'reports': ('التقارير', 'Reports'),
   'reconciliation': ('المطابقة', 'Reconciliation'),
   'banks': ('البنوك', 'Banks'),
-  'sales': ('فواتير البيع', 'Sales invoices'),
-  'purchases': ('فواتير الشراء', 'Purchase invoices'),
+  'sales': ('فاتورة بيع', 'Sale invoice'),
+  'purchases': ('فاتورة شراء', 'Purchase invoice'),
   'returns': ('المرتجعات', 'Returns'),
-  'invoices': ('تخصيص الفواتير', 'Invoice customization'),
+  'invoices': ('الفواتير', 'Invoices'),
   'inventory': ('المخزون', 'Inventory'),
   'customers': ('العملاء', 'Customers'),
-  'suppliers': ('الموردون', 'Suppliers'),
+  'suppliers': ('الموردين', 'Suppliers'),
   'debts': ('الديون', 'Debts'),
   'branches': ('الفروع', 'Branches'),
   'suggestions': ('الاقتراحات', 'Suggestions'),
   'notifications': ('الإشعارات', 'Notifications'),
   'chat': ('المحادثات', 'Chat'),
-  'transfers': ('التحويلات', 'Transfers'),
+  'transfers': ('التحويلات في المعاملات', 'Transfers in transactions'),
 };
 
 const _groupDescriptions = <String, (String, String)>{
@@ -53,7 +53,7 @@ const _groupDescriptions = <String, (String, String)>{
     'Home page and quick actions',
   ),
   'ai': ('مساعد ذكي يساعدك بالشغل', 'An intelligent assistant for your work'),
-  'falcon': ('صقر — مساعد المخزون', 'Saqr — inventory assistant'),
+  'falcon': ('تحليل الصقر داخل المخزون', 'Falcon analysis inside inventory'),
   'transactions': (
     'سجل العمليات المسموحة له فقط',
     'Only transactions this employee may view',
@@ -75,7 +75,7 @@ const _groupDescriptions = <String, (String, String)>{
     'Purchase invoices from suppliers',
   ),
   'returns': ('إرجاع بضاعة أو فاتورة', 'Return goods or invoices'),
-  'invoices': ('شكل الفواتير وطباعتها', 'Invoice appearance and printing'),
+  'invoices': ('مركز الفواتير وتخصيص شكلها وطباعتها', 'Invoice centre, design and printing'),
   'inventory': (
     'المنتجات والكميات والجرد',
     'Products, quantities and stocktaking',
@@ -96,7 +96,10 @@ const _groupDescriptions = <String, (String, String)>{
   ),
   'notifications': ('تنبيهات ورسائل', 'Alerts and messages'),
   'chat': ('محادثات داخلية', 'Internal conversations'),
-  'transfers': ('نقل فلوس بين الحسابات', 'Transfer money between accounts'),
+  'transfers': (
+    'يشوف عمليات التحويل بين الحسابات في سجل المعاملات',
+    'Sees transfers between accounts in the transactions log',
+  ),
 };
 
 const _childLabels = <String, (String, String)>{
@@ -147,6 +150,12 @@ Map<String, bool> defaultEmployeePermissions({bool value = true}) {
   }
   return out;
 }
+
+/// Owner 19-12: the permissions list offers only what the app really has.
+/// There is no «delete invoice» anywhere (an invoice is returned, never
+/// deleted), and «الاقتراحات» is open to everyone — their switches did
+/// nothing. The keys stay in saved permissions (older versions read them).
+const employeePermissionHidden = {'sales.delete', 'purchases.delete', 'suggestions'};
 
 const employeePermissionOrder = [
   'dashboard',

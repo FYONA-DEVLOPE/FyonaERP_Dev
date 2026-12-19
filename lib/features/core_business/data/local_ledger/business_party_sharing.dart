@@ -368,6 +368,7 @@ final class BusinessPartySharing {
     );
     final lines = details['lines'] as Map;
     final paidParts = details['payments'] as Map;
+    final edited = details['edits'] as Map? ?? const {};
     // Owner 07-12h: the customer sees the same short number as the merchant
     // (OPEN-208, INV-15), never the long unique one.
     final serials = await _db(
@@ -421,6 +422,10 @@ final class BusinessPartySharing {
             if (r['group_id'] != null) 'group_id': opaqueGroup(r['group_id']),
             'items': lines[r['id']] ?? const [],
             'payments': paidParts[r['id']] ?? const [],
+            // Only an edited operation carries the key: every other copy
+            // stays byte for byte what it was (no needless re-send).
+            if ((edited[r['id']] as List?)?.isNotEmpty ?? false)
+              'edits': edited[r['id']],
           },
       ],
       'groups': [

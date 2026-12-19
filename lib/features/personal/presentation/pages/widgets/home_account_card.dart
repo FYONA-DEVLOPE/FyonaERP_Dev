@@ -264,13 +264,73 @@ class _HomeAccountCardState extends State<HomeAccountCard> {
           },
           scrollbars: false,
         ),
-        child: ShaderMask(
-          blendMode: BlendMode.dstIn,
-          shaderCallback: (r) => const LinearGradient(
-            colors: [Color(0x33FFFFFF), Colors.white, Colors.white, Color(0x33FFFFFF)],
-            stops: [0, .14, .86, 1],
-          ).createShader(r),
-          child: pager,
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (r) => const LinearGradient(
+                  colors: [Color(0x33FFFFFF), Colors.white, Colors.white, Color(0x33FFFFFF)],
+                  stops: [0, .14, .86, 1],
+                ).createShader(r),
+                child: pager,
+              ),
+            ),
+            // Owner 19-12: a desktop PC has no touch pad to swipe with — an
+            // arrow on each side moves to the card on that side.
+            _deskArrow(left: true),
+            _deskArrow(left: false),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The arrow at one side of the computer's cards strip; hidden when there
+  /// is no card on that side.
+  Widget _deskArrow({required bool left}) {
+    final rtl = Directionality.of(context).name == 'rtl';
+    // In Arabic the next card waits on the left, in English on the right.
+    final step = (left == rtl) ? 1 : -1;
+    final target = _activeIndex + step;
+    final shown = target >= 0 && target < _grouped.length;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Positioned(
+      left: left ? 14 : null,
+      right: left ? null : 14,
+      top: 0,
+      bottom: 0,
+      child: Center(
+        child: AnimatedOpacity(
+          opacity: shown ? 1 : 0,
+          duration: const Duration(milliseconds: 160),
+          child: IgnorePointer(
+            ignoring: !shown,
+            child: Material(
+              key: Key(left ? 'bank-cards-arrow-left' : 'bank-cards-arrow-right'),
+              color: dark ? const Color(0xE62A2A2D) : const Color(0xF2FFFFFF),
+              shape: const CircleBorder(),
+              elevation: 3,
+              shadowColor: Colors.black38,
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () {
+                  final c = _pageCtrl;
+                  if (c == null || !c.hasClients || !shown) return;
+                  c.animateToPage(target, duration: const Duration(milliseconds: 420), curve: Curves.easeOutCubic);
+                },
+                child: SizedBox(
+                  width: 38,
+                  height: 38,
+                  child: Icon(
+                    left ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
+                    size: 26,
+                    color: dark ? Colors.white : const Color(0xFF1A1A1A),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );

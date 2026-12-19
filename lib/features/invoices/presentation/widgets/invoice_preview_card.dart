@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import '../../../../shared/widgets/invoice_amount.dart';
@@ -760,7 +761,7 @@ class InvoicePreviewCard extends StatelessWidget {
 
   Widget _signatureArea() {
     final L = InvoiceLabels.current();
-    const h = 62.0;
+    final h = 62.0 * design.signatureBoxScale;
 
     Widget voucher(String label, Uint8List? bytes, double rx, double ry,
         double rw, void Function(double, double, double)? change, Key key,
@@ -898,7 +899,7 @@ class _SigGestureState extends State<_SigGesture> {
   void _emit(double x, double y, double w) {
     // Clamp: width never exceeds the frame (w=2 → full frame width) and the
     // element never leaves the frame.
-    final nw = w.clamp(0.08, 2.0);
+    final nw = w.clamp(0.15, 2.2);
     final maxX = (1.0 - 0.5 * nw).clamp(0.0, 1.0);
     final maxY = (1.0 - 0.35 * nw).clamp(0.0, 1.0);
     _x = x.clamp(0.0, maxX);
@@ -909,6 +910,23 @@ class _SigGestureState extends State<_SigGesture> {
 
   @override
   Widget build(BuildContext context) {
+    // Computer (owner 19-12): the mouse drags it, and the wheel over it
+    // makes it larger or smaller — a mouse has no pinch.
+    return Listener(
+      onPointerSignal: (e) {
+        if (e is! PointerScrollEvent || e.scrollDelta.dy == 0) return;
+        GestureBinding.instance.pointerSignalResolver.register(e, (_) {
+          _emit(_x, _y, _w * (e.scrollDelta.dy < 0 ? 1.08 : 1 / 1.08));
+        });
+      },
+      child: MouseRegion(
+        cursor: SystemMouseCursors.move,
+        child: _gesture(),
+      ),
+    );
+  }
+
+  Widget _gesture() {
     return GestureDetector(
       onScaleStart: (_) {
         _dragging = true;

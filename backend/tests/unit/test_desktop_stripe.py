@@ -100,6 +100,10 @@ def _setup(status="paid", entries=None):
     async def _cfg_set(_key, _value):
         return None
     service._stripe, service._cfg_get, service._cfg_set = _stripe, _cfg_get, _cfg_set
+
+    async def _number():
+        return "INV-TEST-0001"
+    service._invoice_number = _number
     session = SimpleNamespace(id="cs_1", metadata={"fyona_kind": "desktop",
                                                     "fyona_payment_id": str(payment.id),
                                                     "fyona_org_id": str(org.id)})
@@ -247,3 +251,39 @@ def test_card_frame_policy_pins_its_script_and_stripe_only():
     assert "'sha256-" in CSP and "https://js.stripe.com" in CSP
     assert "'unsafe-inline'" not in CSP.split("script-src", 1)[1].split(";", 1)[0]
     assert "frame-ancestors 'none'" in CSP
+
+
+@pytest.mark.asyncio
+async def test_card_payment_and_renewal_each_write_one_paid_invoice():
+    """Owner 19-12: the admin hears the money sound for a computer plan paid
+    by card as for one paid by transfer — the watcher announces every new
+    card invoice, and this path wrote none."""
+    from app.domain.entities.subscription_invoice_entities import SubscriptionInvoice
+    org, payment, db, service, _fake, session = _setup()
+    payment.amount = 120.0
+    await service.activate_paid(session)
+    await service.activate_paid(session)  # the webhook after the poll
+    invoices = [x for x in db.added if isinstance(x, SubscriptionInvoice)]
+    assert len(invoices) == 1
+    inv = invoices[0]
+    assert (inv.plan_name, inv.payment_method, inv.status) == (desk.PLAN_KEY, "stripe", "paid")
+    assert (inv.amount, inv.currency, inv.provider_payment_id) == (120.0, "USD", "pi_1")
+    assert inv.user_id == payment.user_id and inv.organization_id == org.id
+
+    meta = {"fyona_kind": "desktop", "fyona_org_id": str(org.id), "fyona_user_id": str(uuid4())}
+
+    async def _cfg(_db):
+        return desk.merged(None)
+    import app.domain.services.desktop_edition as module
+    original = module.load_config
+    module.load_config = _cfg
+    try:
+        paid = SimpleNamespace(id="in_9", amount_paid=12000, currency="usd")
+        await service.renewal_paid(paid, meta)
+        await service.renewal_paid(paid, meta)
+    finally:
+        module.load_config = original
+    invoices = [x for x in db.added if isinstance(x, SubscriptionInvoice)]
+    assert len(invoices) == 2
+    assert invoices[1].provider_payment_id == "in_9" and invoices[1].amount == 120.0
+    assert "تجديد" in invoices[1].notes

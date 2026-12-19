@@ -96,6 +96,20 @@ List<String> _header(List<Object?> raw) {
   ];
 }
 
+/// Which of a sheet's first filled rows holds the column titles. Many
+/// programs write a title line above them («العملاء | 3,200 سجل», merged
+/// over the sheet): a row with one filled cell above wider rows is not the
+/// header (owner 19-12: such a sheet lost every column).
+int _headerIndex(List<List<Object?>> first) {
+  int filled(List<Object?> r) => r.where((v) => '${v ?? ''}'.trim().isNotEmpty).length;
+  final widths = [for (final r in first) filled(r)];
+  final widest = widths.fold<int>(0, (a, b) => b > a ? b : a);
+  if (widest < 2) return 0;
+  final need = (widest * .6).ceil() < 2 ? 2 : (widest * .6).ceil();
+  final i = widths.indexWhere((w) => w >= need);
+  return i < 0 ? 0 : i;
+}
+
 List<String?> _align(List<Object?> r, int width) =>
     [for (var i = 0; i < width; i++) i < r.length ? _cell(r[i]) : null];
 
@@ -218,21 +232,22 @@ Future<ImportTable> _csv(String name, Stream<List<int>> Function() open) async {
         .transform(CsvDecoder(fieldDelimiter: delim, dynamicTyping: false));
   }
 
-  List<Object?>? header;
+  final lead = <List<Object?>>[];
   await for (final r in all()) {
     if (r.every((v) => '${v ?? ''}'.trim().isEmpty)) continue;
-    header = r;
-    break;
+    lead.add(r);
+    if (lead.length >= 10) break;
   }
-  if (header == null) throw const ImportRejected('empty');
-  final cols = _header(header);
+  if (lead.isEmpty) throw const ImportRejected('empty');
+  final skip = _headerIndex(lead);
+  final cols = _header(lead[skip]);
   Stream<List<String?>> rows() async* {
-    var seenHeader = false;
+    var before = skip + 1;
     var n = 0;
     await for (final r in all()) {
       if (r.every((v) => '${v ?? ''}'.trim().isEmpty)) continue;
-      if (!seenHeader) {
-        seenHeader = true;
+      if (before > 0) {
+        before--;
         continue;
       }
       if (++n > importMaxRows) throw const ImportRejected('too_large', 'rows');
@@ -550,21 +565,22 @@ List<ImportTable> _xlsx(Uint8List bytes) {
       }
     }
 
-    List<String?>? head;
+    final first = <List<Object?>>[];
     for (final r in parsed()) {
       if (r.every((v) => (v ?? '').trim().isEmpty)) continue;
-      head = r;
-      break;
+      first.add(r);
+      if (first.length >= 10) break;
     }
-    if (head == null) continue;
-    final cols = _header(head);
+    if (first.isEmpty) continue;
+    final skip = _headerIndex(first);
+    final cols = _header(first[skip]);
     out.add(ImportTable(e.value, cols, () async* {
-      var seen = false;
+      var before = skip + 1;
       var n = 0;
       for (final r in parsed()) {
         if (r.every((v) => (v ?? '').trim().isEmpty)) continue;
-        if (!seen) {
-          seen = true;
+        if (before > 0) {
+          before--;
           continue;
         }
         if (++n > importMaxRows) throw const ImportRejected('too_large', 'rows');

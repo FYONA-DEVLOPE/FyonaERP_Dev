@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/network/dio_provider.dart';
 import '../../../core_business/data/local_commerce/all_branches_commerce.dart';
@@ -64,6 +65,24 @@ final inventoryWarehouseSettingsProvider = Provider<WarehouseSettings>((ref) {
   );
 });
 
+void _keepWarm(Ref ref) {
+  final link = ref.keepAlive();
+  Timer? timer;
+  ref.onCancel(() {
+    timer?.cancel();
+    timer = Timer(const Duration(minutes: 4), link.close);
+  });
+  ref.onResume(() {
+    timer?.cancel();
+    Future.microtask(() {
+      try {
+        ref.invalidateSelf();
+      } catch (_) {}
+    });
+  });
+  ref.onDispose(() => timer?.cancel());
+}
+
 typedef InventoryListKey = ({
   String filter,
   String search,
@@ -77,6 +96,11 @@ final inventoryProductsProvider = FutureProvider.autoDispose
       final (filter: filter, search: search, category: category, source: _) =
           key;
       final api = ref.watch(inventoryApiProvider);
+      // Owner 19-12: leaving the inventory and coming back emptied the page
+      // and read everything again. The list read from this device stays in
+      // memory for a few minutes; coming back shows it at once and reads
+      // the device again behind it (never a stale stock figure).
+      if (api is LocalInventoryApi) _keepWarm(ref);
       if (!identical(api, key.source) ||
           !ref.watch(employeeCanProvider('inventory'))) {
         throw const DirectoryAccessDenied();

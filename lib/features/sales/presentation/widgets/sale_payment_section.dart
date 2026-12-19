@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:fyona_flutter/core/bank_logos/bank_logo_widgets.dart';
 import 'package:fyona_flutter/features/core_business/data/invoice_rate_lookup.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
@@ -426,18 +427,37 @@ String _rateSource(String from, String to, double rate) {
 ///  • otherwise the matching per-currency sell price is used directly;
 ///  • else an available price is converted via the currency engine (frozen
 ///    snapshot). The stored product price is NEVER mutated.
-void applySaleInvoiceCurrency(WidgetRef ref, String currency) {
+void applySaleInvoiceCurrency(
+  WidgetRef ref,
+  String currency, {
+  bool findMissing = true,
+}) {
   final draft = ref.read(saleDraftProvider);
   if (draft.items.isEmpty) return;
   final engine = ref.read(currencyEngineProvider);
   final next = resolveSalePrices(
     draft.items,
     currency,
-    (from, to) => engine.getRate(from, to),
+    (from, to) => invoiceLineRate(engine, from, to),
   );
   if (!identical(next, draft.items)) {
     ref.read(saleDraftProvider.notifier).setItems(next);
   }
+  if (!findMissing) return;
+  // A rate not known at this moment is looked for in every saved source
+  // (works with no internet); the lines are priced again when it is found.
+  final context = ref.context;
+  final missing = invoiceLineSources(next, currency)
+      .any((from) => invoiceLineRate(engine, from, currency) == null);
+  if (!missing) return;
+  unawaited(() async {
+    try {
+      if (!await resolveInvoiceLineRates(ref, next, currency)) return;
+      if (!context.mounted) return;
+      if (ref.read(saleDraftProvider).currency != currency) return;
+      applySaleInvoiceCurrency(ref, currency, findMissing: false);
+    } catch (_) {}
+  }());
 }
 
 /// Pure price resolver (unit-testable). For each line:

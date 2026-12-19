@@ -133,7 +133,7 @@ void main() {
     expect(find.byType(EmploymentInvitationPage), findsOneWidget);
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.text('Merchant Identity'), findsOneWidget);
-    expect(find.text('0551234567'), findsOneWidget);
+    expect(find.textContaining('0551234567'), findsOneWidget);
     expect(find.textContaining('راتبك المحدد:'), findsOneWidget);
     expect(find.text('Self HR Name'), findsNothing);
     expect(find.byType(FilledButton), findsNWidgets(2));

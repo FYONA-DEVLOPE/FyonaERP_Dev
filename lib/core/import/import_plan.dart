@@ -332,7 +332,12 @@ class UnitImport {
 }
 
 class AccountImportRow {
-  AccountImportRow(this.row, this.name, this.bank, this.number, this.iban, this.amountMinor, this.currency, {this.cash = false});
+  AccountImportRow(this.row, this.name, this.bank, this.number, this.iban, this.amountMinor, this.currency,
+      {this.cash = false, this.part = 0});
+
+  /// 0: the row's first currency; 1, 2…: the same bank in another currency
+  /// (each is its own account in FYONA, with its own command).
+  final int part;
   final int row;
   final String name, bank, number;
   final String? iban;
@@ -470,6 +475,11 @@ class ReviewRow {
   /// the file names it — null: the chosen one — and minor units).
   List<(String?, int)> more = const [];
 
+  /// A bank's other currencies as they will be saved (code, minor), and
+  /// whether its first listed currency is left out (not used here).
+  List<(String, int)> moreAccounts = [];
+  bool mainSkipped = false;
+
   /// The balance of the file that is NOT saved with this row (minor units):
   /// a card whose balance is on the other side (the customer is owed, the
   /// supplier owes), or an account below zero while FYONA does not allow
@@ -596,7 +606,11 @@ class ImportReview {
           ..remove('credit');
         final b = key == null ? null : partyParts!.balances[key];
         // One balance per currency (FYONA keeps an opening debt for each).
-        final entries = [for (final e in (b ?? const <String?, int>{}).entries) if (e.value != 0) e];
+        // A bank account exists in each of its currencies even at zero.
+        final entries = [
+          for (final e in (b ?? const <String?, int>{}).entries)
+            if (e.value != 0 || target == ImportTarget.accounts) e,
+        ];
         if (entries.isEmpty) {
           values['balance'] = '0';
         } else {
@@ -756,6 +770,33 @@ class ImportReview {
         }
         // An account always has a currency in FYONA.
         final cur = _currencyCheck(r['currency'], reasons, needed: true);
+        // Its other currencies (a balances table, one row per currency):
+        // one the business does not use is left out and said so — the bank
+        // itself still comes in with the rest.
+        r.moreAccounts = [];
+        for (final (c, minor) in r.more) {
+          final code = importCurrency(c, null, currencyCodes, enabled);
+          if (code == null || (enabled.isNotEmpty && !enabled.contains(code))) {
+            if (!warnings.contains('currency_skipped')) warnings.add('currency_skipped');
+            continue;
+          }
+          if (code == cur || r.moreAccounts.any((x) => x.$1 == code)) continue;
+          if (minor < 0 && !allowNegative) {
+            if (!warnings.contains('negative_dropped')) warnings.add('negative_dropped');
+            r.moreAccounts.add((code, 0));
+          } else {
+            r.moreAccounts.add((code, minor));
+          }
+        }
+        if (reasons.length == 1 && reasons.single == 'currency_not_enabled' && r.moreAccounts.isNotEmpty) {
+          // The first currency listed is not used here but others are: the
+          // bank comes in with those.
+          reasons.clear();
+          warnings.add('currency_skipped');
+          r.mainSkipped = true;
+        } else {
+          r.mainSkipped = false;
+        }
         if (name != null) {
           if (importIsCash(name, r['bank'])) {
             // Its balance is added to the «كاش» account of the currency.
@@ -1030,9 +1071,17 @@ class ImportReview {
       if (target == ImportTarget.accounts) {
         final cash = importIsCash(name, r['bank']);
         final clean = name.length > importNameMax ? name.substring(0, importNameMax) : name;
-        p.accounts.add(AccountImportRow(r.row, cash ? 'حساب الكاش' : clean, cash ? 'كاش' : (r['bank'] ?? clean).trim(),
-            cash ? 'CASH' : (r['number'] ?? ''), cash ? null : r['iban'], _kept(_money(r['balance'], [])!), cur(r['currency'])!,
-            cash: cash));
+        final bank = cash ? 'كاش' : (r['bank'] ?? clean).trim();
+        AccountImportRow one(String currency, int minor, int part) => AccountImportRow(r.row, cash ? 'حساب الكاش' : clean, bank,
+            cash ? 'CASH' : (r['number'] ?? ''), cash ? null : r['iban'], minor, currency, cash: cash, part: part);
+        var part = 0;
+        if (!r.mainSkipped) p.accounts.add(one(cur(r['currency'])!, _kept(_money(r['balance'], [])!), part++));
+        for (final (code, minor) in r.moreAccounts) {
+          // A currency this bank already has in FYONA is not added twice.
+          if (!cash && existing.contains('bank|${importFold(bank)}|$code')) continue;
+          p.accounts.add(one(code, minor, part));
+          part++;
+        }
       } else if (target == ImportTarget.parties) {
         final kind = _kindOf(r)!;
         final amount = _amountOf(r, kind)!;

@@ -263,6 +263,28 @@ abstract final class PeerDebtViews {
                 'date': p['date'],
               },
           ],
+          // The merchant edited it (owner 19-12): the customer sees «معدلة»
+          // and what changed, exactly as the merchant's own screen does.
+          'is_modified': ((op['edits'] as List?) ?? const []).isNotEmpty,
+          'item_changes': [
+            for (final (i, e) in ((op['edits'] as List?) ?? const [])
+                .whereType<Map>()
+                .indexed)
+              {
+                'id': '${op['id']}:e$i',
+                'description': e['name'],
+                'old_quantity': e['old_qty'],
+                'new_quantity': e['new_qty'],
+                'old_unit_price':
+                    e['old_unit_minor'] == null ? null : _money(e['old_unit_minor']),
+                'new_unit_price':
+                    e['new_unit_minor'] == null ? null : _money(e['new_unit_minor']),
+                'changed_at': e['at_us'] is int
+                    ? DateTime.fromMicrosecondsSinceEpoch(e['at_us'] as int, isUtc: true)
+                        .toIso8601String()
+                    : null,
+              },
+          ],
         },
   ];
 

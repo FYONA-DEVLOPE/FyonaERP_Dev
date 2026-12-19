@@ -575,12 +575,7 @@ class _MultiPickerSheetState extends State<_MultiPickerSheet> {
     }
     return GridView.builder(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 3,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        childAspectRatio: 0.92,
-      ),
+      gridDelegate: inventoryCategoryGrid(context),
       itemCount: cats.length,
       itemBuilder: (_, i) {
         final c = cats[i];

@@ -56,9 +56,13 @@ class _EmployeePermissionsEditorState extends State<EmployeePermissionsEditor> {
         // A feature the merchant hid is not offered (its saved value stays).
         // The home screen is always on (owner 08-12): no switch for it.
         if (key != 'dashboard' &&
+            !employeePermissionHidden.contains(key) &&
             employeePermissionGroups.containsKey(key) &&
             WorkspaceRules.allows(WorkspaceVisibility.current, key))
-          _groupCard(key, employeePermissionGroups[key]!),
+          _groupCard(key, [
+            for (final c in employeePermissionGroups[key]!)
+              if (!employeePermissionHidden.contains('$key.$c')) c,
+          ]),
     ],
   );
 
@@ -123,7 +127,8 @@ class _EmployeePermissionsEditorState extends State<EmployeePermissionsEditor> {
                   onChanged: (v) {
                     setState(() {
                       _value[key] = v;
-                      for (final c in children) _value['$key.$c'] = v;
+                      // Every child, the hidden ones too (older versions read them).
+                      for (final c in employeePermissionGroups[key] ?? children) _value['$key.$c'] = v;
                     });
                     _emit();
                   },

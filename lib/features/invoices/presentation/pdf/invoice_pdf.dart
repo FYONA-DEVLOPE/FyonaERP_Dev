@@ -577,7 +577,7 @@ pw.Widget _paperFooter(pw.Context ctx, InvoiceDesignPreset d) {
   final line = _c(0xFFE3DADD);
   final last = ctx.pageNumber == ctx.pagesCount;
   const gap = 12.0;
-  const bodyH = 58.0;
+  final bodyH = 58.0 * d.signatureBoxScale;
   final boxW = (PdfPageFormat.a4.width - 48 - gap) / 2;
 
   pw.Widget voucher(String label, Uint8List? bytes, double rx, double ry,

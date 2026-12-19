@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fyona_flutter/features/core_business/data/local_directory/directory_database.dart';
 import 'package:fyona_flutter/features/core_business/data/local_directory/directory_party.dart';
 import 'package:fyona_flutter/features/core_business/data/local_directory/directory_scope.dart';
+import 'package:fyona_flutter/features/core_business/data/local_ledger/business_money.dart';
 import 'package:fyona_flutter/features/personal/data/peer_store.dart';
 import 'package:uuid/uuid.dart';
 
@@ -176,4 +177,75 @@ void main() {
     expect(section['remaining_total'], '200.00');
     expect(inSection['payments'].single['amount'], '100.00');
   }, skip: false);
+
+  // Owner 19-12: the merchant edited a linked customer's invoice; at the
+  // merchant it read «معدلة», on the customer's phone only the price and
+  // the quantity changed and the tag stayed «غير معدلة».
+  test('an invoice the merchant edited reaches the customer as edited, with what changed', () async {
+    final row = await db.create(scope, _customer, name: 'سالم');
+    final party = DirectoryPartyReference(scope: scope, kind: _customer, id: row.id);
+    Future<Map<String, Object?>> sale(String name) => db.ledger.issueCommerceDocument(
+          access,
+          kind: BusinessInvoiceKind.sale,
+          commandId: _id(),
+          currency: 'YER_OLD',
+          partyId: row.id,
+          lines: [CommerceIssueLine(description: name, quantity: '3', unitMinor: 15000, isService: true)],
+          payments: const [],
+        );
+    final edited = await sale('خدمة معدلة');
+    final untouched = await sale('خدمة كما هي');
+    final target = DirectoryDebtInvoiceReference(party: party, id: edited['id'] as String);
+    final before = await db.ledger.openingDebtOperation(access, target);
+    await db.ledger.editOpeningDebt(
+      access,
+      target,
+      commandId: _id(),
+      itemId: ((before['items'] as List).single as Map)['id'] as String,
+      revision: 0,
+      line: BusinessOpeningDebtLine('5', '120.00'),
+    );
+
+    final rows = await db.ledger.debts(access, party);
+    final details = await db.ledger.sharedDetails(access, party, [for (final r in rows) r['id'] as String]);
+    final edits = details['edits'] as Map;
+    expect(edits.containsKey(untouched['id']), isFalse);
+    final change = (edits[edited['id']] as List).single as Map;
+    expect(change['name'], 'خدمة معدلة');
+    expect(change['old_qty'], '3');
+    expect(change['new_qty'], '5');
+    expect(change['old_unit_minor'], 15000);
+    expect(change['new_unit_minor'], 12000);
+
+    // The customer's phone, from such a copy.
+    final snapshot = <String, dynamic>{
+      'kind': 'customer',
+      'operations': [
+        for (final r in rows)
+          {
+            'id': 'op-${r['id']}',
+            'number': r['number'],
+            'date': r['invoice_date'],
+            'currency': r['currency'],
+            'total_minor': r['total_minor'],
+            'remaining_minor': r['remaining_minor'],
+            'paid_minor': r['paid_minor'],
+            'items': (details['lines'] as Map)[r['id']] ?? const [],
+            'payments': const [],
+            if ((edits[r['id']] as List?)?.isNotEmpty ?? false) 'edits': edits[r['id']],
+          },
+      ],
+    };
+    final ops = {for (final o in PeerDebtViews.operations(snapshot, 'customer')) o['id']: o};
+    final shown = ops['op-${edited['id']}']!;
+    expect(shown['is_modified'], isTrue);
+    final c = (shown['item_changes'] as List).single as Map;
+    expect(c['old_quantity'], '3');
+    expect(c['new_quantity'], '5');
+    expect(c['old_unit_price'], '150.00');
+    expect(c['new_unit_price'], '120.00');
+    expect(c['changed_at'], isNotNull);
+    expect(ops['op-${untouched['id']}']!['is_modified'], isFalse);
+    expect(ops['op-${untouched['id']}']!['item_changes'], isEmpty);
+  });
 }

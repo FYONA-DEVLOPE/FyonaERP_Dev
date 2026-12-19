@@ -11,6 +11,10 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.core.redis import get_redis
 
+import logging
+
+_log = logging.getLogger("fyona.rate_limit")
+
 
 class InMemoryRateLimiter:
     """Fallback rate limiter when Redis is unavailable."""
@@ -117,6 +121,13 @@ _LINK_PREFIXES = (
     "/api/v1/merchant-links",
     "/api/v1/employees",
 )
+# Owner, 19-12: an employee who had just received a job request could not
+# enter the store from the phone («too many requests») while the computer
+# entered at once — the phone's own first load had filled the general
+# bucket. Choosing a store / branch has its own bucket, like linking.
+_WORKSPACE_PREFIXES = (
+    "/api/v1/branches",
+)
 
 
 class RateLimitMiddleware:
@@ -171,6 +182,8 @@ class RateLimitMiddleware:
         self.sync_user = RateLimiter(sync_per_user, window_seconds, f"{key_prefix}_sync_user")
         self.link_ip = RateLimiter(link_per_user, window_seconds, f"{key_prefix}_link_ip")
         self.link_user = RateLimiter(link_per_user, window_seconds, f"{key_prefix}_link_user")
+        self.ws_ip = RateLimiter(link_per_user, window_seconds, f"{key_prefix}_ws_ip")
+        self.ws_user = RateLimiter(link_per_user, window_seconds, f"{key_prefix}_ws_user")
 
     @staticmethod
     def _client_ip(scope: Scope) -> str:
@@ -245,6 +258,8 @@ class RateLimitMiddleware:
             ip_limiter, user_limiter = self.sync_ip, self.sync_user
         elif user_id and not auth_sensitive and path.startswith(_LINK_PREFIXES):
             ip_limiter, user_limiter = self.link_ip, self.link_user
+        elif user_id and not auth_sensitive and path.startswith(_WORKSPACE_PREFIXES):
+            ip_limiter, user_limiter = self.ws_ip, self.ws_user
 
         try:
             # Verified users never share one IP bucket (owner, 03-12): a
@@ -261,6 +276,13 @@ class RateLimitMiddleware:
             # send the 429 directly (an exception raised here would be turned
             # into a 500 by the outermost ServerErrorMiddleware).
             await Request(scope, receive).body()
+            # Which path met which limit (no identity): a «too many requests»
+            # report can then be traced to the screen that caused it.
+            try:
+                _log.warning("rate_limited path=%s bucket=%s signed_in=%s",
+                             path, user_limiter.key_prefix, bool(user_id))
+            except Exception:
+                pass
             response = JSONResponse(
                 status_code=exc.status_code,
                 content={"success": False, "message": exc.detail},

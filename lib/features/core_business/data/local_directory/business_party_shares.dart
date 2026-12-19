@@ -288,6 +288,58 @@ extension BusinessPartyShareDetails on BusinessLedger {
           'amount_minor': p['original_minor'],
         });
       }
+      // Owner 19-12: an invoice the merchant edited showed «غير معدلة» on the
+      // customer's phone (only the new price and quantity arrived). The
+      // edits travel with the copy: what changed, from what to what, when.
+      final edits = <String, List<Map<String, Object?>>>{};
+      final commerceEdits = await txn.rawQuery(
+        '''
+        SELECT e.invoice_id, e.description, e.old_quantity_micro,
+          e.new_quantity_micro, e.old_unit_minor, e.new_unit_minor, e.created_us
+        FROM $_commerceEdits e JOIN $_commerceInvoices i
+          ON i.branch_id = e.branch_id AND i.id = e.invoice_id
+        WHERE e.branch_id = ? AND i.party_kind = ? AND i.party_id = ?
+          AND i.deleted_us IS NULL
+        ORDER BY e.created_us, e.id
+        ''',
+        [branch, party.kind.name, party.id],
+      );
+      for (final e in commerceEdits) {
+        final invoice = e['invoice_id'] as String;
+        if (!ids.contains(invoice)) continue;
+        (edits[invoice] ??= []).add({
+          'name': e['description'],
+          if (e['old_quantity_micro'] != null)
+            'old_qty': commerceMicroDecimal(e['old_quantity_micro'] as int),
+          if (e['new_quantity_micro'] != null)
+            'new_qty': commerceMicroDecimal(e['new_quantity_micro'] as int),
+          if (e['old_unit_minor'] != null) 'old_unit_minor': e['old_unit_minor'],
+          if (e['new_unit_minor'] != null) 'new_unit_minor': e['new_unit_minor'],
+          'at_us': e['created_us'],
+        });
+      }
+      final openingEdits = await txn.rawQuery(
+        '''
+        SELECT invoice_id, old_quantity, new_quantity, old_unit_minor,
+          new_unit_minor, created_us
+        FROM business_opening_debt_edits
+        WHERE branch_id = ?
+        ORDER BY revision
+        ''',
+        [branch],
+      );
+      for (final e in openingEdits) {
+        final invoice = e['invoice_id'] as String;
+        if (!ids.contains(invoice) || !lines.containsKey(invoice)) continue;
+        (edits[invoice] ??= []).add({
+          'name': 'رصيد افتتاحي',
+          if (e['old_quantity'] != null) 'old_qty': e['old_quantity'],
+          if (e['new_quantity'] != null) 'new_qty': e['new_quantity'],
+          if (e['old_unit_minor'] != null) 'old_unit_minor': e['old_unit_minor'],
+          if (e['new_unit_minor'] != null) 'new_unit_minor': e['new_unit_minor'],
+          'at_us': e['created_us'],
+        });
+      }
       final groups = await txn.rawQuery(
         '''
         SELECT id, name FROM ${DirectoryDatabase._groupTable}
@@ -296,7 +348,7 @@ extension BusinessPartyShareDetails on BusinessLedger {
         ''',
         [branch, party.kind.name, party.id],
       );
-      return {'lines': lines, 'payments': payments, 'groups': groups};
+      return {'lines': lines, 'payments': payments, 'groups': groups, 'edits': edits};
     });
   }
 }

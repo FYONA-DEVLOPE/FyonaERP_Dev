@@ -3,6 +3,7 @@ import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 
+import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import 'package:flutter/material.dart';
 import '../../../../../shared/services/scan_sfx.dart';
 
@@ -472,7 +473,7 @@ class _BusinessAddMovementSheetState
           ),
           Expanded(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
+              padding: EdgeInsets.fromLTRB(20, 8, 20, DesktopEdition.enabled ? 12 : 40),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -504,12 +505,22 @@ class _BusinessAddMovementSheetState
                   ],
                   const SizedBox(height: 20),
                   _buildDescriptionField(),
-                  const SizedBox(height: 24),
-                  _buildSubmitButton(accounts),
+                  // Computer (owner 19-12): the button stays whole at the
+                  // bottom of the sheet (it was cut at the window's edge);
+                  // on a phone it stays where it was, after the fields.
+                  if (!DesktopEdition.enabled) ...[
+                    const SizedBox(height: 24),
+                    _buildSubmitButton(accounts),
+                  ],
                 ],
               ),
             ),
           ),
+          if (DesktopEdition.enabled)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
+              child: _buildSubmitButton(accounts),
+            ),
         ],
       ),
     );
@@ -611,6 +622,7 @@ class _BusinessAddMovementSheetState
       if (isCashAccount(a.bankName)) continue;
       if (seen.add(a.bankName)) bankAccounts.add(a);
     }
+    final bankScroll = ScrollController();
     final chosen = await showFySheet<String>(
       context: context,
       backgroundColor: AppColors.background,
@@ -668,7 +680,19 @@ class _BusinessAddMovementSheetState
                 ),
               )
             else
-              ...bankAccounts.map((a) {
+              // Owner 19-12 (laptop): with many banks the list ran past
+              // the window and could not be moved down. It scrolls now, by
+              // the wheel, the touchpad or the bar at its side.
+              Flexible(
+                child: Scrollbar(
+                  controller: bankScroll,
+                  thumbVisibility: DesktopEdition.enabled,
+                  child: ListView(
+                    key: const ValueKey('business_movement_bank_list'),
+                    controller: bankScroll,
+                    shrinkWrap: true,
+                    padding: EdgeInsets.zero,
+                    children: bankAccounts.map((a) {
                 final isSelected = _selBankName == a.bankName;
                 final n = _currenciesFor(accounts, a.bankName).toSet().length;
                 return InkWell(
@@ -766,12 +790,16 @@ class _BusinessAddMovementSheetState
                     ),
                   ),
                 );
-              }),
+              }).toList(),
+                  ),
+                ),
+              ),
             const SizedBox(height: 8),
           ],
         ),
       ),
     );
+    bankScroll.dispose();
     if (chosen != null) {
       setState(() {
         _selBankName = chosen;

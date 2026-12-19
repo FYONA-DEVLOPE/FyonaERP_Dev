@@ -4169,7 +4169,6 @@ const Map<String, String> _currencyFlagCountry = {
   'JOD': 'JO',
   'LBP': 'LB',
   'SYP': 'SY',
-  'ILS': 'IL',
   'IRR': 'IR',
   'PKR': 'PK',
   'BDT': 'BD',

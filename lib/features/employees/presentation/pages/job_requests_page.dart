@@ -146,6 +146,32 @@ class _JobRequestsPageState extends ConsumerState<JobRequestsPage> {
             subtitle: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // Owner 19-12: the merchant's special number and phone.
+                for (final (label, value) in [
+                  ('الرقم المميز', '${merchant['public_code'] ?? ''}'.trim()),
+                  ('رقم الجوال', '${merchant['phone'] ?? ''}'.trim()),
+                ])
+                  if (value.isNotEmpty)
+                    Text.rich(
+                      TextSpan(
+                        text: '$label  ',
+                        children: [
+                          TextSpan(
+                            text: '\u200E$value',
+                            style: TextStyle(
+                              fontFamily: null,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                      style: TextStyle(
+                        fontFamily: 'Cairo',
+                        fontSize: 12,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
                 Text(
                   accepted ? 'مربوط' : 'بانتظار موافقتك',
                   style: TextStyle(

@@ -9,10 +9,11 @@ import '../core/theme.dart';
 
 final List<Country> kAllCountries = CountryService()
     .getAll()
-    .where((c) => c.phoneCode.isNotEmpty && c.countryCode != 'WW')
+    // Owner 19-12: Israel is not listed anywhere in FYONA (Palestine is).
+    .where((c) => c.phoneCode.isNotEmpty && c.countryCode != 'WW' && c.countryCode != 'IL')
     .toList(growable: false);
 
-Country countryByCode(String? code) => CountryService().findByCode(code) ?? CountryService().findByCode('YE') ?? kAllCountries.first;
+Country countryByCode(String? code) => (code?.toUpperCase() == 'IL' ? null : CountryService().findByCode(code)) ?? CountryService().findByCode('YE') ?? kAllCountries.first;
 
 /// The phone's region when known, else Yemen.
 Country defaultCountry() {

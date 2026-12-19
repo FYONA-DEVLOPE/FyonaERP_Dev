@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:fyona_flutter/features/core_business/data/invoice_rate_lookup.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
@@ -321,15 +322,34 @@ String _rateSource(String from, String to, double rate) {
 /// buy price is converted from the currency it was entered in (never reset to
 /// the catalogue), otherwise the per-currency price is used/converted. The
 /// stored product price is never mutated.
-void applyPurchaseInvoiceCurrency(WidgetRef ref, String currency) {
+void applyPurchaseInvoiceCurrency(
+  WidgetRef ref,
+  String currency, {
+  bool findMissing = true,
+}) {
   final draft = ref.read(purchaseDraftProvider);
   if (draft.items.isEmpty) return;
   final engine = ref.read(currencyEngineProvider);
   final next = resolvePurchasePrices(
-      draft.items, currency, (from, to) => engine.getRate(from, to));
+      draft.items, currency, (from, to) => invoiceLineRate(engine, from, to));
   if (!identical(next, draft.items)) {
     ref.read(purchaseDraftProvider.notifier).setItems(next);
   }
+  if (!findMissing) return;
+  // As on the sale invoice (owner 19-12): a rate not known at this moment
+  // is looked for in every saved source, then the lines are priced again.
+  final context = ref.context;
+  final missing = invoiceLineSources(next, currency)
+      .any((from) => invoiceLineRate(engine, from, currency) == null);
+  if (!missing) return;
+  unawaited(() async {
+    try {
+      if (!await resolveInvoiceLineRates(ref, next, currency)) return;
+      if (!context.mounted) return;
+      if (ref.read(purchaseDraftProvider).currency != currency) return;
+      applyPurchaseInvoiceCurrency(ref, currency, findMissing: false);
+    } catch (_) {}
+  }());
 }
 
 /// Pure price resolver for purchase lines (mirrors [resolveSalePrices]).

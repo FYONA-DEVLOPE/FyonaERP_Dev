@@ -383,10 +383,11 @@ final class DirectoryPilotStore {
   Future<List<DirectoryParty>> search(
     DirectoryAccess scope,
     DirectoryPartyKind kind,
-    String query,
-  ) => _lock.synchronized(() async {
+    String query, {
+    int limit = 20,
+  }) => _lock.synchronized(() async {
     final db = await _open(scope, write: false);
-    return db.search(scope, kind, query);
+    return db.search(scope, kind, query, limit: limit);
   });
 
   Future<DirectoryParty> find(
