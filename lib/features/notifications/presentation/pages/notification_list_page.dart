@@ -117,7 +117,13 @@ class _NotificationListPageState extends ConsumerState<NotificationListPage>
                 data: (notifs) {
                   // Opening the notifications screen marks EVERYTHING as read
                   // at once — no tap-to-read needed anymore.
-                  if (notifs.any((n) => !n.isRead)) {
+                  // Once per notification: one the marking cannot reach (a
+                  // device alert) must not start it again on every refresh.
+                  final fresh = [
+                    for (final n in notifs)
+                      if (!n.isRead && _askedRead.add('${n.id}')) n,
+                  ];
+                  if (fresh.isNotEmpty) {
                     WidgetsBinding.instance.addPostFrameCallback((_) {
                       if (mounted) _markAllReadSilent();
                     });
@@ -396,6 +402,7 @@ class _NotificationListPageState extends ConsumerState<NotificationListPage>
 
   /// Silent version used automatically on page open (no snackbar).
   bool _markingRead = false;
+  final _askedRead = <String>{};
   Future<void> _markAllReadSilent() async {
     if (_markingRead) return;
     _markingRead = true;

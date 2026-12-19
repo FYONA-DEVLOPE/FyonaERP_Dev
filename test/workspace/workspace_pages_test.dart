@@ -89,7 +89,7 @@ void main() {
   testWidgets('questions: activity → several choices → «كل ما سبق» → saved', (tester) async {
     final c = await pump(tester, const BusinessSetupPage(redo: true));
     // Straight into the questions: no «جميع المميزات» first.
-    expect(find.text('وش نوع نشاطك؟'), findsOneWidget);
+    expect(find.text('إيش نوع شغلك؟'), findsOneWidget);
     expect(find.byKey(const Key('ws-all-features')), findsNothing);
     expect(find.byKey(const Key('ws-exit')), findsOneWidget);
     // Long-press explains an option.
@@ -101,7 +101,7 @@ void main() {
     await tester.tap(find.byKey(const Key('ws-act-restaurant')));
     await settle(tester);
     // Trade: nothing comes pre-picked and «التالي» waits for a choice.
-    expect(find.text('وش تحتاج في البيع والشراء؟'), findsOneWidget);
+    expect(find.text('إيش تحتاج في البيع والشراء؟'), findsOneWidget);
     expect(find.byIcon(Icons.check_circle_rounded), findsNothing);
     expect(tester.widget<FilledButton>(find.byKey(const Key('ws-next'))).onPressed, isNull);
     await tester.tap(find.byKey(const Key('ws-opt-sales')));
@@ -132,10 +132,10 @@ void main() {
     final c = await pump(tester, const BusinessSetupPage(redo: true));
     await tester.tap(find.byKey(const Key('ws-skip'))); // activity
     await settle(tester);
-    expect(find.text('وش تحتاج في البيع والشراء؟'), findsOneWidget);
+    expect(find.text('إيش تحتاج في البيع والشراء؟'), findsOneWidget);
     await tester.tap(find.byKey(const Key('ws-skip'))); // trade
     await settle(tester);
-    expect(find.text('كيف تتعامل مع الفلوس والعملاء؟'), findsOneWidget);
+    expect(find.text('كيف تتعامل مع الفلوس والديون؟'), findsOneWidget);
     expect(api.saved, isEmpty);
     await tester.tap(find.byKey(const Key('ws-skip')));
     await settle(tester);

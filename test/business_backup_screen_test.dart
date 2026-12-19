@@ -122,18 +122,15 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('Backup fixture'));
         await tester.pumpAndSettle();
-        expect(authorized, available);
+        // Owner 19-12: someone who never turned on the fingerprint or the app
+        // code is not asked for one (and not refused) — nothing to confirm.
+        expect(authorized, isTrue);
         expect(local.writes, 0);
         expect(
           ModalRoute.of(tester.element(find.text('Backup fixture')))!.isCurrent,
           isTrue,
         );
-        if (!available) {
-          expect(
-            find.text(AppLocalizations.t('businessBackupVerifyExisting')),
-            findsOneWidget,
-          );
-        }
+        expect(find.text(AppLocalizations.t('businessBackupVerifyExisting')), findsNothing);
       }
     },
   );
