@@ -116,6 +116,18 @@ void main() {
         expect(find.byType(CircularProgressIndicator), findsNothing);
       }
       expect(note, findsOneWidget);
+      // The page marks the alert read on disk as soon as it shows it: real
+      // file work started inside the test's fake clock. It is given real
+      // time to finish — a half-done write keeps the store's lock and the
+      // disk check at the end waits for it for ever (timed out on a slow
+      // CI machine, 19-12).
+      Future<void> drain() async {
+        for (var i = 0; i < 12; i++) {
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+          await tester.pump(const Duration(milliseconds: 20));
+        }
+      }
+      await drain();
       await tester.tap(note);
       await tester.pumpAndSettle();
       expect(find.textContaining(earlier), findsOneWidget);
@@ -130,6 +142,7 @@ void main() {
 
       // Closing the sheet did not create an extra receipt or clear the
       // notification from disk. The read itself was committed in this scope.
+      await drain();
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.runAsync(() async {
         final local = await store.withLedger(access, () => scope,
