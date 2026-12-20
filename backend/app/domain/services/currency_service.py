@@ -165,6 +165,7 @@ class CentralFXEngine:
             for code in cities:
                 if code not in manual_pairs: cities[code].pop('SAR', None)
         self._derive_syrian_pounds(global_rates, observations)
+        self._fill_fixed(global_rates, observations)
         self._drop_unlisted(global_rates, observations)
         dates = [v['observed_at'] for v in observations.values() if v.get('observed_at')]
         observed = max(dates) if dates else None
@@ -187,6 +188,20 @@ class CentralFXEngine:
     # always has today's rate. A figure in the thousands is still the old pound.
     _SYP_FACTOR = 100.0
     _SYP_OLD_FLOOR = 2000.0
+
+    # Currencies the apps offer that the public sources do not quote, each fixed
+    # by its own state: the Salvadoran colon (8.75 per dollar by law) and the
+    # North Korean won (official rate). Used only while no source or admin figure
+    # exists, so every offered currency always has a rate (owner 20-12).
+    _FIXED_BY_LAW = {'SVC': 8.75, 'KPW': 900.0}
+
+    def _fill_fixed(self, global_rates: Dict[str, float], observations: Optional[Dict[str, Any]] = None) -> None:
+        for code, rate in self._FIXED_BY_LAW.items():
+            if self._validate_rate(global_rates.get(code), code):
+                continue
+            global_rates[code] = rate
+            if observations is not None:
+                observations[code] = {'observed_at': None, 'provider': 'fixed', 'source': 'official'}
 
     # Owner 19-12 / 20-12: Israel and its currency are not listed anywhere in FYONA.
     _UNLISTED = ('ILS',)

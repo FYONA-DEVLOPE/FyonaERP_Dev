@@ -25,3 +25,26 @@ def test_the_served_rates_never_hold_the_israeli_currency():
     assert "ILS" not in rates and "ILS" not in obs
     assert rates["MVR"] == 15.4 and "SYP_NEW" in rates and "SYP_OLD" in rates and "MVR" in obs
     e._drop_unlisted({"USD": 1.0})   # nothing to drop, no observations: no error
+
+
+def test_every_offered_currency_has_a_rate_even_when_the_sources_do_not_quote_it():
+    import re, pathlib
+    root = pathlib.Path(__file__).resolve().parents[3]
+    src = (root / "lib/shared/widgets/currency_selector.dart").read_text(encoding="utf-8")
+    block = src[src.index("const Map<String, String> worldCurrencies"):]
+    offered = set(re.findall(r"'([A-Z_]{3,8})':", block[:block.index("};")]))
+    assert len(offered) >= 155
+    # what the main public source quotes today, less the two it never does
+    e = CentralFXEngine()
+    rates = {c: 2.0 for c in offered if c not in ("SVC", "KPW", "SYP_NEW", "SYP_OLD", "YER", "YER_OLD")}
+    rates.update({"USD": 1.0, "SYP": 121.7})
+    obs = {}
+    e._derive_syrian_pounds(rates, obs)
+    e._fill_fixed(rates, obs)
+    assert rates["SVC"] == 8.75 and rates["KPW"] == 900.0 and obs["SVC"]["provider"] == "fixed"
+    missing = offered - set(rates) - {"YER", "YER_OLD"}   # the Yemeni rials come from their own city rates
+    assert not missing, missing
+    # a real or admin figure is never replaced
+    kept = {"USD": 1.0, "SVC": 8.6}
+    e._fill_fixed(kept)
+    assert kept["SVC"] == 8.6
