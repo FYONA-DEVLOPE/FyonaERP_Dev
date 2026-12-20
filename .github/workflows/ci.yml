@@ -28,6 +28,10 @@ on:
         description: 'Server of the Windows setup (empty = test server; production: https://api.fyonacompany.com/api/v1)'
         required: false
         default: ''
+      windows_build:
+        description: 'Build number of the Windows setup (empty = pubspec). A higher number than the installed one is what the in-app update offers.'
+        required: false
+        default: ''
   # The Google Play release (play-release.yml) runs this whole suite first;
   # any failure stops the release before anything is built or uploaded.
   workflow_call:
@@ -406,10 +410,11 @@ jobs:
           # A manual run may name the production server; the app itself
           # accepts only the company's own encrypted addresses.
           WINDOWS_SERVER: ${{ inputs.windows_server || 'https://qa.fyonacompany.com:18443/api/v1' }}
+          WINDOWS_BUILD: ${{ inputs.windows_build }}
         # Debug symbols go to a side folder (smaller app, same code); they
         # are kept as an artifact to read crash traces.
         run: >-
-          flutter build windows --release $QA_DEFINES
+          flutter build windows --release $QA_DEFINES ${WINDOWS_BUILD:+--build-number=$WINDOWS_BUILD}
           --split-debug-info=build/windows-symbols
           --dart-define=FYONA_DIRECTORY_SETUP_URL=$WINDOWS_SERVER
       # Owner 11-12: the smallest package with every feature, as ONE setup
@@ -516,9 +521,12 @@ jobs:
         shell: pwsh
         env:
           WINDOWS_SIGN_PUBLISHER: ${{ vars.WINDOWS_SIGN_PUBLISHER }}
+          WINDOWS_BUILD: ${{ inputs.windows_build }}
         run: |
           $m = (Select-String -Path pubspec.yaml -Pattern '^version:\s*([0-9.]+)\+([0-9]+)').Matches[0]
-          $name = "FYONA-ERP-Setup-$($m.Groups[1].Value)-$($m.Groups[2].Value).exe"
+          $build = if ($env:WINDOWS_BUILD) { $env:WINDOWS_BUILD } else { $m.Groups[2].Value }
+          if ($build -notmatch '^[0-9]{1,5}$') { throw "bad build number '$build'" }
+          $name = "FYONA-ERP-Setup-$($m.Groups[1].Value)-$build.exe"
           New-Item -ItemType Directory -Force build/windows/release-file | Out-Null
           Copy-Item build/windows/installer/FYONA-ERP-Setup.exe "build/windows/release-file/$name"
           # The file that leaves the build: its signature is checked once more

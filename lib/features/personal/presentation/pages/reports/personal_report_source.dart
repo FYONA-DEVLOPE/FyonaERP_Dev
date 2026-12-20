@@ -159,6 +159,8 @@ class PersonalReportSource {
     // Only currencies with an approved rate: a report in a currency the
     // device cannot value would leave every amount out.
     final codes = <String>{...engine.availableCurrencies}..remove('YER');
+    // plain SYP is the new pound: never a third Syrian currency in the list
+    if (codes.contains('SYP_NEW')) codes.remove('SYP');
     final list = codes.toList()..sort();
     return list;
   }

@@ -107,8 +107,11 @@ const Map<String, MobilePlan> kMobilePlans = {
 /// The plan for a country; a lenient one built from the example mask when
 /// the country is not in the table.
 MobilePlan mobilePlanFor(PhoneCountry country) =>
-    kMobilePlans[country.iso] ??
-    MobilePlan({country.example.length}, const []);
+    kMobilePlans[country.iso] ?? _anyMobile;
+
+/// A country whose operators' ranges are not in the table: any plausible
+/// length passes (the code sent to the number is the real check).
+const MobilePlan _anyMobile = MobilePlan({6, 7, 8, 9, 10, 11, 12, 13}, []);
 
 /// The national number as typed, digits only, without a leading trunk 0.
 String nationalDigits(String raw) {
@@ -155,6 +158,11 @@ String? mobileNumberProblem(
         : 'Invalid number: mobile numbers in this country start with $starts';
   }
   if (!plan.lengths.contains(digits.length)) {
+    if (identical(plan, _anyMobile)) {
+      return arabic
+          ? 'الرقم غير صحيح: تحقق من عدد الأرقام'
+          : 'Invalid number: check the number of digits';
+    }
     final sorted = plan.lengths.toList()..sort();
     final count = sorted.join(arabic ? ' أو ' : ' or ');
     return arabic

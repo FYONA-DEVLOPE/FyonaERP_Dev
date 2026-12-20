@@ -32,6 +32,19 @@ const Map<String, String> popularCurrencies = {
   'TRY': 'ليرة تركية',
 };
 
+/// Codes no longer offered but kept wherever a user already holds them.
+/// Plain «SYP» was a third Syrian pound beside the new and the old one
+/// (owner 20-12: only two); it is the new pound and is named so.
+const Map<String, String> legacyCurrencies = {'SYP': 'ليرة سورية جديدة'};
+
+/// The codes a list offers: every world currency, plus a legacy code only
+/// when it is already [held].
+List<String> offeredCurrencyCodes(Iterable<String> held) => [
+      ...worldCurrencies.keys,
+      for (final c in legacyCurrencies.keys)
+        if (held.contains(c)) c,
+    ];
+
 const Map<String, String> worldCurrencies = {
   'USD': 'دولار أمريكي',
   'EUR': 'يورو',
@@ -74,7 +87,6 @@ const Map<String, String> worldCurrencies = {
   'IQD': 'دينار عراقي',
   'JOD': 'دينار أردني',
   'LBP': 'ليرة لبنانية',
-  'SYP': 'ليرة سورية',
   'SYP_NEW': 'ليرة سورية جديدة',
   'SYP_OLD': 'ليرة سورية قديمة',
   'IRR': 'ريال إيراني',
@@ -112,6 +124,86 @@ const Map<String, String> worldCurrencies = {
   'TZS': 'شلن تنزاني',
   'UGX': 'شلن أوغندي',
   'GHS': 'سيدي غاني',
+  // every other currency of the world (owner 20-12)
+  'AOA': 'كوانزا أنغولي',
+  'AWG': 'فلورن أروبي',
+  'BAM': 'مارك بوسني',
+  'BBD': 'دولار بربادوسي',
+  'BIF': 'فرنك بوروندي',
+  'BMD': 'دولار برمودي',
+  'BND': 'دولار بروناي',
+  'BOB': 'بوليفيانو بوليفي',
+  'BSD': 'دولار باهامي',
+  'BTN': 'نغولترم بوتاني',
+  'BWP': 'بولا بوتسواني',
+  'BYN': 'روبل بيلاروسي',
+  'BZD': 'دولار بليزي',
+  'CDF': 'فرنك كونغولي',
+  'CRC': 'كولون كوستاريكي',
+  'CUP': 'بيزو كوبي',
+  'CVE': 'إسكودو الرأس الأخضر',
+  'DJF': 'فرنك جيبوتي',
+  'DOP': 'بيزو دومينيكاني',
+  'ERN': 'ناكفا إريتري',
+  'FJD': 'دولار فيجي',
+  'FKP': 'جنيه جزر فوكلاند',
+  'GIP': 'جنيه جبل طارق',
+  'GMD': 'دالاسي غامبي',
+  'GNF': 'فرنك غيني',
+  'GTQ': 'كتزال غواتيمالي',
+  'GYD': 'دولار غياني',
+  'HNL': 'لمبيرا هندوراسي',
+  'HTG': 'غورد هايتي',
+  'JMD': 'دولار جامايكي',
+  'KGS': 'سوم قيرغيزي',
+  'KHR': 'ريال كمبودي',
+  'KMF': 'فرنك قمري',
+  'KPW': 'وون كوري شمالي',
+  'KYD': 'دولار جزر كايمان',
+  'LAK': 'كيب لاوسي',
+  'LKR': 'روبية سريلانكية',
+  'LRD': 'دولار ليبيري',
+  'LSL': 'لوتي ليسوتو',
+  'MDL': 'ليو مولدوفي',
+  'MGA': 'أرياري مدغشقري',
+  'MKD': 'دينار مقدوني',
+  'MMK': 'كيات ميانماري',
+  'MNT': 'توغريك منغولي',
+  'MOP': 'باتاكا ماكاوية',
+  'MRU': 'أوقية موريتانية',
+  'MVR': 'روفية مالديفية',
+  'MWK': 'كواشا ملاوية',
+  'MZN': 'متكال موزمبيقي',
+  'NAD': 'دولار ناميبي',
+  'NIO': 'كوردوبا نيكاراغوي',
+  'NPR': 'روبية نيبالية',
+  'NZD': 'دولار نيوزيلندي',
+  'PAB': 'بالبوا بنمي',
+  'PGK': 'كينا بابوا غينيا الجديدة',
+  'PYG': 'غواراني باراغواي',
+  'RWF': 'فرنك رواندي',
+  'SBD': 'دولار جزر سليمان',
+  'SCR': 'روبية سيشلية',
+  'SHP': 'جنيه سانت هيلينا',
+  'SLE': 'ليون سيراليوني',
+  'SOS': 'شلن صومالي',
+  'SRD': 'دولار سورينامي',
+  'SSP': 'جنيه جنوب السودان',
+  'STN': 'دوبرا ساو تومي وبرينسيبي',
+  'SVC': 'كولون سلفادوري',
+  'SZL': 'ليلانغيني إسواتيني',
+  'TJS': 'سوموني طاجيكي',
+  'TMT': 'مانات تركماني',
+  'TOP': 'بانغا تونغي',
+  'TTD': 'دولار ترينيداد وتوباغو',
+  'UYU': 'بيزو أوروغواي',
+  'VUV': 'فاتو فانواتي',
+  'WST': 'تالا ساموي',
+  'XCD': 'دولار شرق الكاريبي',
+  'XCG': 'غيلدر كاريبي',
+  'XPF': 'فرنك باسيفيكي',
+  'ZMW': 'كواشا زامبية',
+  'ZWG': 'ذهب زيمبابوي (زيغ)',
 };
 
 class CurrencySelector extends ConsumerStatefulWidget {
@@ -220,7 +312,10 @@ class _CurrencySelectorState extends ConsumerState<CurrencySelector> {
 
   List<MapEntry<String, String>> _enabledEntries() {
     if (widget.showAll) return worldCurrencies.entries.toList();
-    return worldCurrencies.entries.where((e) => _isEnabledKey(e.key)).toList();
+    return [
+      ...worldCurrencies.entries.where((e) => _isEnabledKey(e.key)),
+      ...legacyCurrencies.entries.where((e) => _enabled.contains(e.key)),
+    ];
   }
 
   String _display(String c) {

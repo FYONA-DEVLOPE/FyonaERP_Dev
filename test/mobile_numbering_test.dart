@@ -26,9 +26,12 @@ void main() {
     expect(mobileNumberProblem(_c('KW'), '99123456'), isNull);
   });
 
-  test('every listed country has a plan', () {
-    for (final country in kPhoneCountries) {
+  test('the countries listed from the start keep their operators\' plan', () {
+    // owner 20-12: every country of the world is listed now; the ones added
+    // then pass by a plausible length (world_currencies_countries_test).
+    for (final country in kPhoneCountries.take(79)) {
       expect(kMobilePlans.containsKey(country.iso), isTrue, reason: country.iso);
     }
+    expect(kPhoneCountries[78].iso, 'PE');
   });
 }

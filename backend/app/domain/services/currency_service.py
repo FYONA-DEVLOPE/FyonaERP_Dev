@@ -165,6 +165,7 @@ class CentralFXEngine:
             for code in cities:
                 if code not in manual_pairs: cities[code].pop('SAR', None)
         self._derive_syrian_pounds(global_rates, observations)
+        self._drop_unlisted(global_rates, observations)
         dates = [v['observed_at'] for v in observations.values() if v.get('observed_at')]
         observed = max(dates) if dates else None
         global_rates['USD'] = 1.0
@@ -186,6 +187,15 @@ class CentralFXEngine:
     # always has today's rate. A figure in the thousands is still the old pound.
     _SYP_FACTOR = 100.0
     _SYP_OLD_FLOOR = 2000.0
+
+    # Owner 19-12 / 20-12: Israel and its currency are not listed anywhere in FYONA.
+    _UNLISTED = ('ILS',)
+
+    def _drop_unlisted(self, global_rates: Dict[str, float], observations: Optional[Dict[str, Any]] = None) -> None:
+        for code in self._UNLISTED:
+            global_rates.pop(code, None)
+            if observations is not None:
+                observations.pop(code, None)
 
     def _derive_syrian_pounds(self, global_rates: Dict[str, float], observations: Optional[Dict[str, Any]] = None) -> None:
         syp = global_rates.get('SYP')

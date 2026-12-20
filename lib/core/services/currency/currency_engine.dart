@@ -399,7 +399,7 @@ class CurrencyEngine {
     ..._globalRates.keys,
     if (_yemenSanaa.isNotEmpty) 'YER_OLD',
     if (_yemenAden.isNotEmpty) 'YER_NEW',
-  }.toList()..sort();
+  }.where((c) => c != 'ILS').toList()..sort();
 
   static const currencyNames = <String, String>{
     'USD': 'دولار أمريكي',

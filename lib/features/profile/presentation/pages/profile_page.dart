@@ -72,7 +72,7 @@ import '../providers/section_profile_provider.dart';
 import 'package:fyona_flutter/core/responsive/r_api.dart';
 import '../../../../shared/widgets/currency_selector.dart';
 import '../../../../core/utils/currency_formatter.dart'
-    show currencyName, currencyLabel, fmtNum;
+    show currencyName, currencyLabel, currencyFlagEmoji, fmtNum;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../../../core/database/repositories/personal_cache_repository.dart';
 import '../../../../core/database/providers/database_providers.dart';
@@ -4210,7 +4210,9 @@ const Map<String, String> _currencyFlagCountry = {
 /// currency has no mapped country (callers fall back to the code text).
 String _flagForCurrency(String code) {
   final iso = _currencyFlagCountry[code.trim().toUpperCase()] ?? '';
-  if (iso.length != 2) return '';
+  // every currency added later (and the two Syrian pounds) has its flag in
+  // the shared table
+  if (iso.length != 2) return currencyFlagEmoji(code);
   return String.fromCharCodes([
     iso.codeUnitAt(0) + 127397,
     iso.codeUnitAt(1) + 127397,
@@ -4250,7 +4252,7 @@ class _CurrencyCustomizationSheetState
     _selected = widget.initialSelected
         .map((c) => c == 'YER_NEW' ? 'YER' : c)
         .toSet();
-    _allCodes = worldCurrencies.keys.toList();
+    _allCodes = offeredCurrencyCodes(_selected);
     _filtered = List.from(_allCodes);
   }
 
