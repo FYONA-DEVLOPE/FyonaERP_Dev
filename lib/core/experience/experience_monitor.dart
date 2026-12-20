@@ -30,9 +30,25 @@ typedef ExperienceSender = Future<bool> Function(String url, String key, Map<Str
 /// The address and key come from the FYONA server with the update check, so
 /// the admin switches the reports on or off for every device with no build.
 class ExperienceMonitor {
-  ExperienceMonitor({ExperienceSender? send, DateTime Function()? clock})
+  ExperienceMonitor({ExperienceSender? send, DateTime Function()? clock, bool Function()? inFront})
       : _send = send ?? _post,
-        _clock = clock ?? DateTime.now;
+        _clock = clock ?? DateTime.now,
+        _inFront = inFront ?? _appInFront;
+
+  /// The delivery this build belongs to. The store version stays the same
+  /// across deliveries, so without it the monitoring centre cannot tell a
+  /// device still running an older build from a fault that came back
+  /// (20-12: a computer kept reporting a fault fixed the night before).
+  /// Changed with every delivery.
+  static const buildMark = '20-12';
+
+  /// The version as the monitoring centre reads it.
+  static String stamped(String version) => '$version ($buildMark)';
+
+  static bool _appInFront() {
+    final state = SchedulerBinding.instance.lifecycleState;
+    return state == null || state == AppLifecycleState.resumed;
+  }
 
   static final ExperienceMonitor I = ExperienceMonitor();
 
@@ -45,6 +61,7 @@ class ExperienceMonitor {
 
   final ExperienceSender _send;
   final DateTime Function() _clock;
+  final bool Function() _inFront;
 
   String? _url, _key;
   int _windowS = 900;
@@ -196,8 +213,15 @@ class ExperienceMonitor {
     // The first seconds are the app starting, not a screen stuttering.
     final t0 = _startedAt;
     if (t0 != null && _clock().difference(t0).inSeconds < 4) return;
+    // A window that is minimised, covered or not the one in use draws when
+    // the system lets it: that wait is not the app stuttering. On a computer
+    // left open in the background every timer tick was counted as a
+    // stutter (hundreds an hour on one screen nobody was looking at).
+    if (!_inFront()) return;
     for (final t in timings) {
-      frame(t.totalSpan.inMilliseconds);
+      // The app's own work on the frame (build + draw), not the time the
+      // frame waited for the screen.
+      frame((t.buildDuration + t.rasterDuration).inMilliseconds);
     }
   }
 

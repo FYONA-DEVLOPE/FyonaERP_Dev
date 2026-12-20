@@ -7,6 +7,7 @@ import 'package:fyona_flutter/core/experience/experience_monitor.dart';
 const _cfg = {'url': 'https://control.example/ingest/v1/client', 'key': 'app-id-1', 'window_s': 900};
 
 void main() {
+  frameRules();
   late DateTime now;
   late List<Map<String, dynamic>> sent;
   late bool online;
@@ -154,5 +155,42 @@ void main() {
     m.configure(_cfg);
     await m.flush();
     expect(sent.single['screens'], {'/splash': 1});
+  });
+}
+
+// 20-12: a computer left open in the background reported hundreds of
+// «stutters» an hour on a screen nobody was looking at.
+void frameRules() {
+  FrameTiming timing({required int buildMs, required int rasterMs, int waitMs = 0}) {
+    const v = 1000000;
+    final bs = v + waitMs * 1000, bf = bs + buildMs * 1000, rf = bf + rasterMs * 1000;
+    return FrameTiming(vsyncStart: v, buildStart: bs, buildFinish: bf, rasterStart: bf, rasterFinish: rf, rasterFinishWallTime: rf);
+  }
+
+  List<dynamic> problems(ExperienceMonitor m) => (m.summary()?['problems'] as List?) ?? const [];
+
+  test('a frame is judged by the app\'s own work, not by its wait for the screen', () {
+    final m = ExperienceMonitor(send: (_, _, _) async => true, inFront: () => true)..configure(_cfg);
+    m.frames([timing(buildMs: 6, rasterMs: 5, waitMs: 900)]); // waited, did little
+    expect(problems(m), isEmpty);
+    m.frames([timing(buildMs: 90, rasterMs: 80)]);
+    expect(problems(m).single['kind'], 'jank');
+    m.frames([timing(buildMs: 1400, rasterMs: 10)]);
+    expect(problems(m).map((p) => p['kind']), containsAll(['jank', 'freeze']));
+  });
+
+  test('frames of a window that is not in front are not counted', () {
+    var front = false;
+    final m = ExperienceMonitor(send: (_, _, _) async => true, inFront: () => front)..configure(_cfg);
+    m.frames([timing(buildMs: 300, rasterMs: 300), timing(buildMs: 2000, rasterMs: 0)]);
+    expect(problems(m), isEmpty);
+    front = true;
+    m.frames([timing(buildMs: 300, rasterMs: 300)]);
+    expect(problems(m), hasLength(1));
+  });
+
+  test('the version carries the delivery mark', () {
+    expect(ExperienceMonitor.stamped('1.4.133'), '1.4.133 (${ExperienceMonitor.buildMark})');
+    expect(ExperienceMonitor.stamped('1.4.133').length, lessThanOrEqualTo(40));
   });
 }

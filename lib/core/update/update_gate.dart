@@ -93,7 +93,7 @@ Future<void> runUpdateGate(BuildContext context, WidgetRef ref,
     if (res != null && pkg != null) {
       // The server's word on the experience reports: where they go, or off.
       ExperienceMonitor.I
-        ..identify(version: pkg.version, installId: await svc.installId())
+        ..identify(version: ExperienceMonitor.stamped(pkg.version), installId: await svc.installId())
         ..configure(res.experience);
     }
     if (res == null || !context.mounted) return; // offline / error: nothing

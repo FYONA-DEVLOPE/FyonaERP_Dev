@@ -202,6 +202,51 @@ def _search_kind(q: str, by: str) -> str:
     return "name"
 
 
+_PAID_KEYS = ("personal", "business", "premium", "desktop")
+EXPIRING_DAYS = 30
+
+
+def _paid_ends(org, now: datetime) -> list[datetime]:
+    """End dates of the packages the customer really pays for now (the phone
+    packages and the computer plan; a free trial is not a subscription)."""
+    if org is None:
+        return []
+    try:
+        subs = org_subscriptions(org) or {}
+    except Exception:
+        return []
+    ends = []
+    for key in _PAID_KEYS:
+        sub = subs.get(key)
+        if not isinstance(sub, dict) or sub.get("status") != "active":
+            continue
+        end = sub.get("end_date")
+        if isinstance(end, str):
+            try:
+                end = datetime.fromisoformat(end.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+        if not isinstance(end, datetime):
+            continue
+        if end.tzinfo is None:
+            end = end.replace(tzinfo=timezone.utc)
+        if end > now:
+            ends.append(end)
+    return ends
+
+
+def _sub_match(org, now: datetime, want: str) -> bool:
+    """Owner 20-12: the customers list is filtered by what matters —
+    subscribed, not subscribed, or about to end."""
+    ends = _paid_ends(org, now)
+    if want == "subscribed":
+        return bool(ends)
+    if want == "unsubscribed":
+        return not ends
+    # expiring: every paid package the customer holds is checked on its own
+    return any(end - now <= timedelta(days=EXPIRING_DAYS) for end in ends)
+
+
 def _customer_row(u: User, now: datetime) -> dict:
     org = getattr(u, "organization", None)
     return {
@@ -227,6 +272,7 @@ async def search_customers(
     by: str = Query("auto"),
     page: int = Query(1, ge=1),
     per_page: int = Query(25, ge=1, le=100),
+    sub: str = Query("", pattern="^(|subscribed|unsubscribed|expiring)$"),
     db: AsyncSession = Depends(get_db),
     _=Depends(require_admin_perm("admin_users", "read")),
 ):
@@ -252,6 +298,23 @@ async def search_customers(
         if kind == "name":
             conds += [User.full_name.ilike(f"%{q}%"), User.email.ilike(f"%{q}%")]
         query = query.where(or_(*conds))
+    if sub:
+        # The packages live in one JSON map per account: matched here, then paged.
+        now = _now()
+        matched = [u for u in (await db.execute(query.order_by(User.created_at.desc()))).scalars().all()
+                   if _sub_match(u.organization, now, sub)]
+        rows = matched[(page - 1) * per_page: page * per_page]
+        if any(not u.public_code for u in rows):
+            await _mls.ensure_user_codes(db, rows)
+            await db.commit()
+            ids = [u.id for u in rows]
+            fresh = {u.id: u for u in (await db.execute(
+                select(User).options(selectinload(User.organization)).where(User.id.in_(ids)))).scalars().all()}
+            rows = [fresh[i] for i in ids if i in fresh]
+        return ok({
+            "kind": kind, "total": len(matched), "page": page, "per_page": per_page, "sub": sub,
+            "customers": [_customer_row(u, now) for u in rows],
+        })
     total = (await db.execute(select(func.count()).select_from(query.subquery()))).scalar() or 0
     rows = (await db.execute(
         query.order_by(User.created_at.desc()).offset((page - 1) * per_page).limit(per_page)

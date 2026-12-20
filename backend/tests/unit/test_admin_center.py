@@ -317,3 +317,54 @@ async def test_business_audience_includes_merchant_employees(env):
     assert {owner.id, worker.id, both.id} <= biz and solo.id not in biz
     assert {worker.id, solo.id, both.id} <= per and owner.id not in per
     assert {merchant.id, premium.id, personal.id} <= biz_orgs
+
+
+@pytest.mark.asyncio
+async def test_customers_filtered_by_subscription(env, monkeypatch):
+    """Owner 20-12: the list is filtered by subscribed / not subscribed /
+    about to end — the computer plan counts, a free trial does not."""
+    from datetime import datetime, timedelta, timezone
+    from app.domain.entities.auth_entities import Organization, User
+
+    await register(env, DeviceKey())
+    h = await _as_admin(env, monkeypatch)
+    c = env.client
+    now = datetime.now(timezone.utc)
+
+    def end(days):
+        return (now + timedelta(days=days)).isoformat()
+
+    async def setsubs(value):
+        async with env.factory() as db:
+            user = (await db.execute(select(User).where(User.phone_e164 == PHONE))).scalar_one()
+            org = await db.get(Organization, user.organization_id)
+            org.section_subscriptions = value
+            await db.commit()
+            return str(user.id)
+
+    async def ids(sub):
+        r = await c.get("/admin/customers/search", params={"sub": sub}, headers=h)
+        assert r.status_code == 200, r.text
+        d = r.json()["data"]
+        assert d["total"] == len(d["customers"])
+        return [x["id"] for x in d["customers"]]
+
+    uid = await setsubs({})
+    assert uid in await ids("unsubscribed") and uid not in await ids("subscribed") and uid not in await ids("expiring")
+    await setsubs({"desktop_trial": {"status": "active", "end_date": end(5)}})
+    assert uid in await ids("unsubscribed")                      # a trial is not a subscription
+    await setsubs({"premium": {"status": "active", "end_date": end(200)},
+                   "business": {"status": "replaced", "end_date": end(3)}})
+    assert uid in await ids("subscribed") and uid not in await ids("expiring") and uid not in await ids("unsubscribed")
+    await setsubs({"premium": {"status": "active", "end_date": end(200)},
+                   "desktop": {"status": "active", "end_date": end(9)}})
+    assert uid in await ids("expiring") and uid in await ids("subscribed")   # the computer plan ends soon
+    await setsubs({"business": {"status": "cancelled", "end_date": end(200)},
+                   "personal": {"status": "active", "end_date": end(-1)}})
+    assert uid in await ids("unsubscribed") and uid not in await ids("expiring")
+    await setsubs({"desktop": {"status": "active", "end_date": end(400)}})
+    assert uid in await ids("subscribed")
+    # the search still narrows inside a filter
+    r = await c.get("/admin/customers/search", params={"sub": "subscribed", "q": "000000000"}, headers=h)
+    assert r.json()["data"]["customers"] == []
+    assert (await c.get("/admin/customers/search", params={"sub": "other"}, headers=h)).status_code == 422
