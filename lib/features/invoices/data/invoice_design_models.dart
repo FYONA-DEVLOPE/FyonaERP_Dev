@@ -12,15 +12,99 @@ double _size(Object? saved, double oldDefault, double now) {
   return v == null || (v - oldDefault).abs() < 0.0005 ? now : v;
 }
 
+/// Where the signature (or stamp) picture sits inside its [w] × [h] box:
+/// its size follows [rw] up to the whole box, and it stays inside the box
+/// wherever it is dragged. One rule for the screen and for print.
+({double left, double top, double width, double height}) invoiceSignatureRect(
+    double w, double h, double rx, double ry, double rw) {
+  final scale = rw.clamp(0.15, 2.2).toDouble();
+  final width = (w * 0.5 * scale).clamp(10.0, w - 8).toDouble();
+  final height = (h * 0.62 * scale).clamp(8.0, h - 4).toDouble();
+  final left = (w * rx).clamp(4.0, w - width - 4).toDouble();
+  final top = (h * ry).clamp(2.0, h - height - 2).toDouble();
+  return (left: left, top: top, width: width, height: height);
+}
+
+/// The parts of an invoice the merchant colours (owner 21-12: «by the
+/// invoice's own design — every bar and every box»). Each one is something
+/// that is really on the sheet; tapping it on the live preview opens it.
+enum InvoiceColorPart {
+  bars('invColorBars'),
+  titles('invColorTitles'),
+  tableHead('invColorTableHead'),
+  tableHeadText('invColorTableHeadText'),
+  total('invColorTotal'),
+  totalText('invColorTotalText'),
+  boxes('invColorBoxes'),
+  borders('invColorBorders'),
+  text('colorText'),
+  secondaryText('colorSecondaryText');
+
+  const InvoiceColorPart(this.label);
+
+  /// Translation key of its name.
+  final String label;
+
+  /// The small receipts have no filled boxes.
+  bool on(String templateId) => this != boxes || !templateId.contains('thermal');
+}
+
 class InvoiceDesignPreset {
-  /// The signature / stamp boxes grow with a picture enlarged past their
-  /// usual size (1 = usual, up to 2.2), on the screen and on paper alike.
-  double get signatureBoxScale {
-    var w = 1.0;
-    if (showSignature && signatureBytes != null && sigW > w) w = sigW;
-    if (showStamp && stampBytes != null && stampW > w) w = stampW;
-    return w > 2.2 ? 2.2 : w;
+  /// The signature and stamp boxes keep their size (owner 21-12: a larger
+  /// signature made the box grow and crowded the sheet). The picture is
+  /// moved and sized INSIDE its box.
+  double get signatureBoxScale => 1.0;
+
+  /// The colour of [part] as it prints. A part never coloured by itself
+  /// follows the design's main colour, as it did before 21-12.
+  int colorOf(InvoiceColorPart part) => switch (part) {
+        InvoiceColorPart.bars => primaryColor,
+        InvoiceColorPart.titles => titleColor ?? primaryColor,
+        InvoiceColorPart.tableHead => tableHeadColor ?? primaryColor,
+        InvoiceColorPart.tableHeadText => tableHeadTextColor ?? 0xFFFFFFFF,
+        InvoiceColorPart.total => totalColor ?? primaryColor,
+        InvoiceColorPart.totalText => totalTextColor ?? 0xFFFFFFFF,
+        InvoiceColorPart.boxes => panelColor,
+        InvoiceColorPart.borders =>
+          borderColor ?? (templateId.contains('thermal') ? 0xFFD9D0D3 : 0xFFE3DADD),
+        InvoiceColorPart.text => textColor,
+        InvoiceColorPart.secondaryText => secondaryTextColor,
+      };
+
+  InvoiceDesignPreset withColor(InvoiceColorPart part, int argb) {
+    final c = argb | 0xFF000000; // print has no see-through colours
+    return switch (part) {
+      InvoiceColorPart.bars => copyWith(primaryColor: c),
+      InvoiceColorPart.titles => copyWith(titleColor: c),
+      InvoiceColorPart.tableHead => copyWith(tableHeadColor: c),
+      InvoiceColorPart.tableHeadText => copyWith(tableHeadTextColor: c),
+      InvoiceColorPart.total => copyWith(totalColor: c),
+      InvoiceColorPart.totalText => copyWith(totalTextColor: c),
+      InvoiceColorPart.boxes => copyWith(panelColor: c),
+      InvoiceColorPart.borders => copyWith(borderColor: c),
+      InvoiceColorPart.text => copyWith(textColor: c),
+      InvoiceColorPart.secondaryText => copyWith(secondaryTextColor: c),
+    };
   }
+
+  /// The design's first colours again.
+  InvoiceDesignPreset withDefaultColors() {
+    final d = InvoiceDesignPreset(templateId: templateId);
+    return copyWith(
+        primaryColor: d.primaryColor,
+        panelColor: d.panelColor,
+        textColor: d.textColor,
+        secondaryTextColor: d.secondaryTextColor,
+        clearPartColors: true);
+  }
+
+  // Parts coloured on their own (null: they follow [primaryColor]).
+  final int? titleColor;
+  final int? tableHeadColor;
+  final int? tableHeadTextColor;
+  final int? totalColor;
+  final int? totalTextColor;
+  final int? borderColor;
 
   final String templateId; // 'paper' | 'thermal'
 
@@ -75,6 +159,12 @@ class InvoiceDesignPreset {
     this.panelColor = 0xFFF5F1F2,
     this.textColor = 0xFF1A1A1A,
     this.secondaryTextColor = 0xFF6B6B6B,
+    this.titleColor,
+    this.tableHeadColor,
+    this.tableHeadTextColor,
+    this.totalColor,
+    this.totalTextColor,
+    this.borderColor,
     this.brandName = 'FYONA',
     this.companyName = 'مؤسسة فيونا التجارية',
     this.companyAddress = 'صنعاء - اليمن',
@@ -125,9 +215,27 @@ class InvoiceDesignPreset {
   String receiptNote(String own, {bool isReturn = false}) {
     if (!showNotes) return '';
     final mine = isReturn ? '' : own.trim();
-    if (mine.isNotEmpty) return mine;
+    if (mine.isNotEmpty) return clampReceiptNote(mine);
+    return clampReceiptNote(receiptNoteText);
+  }
+
+  /// The note written in the design, without the sample text.
+  String get receiptNoteText {
     final written = notesText.trim();
     return written == notesPlaceholder ? '' : written;
+  }
+
+  /// Longest note on a small receipt (owner 21-12): a few lines on 58 mm
+  /// paper, so it never pushes the receipt out of shape.
+  static const int receiptNoteMax = 120;
+
+  /// [text] within [receiptNoteMax] (a longer one written before the limit
+  /// ends with «…»), on one paragraph.
+  static String clampReceiptNote(String text) {
+    final flat = text.trim().replaceAll(RegExp(r'\s*\n\s*'), ' ');
+    final chars = flat.runes.toList();
+    if (chars.length <= receiptNoteMax) return flat;
+    return '${String.fromCharCodes(chars.take(receiptNoteMax - 1)).trimRight()}…';
   }
 
   /// The merchant's number on a small receipt (never the sample number).
@@ -143,6 +251,13 @@ class InvoiceDesignPreset {
     int? panelColor,
     int? textColor,
     int? secondaryTextColor,
+    int? titleColor,
+    int? tableHeadColor,
+    int? tableHeadTextColor,
+    int? totalColor,
+    int? totalTextColor,
+    int? borderColor,
+    bool clearPartColors = false,
     String? brandName,
     String? companyName,
     String? companyAddress,
@@ -183,6 +298,12 @@ class InvoiceDesignPreset {
       panelColor: panelColor ?? this.panelColor,
       textColor: textColor ?? this.textColor,
       secondaryTextColor: secondaryTextColor ?? this.secondaryTextColor,
+      titleColor: clearPartColors ? titleColor : (titleColor ?? this.titleColor),
+      tableHeadColor: clearPartColors ? tableHeadColor : (tableHeadColor ?? this.tableHeadColor),
+      tableHeadTextColor: clearPartColors ? tableHeadTextColor : (tableHeadTextColor ?? this.tableHeadTextColor),
+      totalColor: clearPartColors ? totalColor : (totalColor ?? this.totalColor),
+      totalTextColor: clearPartColors ? totalTextColor : (totalTextColor ?? this.totalTextColor),
+      borderColor: clearPartColors ? borderColor : (borderColor ?? this.borderColor),
       brandName: brandName ?? this.brandName,
       companyName: companyName ?? this.companyName,
       companyAddress: companyAddress ?? this.companyAddress,
@@ -223,6 +344,12 @@ class InvoiceDesignPreset {
         'panelColor': panelColor,
         'textColor': textColor,
         'secondaryTextColor': secondaryTextColor,
+        if (titleColor != null) 'titleColor': titleColor,
+        if (tableHeadColor != null) 'tableHeadColor': tableHeadColor,
+        if (tableHeadTextColor != null) 'tableHeadTextColor': tableHeadTextColor,
+        if (totalColor != null) 'totalColor': totalColor,
+        if (totalTextColor != null) 'totalTextColor': totalTextColor,
+        if (borderColor != null) 'borderColor': borderColor,
         'brandName': brandName,
         'companyName': companyName,
         'companyAddress': companyAddress,
@@ -276,6 +403,12 @@ class InvoiceDesignPreset {
       textColor: (j['textColor'] as num?)?.toInt() ?? d.textColor,
       secondaryTextColor:
           (j['secondaryTextColor'] as num?)?.toInt() ?? d.secondaryTextColor,
+      titleColor: (j['titleColor'] as num?)?.toInt(),
+      tableHeadColor: (j['tableHeadColor'] as num?)?.toInt(),
+      tableHeadTextColor: (j['tableHeadTextColor'] as num?)?.toInt(),
+      totalColor: (j['totalColor'] as num?)?.toInt(),
+      totalTextColor: (j['totalTextColor'] as num?)?.toInt(),
+      borderColor: (j['borderColor'] as num?)?.toInt(),
       brandName: (j['brandName'] ?? d.brandName).toString(),
       companyName: (j['companyName'] ?? d.companyName).toString(),
       companyAddress: (j['companyAddress'] ?? d.companyAddress).toString(),

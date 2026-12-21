@@ -283,7 +283,32 @@ async def snapshot_request(body: _Body, org_id: str = Depends(get_current_org_id
         raise _denied(exc) from exc
     await db.commit()
     await relay_wake.notify(relay_wake.business_key(org_id))
+    if data.pop("asked", False):
+        # Owner 21-12: an employee joined while the merchant's phone was
+        # away and waited for the store's data until the merchant opened the
+        # store by hand. The phones that hold the data are woken (app closed
+        # or not) the moment the copy is asked for — once per request, not
+        # every time the waiting device repeats it (a phone that is off gets
+        # the push when it is back).
+        await _wake_others(db, org_id, body.replica_id)
     return ok(data)
+
+
+async def _wake_others(db: AsyncSession, org_id: str, replica_id: UUID,
+                       only: UUID | None = None) -> None:
+    """Silent «sync now» push to the accounts of the store's other devices
+    (or of the one device [only]). Never fails the request."""
+    try:
+        users = (await db.execute(text(
+            "SELECT DISTINCT user_id FROM business_relay_replicas "
+            "WHERE organization_id = :o AND retired = false AND id <> :r"
+            + (" AND id = :t" if only else "")),
+            {"o": UUID(org_id), "r": replica_id, **({"t": only} if only else {})},
+        )).scalars().all()
+        await db.commit()
+        sync_wake.wake(users)
+    except Exception:  # noqa: BLE001
+        await db.rollback()
 
 
 @router.post("/snapshot/serve", summary="تسليم نسخة كاملة لجهاز ينتظرها")
@@ -302,6 +327,9 @@ async def snapshot_serve(body: SnapshotBody,
         raise HTTPException(422, "حمولة غير صالحة") from exc
     await db.commit()
     await relay_wake.notify(relay_wake.business_key(org_id))
+    if sent:
+        # The waiting device takes its copy now, app closed or not.
+        await _wake_others(db, org_id, body.replica_id, only=body.target)
     return ok({"sent": sent})
 
 

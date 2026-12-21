@@ -7,11 +7,13 @@ from babel.numbers import get_currency_name
 def currency_catalog():
     codes = {item[0] for rows in get_global('territory_currencies').values()
              for item in rows if item[2] is None and item[3] and item[0] != 'YER'}
-    return sorted(codes | {'YER_OLD', 'YER_NEW', 'SYP_OLD', 'SYP_NEW', 'HRK'})
+    return sorted(codes | {'YER_OLD', 'YER_NEW', 'SYP_OLD', 'SYP_NEW', 'HRK', 'PSS'})
 
 
 def currency_name(code, language='ar'):
     code = str(code).upper()
+    if code == 'PSS':
+        return 'شيكل فلسطيني' if language != 'en' else 'Palestinian shekel'
     if code in ('SYP_OLD', 'SYP_NEW'):
         return ({'SYP_OLD': 'ليرة سورية قديمة', 'SYP_NEW': 'ليرة سورية جديدة'}[code]
                 if language != 'en' else {'SYP_OLD': 'Old Syrian pound', 'SYP_NEW': 'New Syrian pound'}[code])

@@ -46,7 +46,7 @@ class DioBankLogoRemote implements BankLogoRemote {
 const Map<String, String> kCurrencyCountry = {
   'YER': 'YE', 'YER_NEW': 'YE', 'YER_OLD': 'YE', 'SAR': 'SA', 'AED': 'AE', 'KWD': 'KW',
   'QAR': 'QA', 'BHD': 'BH', 'OMR': 'OM', 'EGP': 'EG', 'JOD': 'JO', 'IQD': 'IQ', 'LBP': 'LB',
-  'SYP': 'SY', 'SYP_NEW': 'SY', 'SYP_OLD': 'SY', 'MAD': 'MA', 'DZD': 'DZ', 'TND': 'TN',
+  'SYP': 'SY', 'SYP_NEW': 'SY', 'SYP_OLD': 'SY', 'PSS': 'PS', 'MAD': 'MA', 'DZD': 'DZ', 'TND': 'TN',
   'LYD': 'LY', 'SDG': 'SD', 'TRY': 'TR', 'GBP': 'GB', 'CHF': 'CH', 'CNY': 'CN', 'JPY': 'JP',
   'INR': 'IN', 'PKR': 'PK', 'MYR': 'MY', 'CAD': 'CA', 'AUD': 'AU',
 };

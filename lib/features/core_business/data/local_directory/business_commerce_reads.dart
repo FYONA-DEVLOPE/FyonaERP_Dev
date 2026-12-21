@@ -629,16 +629,18 @@ extension BusinessCommerceReads on BusinessLedger {
       final warehouse = expiry == 'soon'
           ? await _warehouseExpiry(txn, branch)
           : null;
-      final rows = await txn.rawQuery(
+      // Owner 21-12: with thousands of products the picker waited — every
+      // product, whole, crossed the database bridge to show thirty. First
+      // only WHICH products (the page itself cut by the database when
+      // nothing is searched; three short columns when something is), then
+      // the whole rows of those few.
+      final query = search?.trim().toLowerCase() ?? '';
+      final found = await txn.rawQuery(
         '''
-        SELECT p.id, p.name, p.name_ar, p.sku, p.barcode, p.description, p.unit,
-               p.expiry_date, p.notes, p.price_minor, p.min_stock_4, p.is_service,
-               p.is_active, p.cost_minor, p.cost_currency,
-               s.quantity_milli, s.avg_cost_4, x.category_id, c.name AS category_name
+        SELECT p.id${query.isEmpty ? '' : ', p.name, p.sku, p.barcode'}
         FROM $_commerceProducts p
-        LEFT JOIN $_commerceStock s ON s.branch_id = p.branch_id AND s.product_id = p.id
-        LEFT JOIN $_commerceCategoryLinks x ON x.branch_id = p.branch_id AND x.id = p.id
-        LEFT JOIN $_commerceCategories c ON c.branch_id = x.branch_id AND c.id = x.category_id
+        ${stockStatus == 'out' || stockStatus == 'low' ? 'LEFT JOIN $_commerceStock s ON s.branch_id = p.branch_id AND s.product_id = p.id' : ''}
+        ${categoryId != null || uncategorized ? 'LEFT JOIN $_commerceCategoryLinks x ON x.branch_id = p.branch_id AND x.id = p.id' : ''}
         WHERE p.branch_id = ? AND p.deleted_us IS NULL
           ${categoryId != null
             ? 'AND x.category_id = ?'
@@ -657,6 +659,7 @@ extension BusinessCommerceReads on BusinessLedger {
           _ => '',
         }}
         ORDER BY p.created_us DESC, p.id
+        ${query.isEmpty ? 'LIMIT ? OFFSET ?' : ''}
         ''',
         [
           branch,
@@ -670,23 +673,46 @@ extension BusinessCommerceReads on BusinessLedger {
                 ),
               ),
             ),
+          if (query.isEmpty) ...[limit < 0 ? 0 : limit, offset < 0 ? 0 : offset],
         ],
       );
-      final query = search?.trim().toLowerCase() ?? '';
-      final matching = rows
-          .where(
-            (row) =>
-                query.isEmpty ||
-                '${row['name']}'.toLowerCase().contains(query) ||
-                '${row['sku'] ?? ''}'.toLowerCase().contains(query) ||
-                '${row['barcode'] ?? ''}'.toLowerCase().contains(query),
-          )
-          .skip(offset)
-          .take(limit)
-          .toList();
-      if (matching.isEmpty) return <Map<String, dynamic>>[];
-      final matches = List.filled(matching.length, '?').join(',');
-      final matchArgs = [branch, for (final row in matching) row['id']];
+      final ids = query.isEmpty
+          ? [for (final row in found) row['id'] as String]
+          : found
+              .where(
+                (row) =>
+                    '${row['name']}'.toLowerCase().contains(query) ||
+                    '${row['sku'] ?? ''}'.toLowerCase().contains(query) ||
+                    '${row['barcode'] ?? ''}'.toLowerCase().contains(query),
+              )
+              .skip(offset)
+              .take(limit)
+              .map((row) => row['id'] as String)
+              .toList();
+      if (ids.isEmpty) return <Map<String, dynamic>>[];
+      final matches = List.filled(ids.length, '?').join(',');
+      final matchArgs = [branch, ...ids];
+      final whole = {
+        for (final row in await txn.rawQuery(
+          '''
+          SELECT p.id, p.name, p.name_ar, p.sku, p.barcode, p.description, p.unit,
+                 p.expiry_date, p.notes, p.price_minor, p.min_stock_4, p.is_service,
+                 p.is_active, p.cost_minor, p.cost_currency,
+                 s.quantity_milli, s.avg_cost_4, x.category_id, c.name AS category_name
+          FROM $_commerceProducts p
+          LEFT JOIN $_commerceStock s ON s.branch_id = p.branch_id AND s.product_id = p.id
+          LEFT JOIN $_commerceCategoryLinks x ON x.branch_id = p.branch_id AND x.id = p.id
+          LEFT JOIN $_commerceCategories c ON c.branch_id = x.branch_id AND c.id = x.category_id
+          WHERE p.branch_id = ? AND p.id IN ($matches)
+          ''',
+          matchArgs,
+        ))
+          row['id'] as String: row,
+      };
+      final matching = [
+        for (final id in ids)
+          if (whole[id] != null) whole[id]!,
+      ];
       // Image payloads can be large. Unmatched products and later pages
       // never need to move their blobs through the database bridge.
       final images = {
@@ -698,6 +724,18 @@ extension BusinessCommerceReads on BusinessLedger {
         ))
           row['id']: _deviceInventoryImage(row['image']),
       };
+      // Which of them came by a branch transfer (their average cost is
+      // worked out from the lots): asked once for the page, not per product.
+      final transferred = !showCost
+          ? const <Object?>{}
+          : {
+              for (final row in await txn.rawQuery(
+                """SELECT DISTINCT product_id FROM $_commerceMovements
+                   WHERE branch_id = ? AND product_id IN ($matches) AND reference_type = 'branch_transfer'""",
+                matchArgs,
+              ))
+                row['product_id'],
+            };
       final byProduct = <String, List<Map<String, Object?>>>{};
       final prices = await txn.query(
         _commercePrices,
@@ -739,7 +777,9 @@ extension BusinessCommerceReads on BusinessLedger {
             if (showCost) ...{
               'cost_price': _commerceDecimal(row, 'cost_minor', 100),
               'cost_currency': row['cost_currency'],
-              'avg_cost': await _visibleStockAverage(txn, branch, row['id'] as String, row),
+              'avg_cost': transferred.contains(row['id'])
+                  ? await _visibleStockAverage(txn, branch, row['id'] as String, row)
+                  : (row['quantity_milli'] == null ? null : _commerceDecimal(row, 'avg_cost_4', 10000)),
             },
           },
       ];

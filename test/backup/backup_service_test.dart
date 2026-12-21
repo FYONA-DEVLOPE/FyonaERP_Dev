@@ -151,8 +151,13 @@ void main() {
     // Whatever the cause, the log lost changes the saved state still needs.
     await db.delete(BackupEngine.changes, where: 'seq <= ?', whereArgs: [stale.lastSeq + 1]);
     expect(await engine.lostChangesAfter(db, stale.lastSeq), isTrue);
+    final id = stale.backupId;
     final r = await svc.run(db, stale);
-    expect(r.newSet, isTrue, reason: 'a hole means a new full snapshot');
+    // Owner 21-12: a new full snapshot — in the SAME copy (its name and
+    // number never change by themselves).
+    expect(r.rebased, isTrue, reason: 'a hole means a new full snapshot');
+    expect(r.newSet, isFalse);
+    expect(stale.backupId, id);
     final target = await openDb('${dir.path}/restored.db');
     expect(await BackupRestorer(engine: engine).restore(local, stale.backupId!, key, target), isEmpty);
     expect(await dump(target), await dump(db));
@@ -181,8 +186,11 @@ void main() {
     expect(uncaptured, {'business_commerce_catalogue'});
     await engine.install(db);
     final r = await svc.run(db, state, uncaptured: uncaptured);
-    expect(r.newSet, isTrue, reason: 'a full snapshot, not changes that leave the table out');
-    expect(state.backupId, isNot(firstSet));
+    expect(r.rebased, isTrue, reason: 'a full snapshot, not changes that leave the table out');
+    expect(state.backupId, firstSet, reason: 'the same copy, owner 21-12');
+    // What the fresh snapshot replaced is gone from the copy's folder.
+    expect(File('${dir.path}/local/$firstSet/s.fybk').existsSync(), isFalse);
+    expect(state.snapshot.every((n) => File('${dir.path}/local/$firstSet/$n').existsSync()), isTrue);
     expect(state.tables, containsAll(['accounts', 'business_commerce_catalogue']));
     // Later writes to it are captured as changes again.
     await db.insert('business_commerce_catalogue', {'id': 'p2', 'name': 'ثاني', 'price_minor': 10});
@@ -208,9 +216,10 @@ void main() {
     await svc.run(db, state);
     final old = BackupState.fromJson(state.toJson()..remove('tb'));
     await db.rawUpdate('UPDATE accounts SET balance_minor = 9 WHERE id = 9');
-    expect((await svc.run(db, old)).newSet, isTrue);
+    expect((await svc.run(db, old)).rebased, isTrue);
     await db.rawUpdate('UPDATE accounts SET balance_minor = 10 WHERE id = 9');
-    expect((await svc.run(db, old)).newSet, isFalse);
+    final again = await svc.run(db, old);
+    expect((again.newSet, again.rebased), (false, false));
   });
 
   test('cloud offline: the device copy still works, the cloud catches up later, restore from cloud is exact', () async {
@@ -303,9 +312,66 @@ void main() {
     for (var day = 0; day < 4; day++) {
       clock = day * 2 * 86400000 + 1000;
       await db.rawUpdate('UPDATE accounts SET balance_minor = ? WHERE id = 1', [day]);
+      // «Create a new copy» each time: the state is given no set.
+      state.backupId = null;
       await svc.run(db, state);
     }
     expect((await local.sets()).length, 2);
     expect((await local.sets()).last, state.backupId);
+  });
+
+  // Owner 21-12: «every little while a new copy is made». One copy stays
+  // one copy: with age, with many change parts, it takes a fresh snapshot
+  // in place and keeps its name; it is restorable at every moment.
+  test('one copy stays one copy: aged or after many parts it is renewed in place, exact at every step', () async {
+    var clock = 1000;
+    final engine = BackupEngine();
+    final db = await seeded('one.db');
+    await engine.install(db);
+    final key = await BackupKeys.newKey();
+    final local = LocalBackupDestination(Directory('${dir.path}/local'));
+    final svc = BackupService(engine: engine, key: key, wrappedKey: const {}, destinations: [local], scope: 's',
+        setAge: const Duration(days: 1), maxDeltas: 5, now: () => clock);
+    final state = BackupState();
+    await svc.run(db, state);
+    final id = state.backupId!;
+    var renewed = 0;
+    Future<void> exact(String why) async {
+      final target = await openDb('${dir.path}/one-${clock}.db');
+      expect(await BackupRestorer(engine: engine).restore(local, id, key, target), isEmpty, reason: why);
+      expect(await dump(target), await dump(db), reason: why);
+      await target.close();
+    }
+
+    for (var i = 0; i < 23; i++) {
+      clock += 60000;
+      await db.rawUpdate('UPDATE accounts SET balance_minor = ? WHERE id = 1', [i]);
+      final r = await svc.run(db, state);
+      if (r.rebased) renewed++;
+      expect(r.newSet, isFalse);
+      expect(state.backupId, id);
+      await exact('after change $i');
+    }
+    expect(renewed, greaterThanOrEqualTo(3), reason: 'five parts, then a fresh snapshot');
+    clock += 3 * 86400000;
+    await db.rawUpdate('UPDATE accounts SET balance_minor = 777 WHERE id = 2');
+    expect((await svc.run(db, state)).rebased, isTrue, reason: 'older than a day');
+    await exact('after ageing');
+    expect(await local.sets(), [id]);
+    // The folder holds one snapshot and the parts after it, nothing older.
+    final names = [await for (final e in Directory('${dir.path}/local/$id').list()) e.uri.pathSegments.last];
+    expect(names.where((n) => n.startsWith('s')).length, state.snapshot.length);
+    expect(names.where((n) => n.startsWith('d-')).length, state.deltas.length);
+    // A run killed after the renewal, before its state was saved: the saved
+    // state names parts that are gone — the copy renews itself again.
+    final saved = BackupState.fromJson(state.toJson());
+    clock += 3 * 86400000;
+    await db.rawUpdate('UPDATE accounts SET balance_minor = 778 WHERE id = 2');
+    await svc.run(db, state);
+    await db.rawUpdate('UPDATE accounts SET balance_minor = 779 WHERE id = 2');
+    clock += 60000;
+    final r = await svc.run(db, saved);
+    expect(r.rebased, isTrue);
+    await exact('after a lost state');
   });
 }

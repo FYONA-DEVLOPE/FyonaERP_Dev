@@ -68,25 +68,27 @@ void main() {
     ));
     final notifier = box.read(saleDraftProvider.notifier);
     notifier.setPayMode(1);
-    // The second account was picked while no source had answered.
+    // The second account was picked while no source had answered (a
+    // currency the table shipped with the app does not know either — since
+    // 21-12 every known currency has a rate at once, with no internet).
     notifier.setCurrencyAndPayments('YER_OLD', const [
       SalePaymentRow(accountId: 'a', accountName: 'كاش', currency: 'YER_OLD', amount: 1000),
       SalePaymentRow(
-          accountId: 'b', accountName: 'بنك', currency: 'USD', amount: 2, exchangeRate: 0, rateSource: 'manual'),
+          accountId: 'b', accountName: 'بنك', currency: 'XTS', amount: 2, exchangeRate: 0, rateSource: 'manual'),
     ]);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 60));
     expect(box.read(saleDraftProvider).payments[1].exchangeRate, 0);
 
     // The sources answer a little later: no tap, no typing.
-    engine.rates['USD>YER_OLD'] = 534;
+    engine.rates['XTS>YER_OLD'] = 534;
     await tester.pump(const Duration(milliseconds: 60));
     await tester.pump(const Duration(milliseconds: 60));
     final row = box.read(saleDraftProvider).payments[1];
     expect(row.exchangeRate, 534);
     expect(row.rateSource, 'auto');
     expect(box.read(saleDraftProvider).paid, 1000 + 2 * 534);
-    expect(find.textContaining('USD:534.0:auto'), findsOneWidget);
+    expect(find.textContaining('XTS:534.0:auto'), findsOneWidget);
   });
 
   testWidgets('a rate the merchant typed is never replaced', (tester) async {

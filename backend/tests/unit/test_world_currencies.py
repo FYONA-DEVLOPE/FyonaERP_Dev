@@ -48,3 +48,25 @@ def test_every_offered_currency_has_a_rate_even_when_the_sources_do_not_quote_it
     kept = {"USD": 1.0, "SVC": 8.6}
     e._fill_fixed(kept)
     assert kept["SVC"] == 8.6
+
+
+def test_palestine_has_its_currency_and_israel_is_still_nowhere():
+    """Owner 21-12: «add Palestine among the currencies»."""
+    from app.domain.services.currency_service import CentralFXEngine
+    from app.domain.services import sara_presentation
+    e = CentralFXEngine()
+    rates = {"USD": 1.0, "ILS": 3.6, "JOD": 0.709}
+    obs = {"ILS": {"provider": "x", "observed_at": "2026-12-21T10:00:00+00:00"}}
+    e._derive_palestine(rates, obs)
+    e._drop_unlisted(rates, obs)
+    assert rates["PSS"] == 3.6 and "ILS" not in rates and "ILS" not in obs
+    assert "ILS" not in str(obs["PSS"])
+    # the admin's own figure wins; no source invents nothing
+    fixed = {"USD": 1.0, "ILS": 3.6, "PSS": 3.5}
+    e._derive_palestine(fixed)
+    assert fixed["PSS"] == 3.5
+    none = {"USD": 1.0}
+    e._derive_palestine(none)
+    assert "PSS" not in none
+    assert sara_presentation.currency_name("PSS") == "شيكل فلسطيني"
+    assert sara_presentation.currency_name("PSS", "en") == "Palestinian shekel"

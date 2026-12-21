@@ -18,6 +18,7 @@ import '../providers/invoice_design_provider.dart';
 import '../widgets/invoice_preview_card.dart';
 import '../widgets/signature_pad_dialog.dart';
 import 'package:fyona_flutter/shared/widgets/fyona_text_field.dart';
+import '../../../../shared/widgets/color_wheel_dialog.dart';
 
 /// Business invoice-design editor — same smooth pattern as the Personal
 /// receipt-design editor (live preview + logo + colours + texts + visibility
@@ -40,13 +41,23 @@ class _InvoiceDesignEditorPageState
   Timer? _autosave;
   final _scrollCtrl = ScrollController();
   bool _attachedHint = false;
+  StateController<bool>? _dirty;
 
   @override
   void dispose() {
     _autosave?.cancel();
     invoiceDesignSaveAndExitCallback = null;
     if (designLeaveGuard == _leaveGuard) designLeaveGuard = null;
-    ref.read(invoiceDesignDirtyProvider.notifier).state = false;
+    // The page may already be out of the tree here: its `ref` is then gone,
+    // and the rest of dispose() must still run.
+    final dirty = _dirty;
+    if (dirty != null) {
+      Future.microtask(() {
+        try {
+          if (dirty.mounted) dirty.state = false;
+        } catch (_) {}
+      });
+    }
     _scrollCtrl.dispose();
     super.dispose();
   }
@@ -58,7 +69,8 @@ class _InvoiceDesignEditorPageState
         .read(invoiceDesignProvider.notifier)
         .getPreset(widget.templateId);
     _original = _preset;
-    ref.read(invoiceDesignDirtyProvider.notifier).state = false;
+    final dirty = ref.read(invoiceDesignDirtyProvider.notifier)..state = false;
+    _dirty = dirty;
     invoiceDesignSaveAndExitCallback = () async {
       await _flush();
       _hasChanged = false;
@@ -164,12 +176,16 @@ class _InvoiceDesignEditorPageState
 
   Future<void> _pickColor(String label, Color current,
       InvoiceDesignPreset Function(int) apply) async {
-    final c = await showFyDialog<Color>(
-      context: context,
-      builder: (_) => _ColorPickerDialog(initial: current, label: label),
-    );
-    if (c != null) _update(apply(c.toARGB32()));
+    final c = await showColorWheel(context, initial: current, label: label);
+    if (c != null && mounted) _update(apply(c.toARGB32()));
   }
+
+  /// One coloured part of the invoice: from the list, or by tapping it on
+  /// the live preview (owner 21-12).
+  Future<void> _pickPart(InvoiceColorPart part) => _pickColor(
+      AppLocalizations.of(context).translate(part.label),
+      Color(_preset.colorOf(part)),
+      (v) => _preset.withColor(part, v));
 
   Map<String, dynamic> _sample() {
     final isReturn = widget.templateId.startsWith('return_');
@@ -295,6 +311,7 @@ class _InvoiceDesignEditorPageState
                       _update(_preset.copyWith(sigX: x, sigY: y, sigW: w)),
                   onStampChange: (x, y, w) =>
                       _update(_preset.copyWith(stampX: x, stampY: y, stampW: w)),
+                  onColorPart: _pickPart,
                 ),
               ),
             ),
@@ -399,25 +416,36 @@ class _InvoiceDesignEditorPageState
 
         _section(l10n.translate('colors')),
         _card(child: Column(children: [
-          _colorChip(l10n.translate('colorPrimary'),
-              Color(_preset.primaryColor),
-              () => _pickColor(l10n.translate('colorPrimary'),
-                  Color(_preset.primaryColor),
-                  (v) => _preset.copyWith(primaryColor: v))),
-          _colorChip(l10n.translate('colorSectionsBackground'),
-              Color(_preset.panelColor),
-              () => _pickColor(l10n.translate('colorSectionsBackground'),
-                  Color(_preset.panelColor),
-                  (v) => _preset.copyWith(panelColor: v))),
-          _colorChip(l10n.translate('colorText'), Color(_preset.textColor),
-              () => _pickColor(l10n.translate('colorText'),
-                  Color(_preset.textColor),
-                  (v) => _preset.copyWith(textColor: v))),
-          _colorChip(l10n.translate('colorSecondaryText'),
-              Color(_preset.secondaryTextColor),
-              () => _pickColor(l10n.translate('colorSecondaryText'),
-                  Color(_preset.secondaryTextColor),
-                  (v) => _preset.copyWith(secondaryTextColor: v))),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(children: [
+              Icon(Icons.touch_app_outlined, size: 16, color: AppColors.primary),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(l10n.translate('invColorTapHint'),
+                    style: TextStyle(
+                        fontFamily: 'Cairo',
+                        fontSize: R.fontSize(context, 11),
+                        color: AppColors.textSecondary)),
+              ),
+            ]),
+          ),
+          // Exactly what this design has on the sheet, nothing else.
+          for (final part in InvoiceColorPart.values)
+            if (part.on(widget.templateId))
+              KeyedSubtree(
+                key: Key('color-part-${part.name}'),
+                child: _colorChip(l10n.translate(part.label), Color(_preset.colorOf(part)), () => _pickPart(part)),
+              ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton.icon(
+              key: const Key('invColorReset'),
+              onPressed: () => _update(_preset.withDefaultColors()),
+              icon: const Icon(Icons.restart_alt_rounded, size: 18),
+              label: Text(l10n.translate('invColorReset'), style: const TextStyle(fontFamily: 'Cairo')),
+            ),
+          ),
         ])),
 
         _section(l10n.translate('texts')),
@@ -448,10 +476,18 @@ class _InvoiceDesignEditorPageState
                 _preset.titleReturnSupplier,
                 (v) => _update(_preset.copyWith(titleReturnSupplier: v))),
           ],
-          _textField(l10n.translate('footerText'), _preset.footerText,
-              (v) => _update(_preset.copyWith(footerText: v))),
-          _textField(l10n.translate('invDesignNotes'), _preset.notesText,
-              (v) => _update(_preset.copyWith(notesText: v))),
+          // Small receipts (owner 21-12): one text only — the notes, short
+          // enough to keep the receipt tidy. They never printed a footer
+          // text, so its field is not offered on them.
+          if (!isThermal)
+            _textField(l10n.translate('footerText'), _preset.footerText,
+                (v) => _update(_preset.copyWith(footerText: v))),
+          _textField(
+              l10n.translate('invDesignNotes'),
+              isThermal ? InvoiceDesignPreset.clampReceiptNote(_preset.receiptNoteText) : _preset.notesText,
+              (v) => _update(_preset.copyWith(notesText: v)),
+              maxLength: isThermal ? InvoiceDesignPreset.receiptNoteMax : null,
+              fieldKey: const Key('design-notes-field')),
         ])),
 
         _section(l10n.translate('showHide')),
@@ -473,8 +509,9 @@ class _InvoiceDesignEditorPageState
               (v) => _update(_preset.copyWith(showCustomer: v))),
           _switch(l10n.translate('invDesignNotes'), _preset.showNotes,
               (v) => _update(_preset.copyWith(showNotes: v))),
-          _switch(l10n.translate('footer'), _preset.showFooter,
-              (v) => _update(_preset.copyWith(showFooter: v))),
+          if (!isThermal)
+            _switch(l10n.translate('footer'), _preset.showFooter,
+                (v) => _update(_preset.copyWith(showFooter: v))),
           _switch(l10n.translate('invDesignProductImages'),
               _preset.showProductImages,
               (v) => _update(_preset.copyWith(showProductImages: v))),
@@ -696,11 +733,16 @@ class _InvoiceDesignEditorPageState
         ),
       );
 
-  Widget _textField(String label, String value, ValueChanged<String> onChanged) =>
+  Widget _textField(String label, String value, ValueChanged<String> onChanged, {int? maxLength, Key? fieldKey}) =>
       Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: FyonaTextFormField(
+          key: fieldKey,
           initialValue: value,
+          // A limit shows its counter («34/120») and stops the typing there.
+          maxLength: maxLength,
+          maxLines: maxLength == null ? 1 : null,
+          minLines: 1,
           textAlign: TextAlign.right,
           style: const TextStyle(fontFamily: 'Cairo'),
           decoration: InputDecoration(
@@ -730,58 +772,4 @@ class _InvoiceDesignEditorPageState
         activeThumbColor: AppColors.primary,
         onChanged: onChanged,
       );
-}
-
-class _ColorPickerDialog extends StatelessWidget {
-  final Color initial;
-  final String label;
-  const _ColorPickerDialog({required this.initial, required this.label});
-
-  static const _presetColors = [
-    Color(0xFF8E102F), Color(0xFFA01530), Color(0xFFB82040), Color(0xFF1A1A1A),
-    Color(0xFF2E7D32), Color(0xFFE65100), Color(0xFFC62828), Color(0xFF4A148C),
-    Color(0xFF004D40), Color(0xFF1565C0), Color(0xFF5A5A5A), Color(0xFFE0E0E0),
-    Color(0xFFFFFFFF), Color(0xFFF5F1F2), Color(0xFFFAFAFA), Color(0xFFEEEEEE),
-    Color(0xFF888888), Color(0xFF4CAF50),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return AlertDialog(
-      backgroundColor: AppColors.surface,
-      title: Text(label,
-          style: TextStyle(fontFamily: 'Cairo', color: AppColors.textPrimary)),
-      content: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: _presetColors
-            .map((c) => GestureDetector(
-                  onTap: () => Navigator.of(context).pop(c),
-                  child: Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: c,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                          color: c == initial
-                              ? AppColors.primary
-                              : AppColors.border,
-                          width: c == initial ? 2.5 : 1),
-                    ),
-                  ),
-                ))
-            .toList(),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(l10n.translate('cancel'),
-              style: TextStyle(
-                  fontFamily: 'Cairo', color: AppColors.textSecondary)),
-        ),
-      ],
-    );
-  }
 }

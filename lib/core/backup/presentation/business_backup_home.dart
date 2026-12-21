@@ -340,7 +340,7 @@ class _BusinessBackupHomeState extends ConsumerState<BusinessBackupHome> {
     if (!await ensureBusinessOnline(context) || !mounted) return;
     final c = _c;
     List<BackupListItem> itemsOf(List<BackupSetInfo> sets) => [
-          for (final s in sets)
+          for (final s in oneUpdatingCopy(sets))
             if (s.cloud) BackupListItem(s.id, s.updated ?? s.startedAt?.toLocal() ?? DateTime.now(), s.bytes, cloud: s)
         ]..sort((a, b) => a.when.compareTo(b.when));
     // The copies listed last time show at once; the sheet then asks FYONA

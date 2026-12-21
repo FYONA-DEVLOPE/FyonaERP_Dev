@@ -31,7 +31,13 @@ abstract class BatchBackupRemote {
   Future<List<String>> copyParts(String from, String to, List<String> parts);
 }
 
-class ApiBackupRemote implements BackupRemote, BatchBackupRemote {
+/// A remote that can drop single record parts of a copy (the ones a fresh
+/// snapshot of the same copy replaced).
+abstract class PartDeletingRemote {
+  Future<void> deleteParts(String backupId, List<String> parts);
+}
+
+class ApiBackupRemote implements BackupRemote, BatchBackupRemote, PartDeletingRemote {
   ApiBackupRemote(this._api, this.section);
   final ApiClient _api;
   final MediaSection section; // personal or business
@@ -95,6 +101,10 @@ class ApiBackupRemote implements BackupRemote, BatchBackupRemote {
   @override
   Future<void> delete(String backupId) => _api.delete<Map<String, dynamic>>('$_base/backups/$backupId',
       queryParameters: section == MediaSection.business ? null : {'section': 'personal'});
+
+  @override
+  Future<void> deleteParts(String backupId, List<String> parts) =>
+      _api.post<Map<String, dynamic>>('$_base/delete-parts', data: {'backup_id': backupId, 'parts': parts});
 }
 
 /// Cloudflare R2 as a backup destination (through [BackupRemote]).

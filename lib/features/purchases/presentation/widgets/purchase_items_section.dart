@@ -28,6 +28,8 @@ import '../../../../core/utils/amount_input_formatter.dart';
 import '../../../inventory/presentation/providers/inventory_providers.dart';
 import '../../../inventory/presentation/providers/warehouse_settings.dart';
 import 'purchase_payment_section.dart' show applyPurchaseInvoiceCurrency;
+import '../../../core_business/data/invoice_line_pricing.dart';
+import '../../../core_business/presentation/widgets/invoice_line_rate.dart';
 import 'package:fyona_flutter/shared/widgets/fyona_text_field.dart';
 import '../../../../core/desktop/desk_barcode.dart';
 import '../../../../core/desktop/desktop_edition.dart';
@@ -150,6 +152,7 @@ class PurchaseItemsSection extends ConsumerWidget {
       unitName: (picked['unit'] ?? 'قطعة').toString(),
       price: _priceOf(picked),
       isService: picked['is_service'] == true,
+      product: picked,
     );
   }
 
@@ -286,7 +289,8 @@ class PurchaseItemsSection extends ConsumerWidget {
         }
       }
     }
-    ref.read(purchaseDraftProvider.notifier).addItem(SaleItem(
+    ref.read(purchaseDraftProvider.notifier).addItem(pricedInvoiceLine(
+        SaleItem(
           productId: product['id']?.toString(),
           unitId: unit?['id']?.toString(),
           description: (product['name'] ?? '').toString(),
@@ -296,7 +300,13 @@ class PurchaseItemsSection extends ConsumerWidget {
           isService: product['is_service'] == true,
           lotNumber: lot,
           expiryDate: expiry,
-        ));
+        ),
+        product,
+        baseUnit: unit == null || unit['is_base'] == true,
+        buy: true));
+    // Priced in another currency than the invoice's: converted at once.
+    final cur = ref.read(purchaseDraftProvider).currency;
+    if (cur.isNotEmpty) applyPurchaseInvoiceCurrency(ref, cur);
   }
 
   void _addProduct(
@@ -308,16 +318,21 @@ class PurchaseItemsSection extends ConsumerWidget {
     double factor = 1,
     String? unitId,
     bool isService = false,
+    Map? product,
   }) {
-    ref.read(purchaseDraftProvider.notifier).addItem(SaleItem(
-          productId: productId,
-          unitId: unitId,
-          description: name,
-          unitName: unitName,
-          factor: factor,
-          unitPrice: price,
-          isService: isService,
-        ));
+    final line = SaleItem(
+      productId: productId,
+      unitId: unitId,
+      description: name,
+      unitName: unitName,
+      factor: factor,
+      unitPrice: price,
+      isService: isService,
+    );
+    ref.read(purchaseDraftProvider.notifier).addItem(
+        product == null ? line : pricedInvoiceLine(line, product, baseUnit: unitId == null, buy: true));
+    final cur = ref.read(purchaseDraftProvider).currency;
+    if (product != null && cur.isNotEmpty) applyPurchaseInvoiceCurrency(ref, cur);
   }
 
   /// Standalone currency box beside the price field (used when «save to
@@ -958,6 +973,14 @@ class _ItemRow extends ConsumerWidget {
                 color: AppColors.danger,
               ),
             ],
+          ),
+          InvoiceLineRate(
+            item: item,
+            invoiceCurrency: ref.watch(purchaseDraftProvider.select((d) => d.currency)),
+            reprice: () {
+              final cur = ref.read(purchaseDraftProvider).currency;
+              if (cur.isNotEmpty) applyPurchaseInvoiceCurrency(ref, cur);
+            },
           ),
           // Read from a GS1 label (computer scanner): shown so the merchant
           // sees what will be saved with the lot.

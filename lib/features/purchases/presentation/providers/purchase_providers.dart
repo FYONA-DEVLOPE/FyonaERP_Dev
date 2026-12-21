@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core_business/data/invoice_rate_lookup.dart' show forgetTypedInvoiceRates;
 import '../../../../core/network/dio_provider.dart';
 import '../../../core_business/data/local_commerce/all_branches_commerce.dart';
 import '../../../core_business/data/local_commerce/local_commerce_api.dart';
@@ -152,7 +153,10 @@ class PurchaseDraftNotifier extends StateNotifier<PurchaseDraft> {
   PurchaseDraftNotifier()
       : super(PurchaseDraft(idempotencyKey: newIdempotencyKey()));
 
-  void reset() => state = PurchaseDraft(idempotencyKey: newIdempotencyKey());
+  void reset() {
+    forgetTypedInvoiceRates();
+    state = PurchaseDraft(idempotencyKey: newIdempotencyKey());
+  }
 
   /// Computer invoice sessions (owner 11-12): each session keeps its own
   /// draft; switching sessions puts that session's draft back here.

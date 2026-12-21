@@ -24,6 +24,7 @@ import '../../../ai/domain/agent/chat_persistence.dart';
 import '../../../branches/data/branch_api.dart' show branchesProvider;
 import '../../../branches/data/branch_scope.dart';
 import 'remote_business_reset.dart';
+import '../../../../core/backup/backup_providers.dart' show businessBackupAccountReset;
 import '../../data/local_directory/directory_database.dart';
 import '../../data/local_directory/directory_pilot.dart';
 import '../../data/local_directory/directory_scope.dart';
@@ -514,8 +515,12 @@ final _businessSyncRuntimeProvider = Provider.autoDispose<void>((ref) {
           ));
         case 'reset':
           // The owner reset the whole account (another device): this copy
-          // of the workspace is emptied, with its Sara conversation.
+          // of the workspace is emptied, with its Sara conversation. The
+          // backup is told first and again after (owner 21-12): the copies
+          // made so far are never touched by the emptying.
+          await businessBackupAccountReset(ref.read, scope);
           await local((db) => db.syncWipe());
+          await businessBackupAccountReset(ref.read, scope);
           try {
             final user = ref.read(currentUserProvider)?.id;
             if (user != null) ChatPersistence.instance.clearMessages('${user}_business');

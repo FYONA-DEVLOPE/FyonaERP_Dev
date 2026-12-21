@@ -1,4 +1,5 @@
 import '../../../../core/desktop/desk_scan.dart';
+import '../../../core_business/data/invoice_rate_lookup.dart' show forgetTypedInvoiceRates;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import '../../../../core/network/dio_provider.dart';
@@ -322,7 +323,12 @@ class SaleDraft {
 class SaleDraftNotifier extends StateNotifier<SaleDraft> {
   SaleDraftNotifier() : super(SaleDraft(idempotencyKey: newIdempotencyKey()));
 
-  void reset() => state = SaleDraft(idempotencyKey: newIdempotencyKey());
+  void reset() {
+    // A new invoice starts from the rates of the day (a rate typed with the
+    // pencil belonged to the invoice before).
+    forgetTypedInvoiceRates();
+    state = SaleDraft(idempotencyKey: newIdempotencyKey());
+  }
 
   /// Computer invoice sessions (owner 11-12): each session keeps its own
   /// draft; switching sessions puts that session's draft back here.

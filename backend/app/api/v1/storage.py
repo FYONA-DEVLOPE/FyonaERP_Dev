@@ -145,6 +145,13 @@ async def _list_backups(tenant: str) -> dict:
             b["complete"] = True  # the data: restorable
         if parts[4] == "media.done":
             b["media_complete"] = True  # and every picture it lists
+        # One copy per account (owner 21-12): the device that keeps this copy
+        # up to date by itself, and whether it stopped (a newer copy took
+        # over, or the account was reset after it).
+        if parts[4].startswith("live.") and len(parts[4]) > 5:
+            b["live"] = parts[4][5:]
+        if parts[4] == "frozen":
+            b["frozen"] = True
     return {"success": True, "data": {"backups": sorted(backups.values(), key=lambda b: b["backup_id"])}}
 
 
@@ -158,6 +165,31 @@ async def _delete_backup(tenant: str, backup_id: str) -> dict:
         await r2.delete_many(cfg, keys)
     except Exception:
         # Fallback: one by one, several at a time.
+        import asyncio
+        for i in range(0, len(keys), 32):
+            await asyncio.gather(*(r2.delete(cfg, k) for k in keys[i:i + 32]))
+    return {"success": True, "data": {"deleted": len(keys)}}
+
+
+# What a copy can never lose through «delete parts»: its key, its manifest,
+# its pictures and its markers. Only record parts a fresh snapshot of the
+# same copy replaced go this way.
+_KEPT_PART = re.compile(r"^(key\.json|manifest\.enc|media\.done|frozen|live\..*|m-.*)$")
+
+
+class DeletePartsIn(BaseModel):
+    backup_id: str
+    parts: list[str] = Field(min_length=1, max_length=200)
+
+
+async def _delete_parts(tenant: str, body: DeletePartsIn) -> dict:
+    if any(_KEPT_PART.match(p) for p in body.parts):
+        raise HTTPException(422, detail={"code": "kept_part", "message": "جزء لا يُحذف من النسخة"})
+    cfg = _cfg()
+    keys = [_key(tenant, _Target(area="b", backup_id=body.backup_id, part=p)) for p in body.parts]
+    try:
+        await r2.delete_many(cfg, keys)
+    except Exception:
         import asyncio
         for i in range(0, len(keys), 32):
             await asyncio.gather(*(r2.delete(cfg, k) for k in keys[i:i + 32]))
@@ -218,6 +250,11 @@ async def personal_backups(user_id: UUID = Depends(get_current_user_uuid)):
 @router.delete("/storage/backups/{backup_id}")
 async def personal_backup_delete(backup_id: str, user_id: UUID = Depends(get_current_user_uuid)):
     return await _delete_backup(f"u_{user_id.hex}", backup_id)
+
+
+@router.post("/storage/delete-parts")
+async def personal_delete_parts(body: DeletePartsIn, user_id: UUID = Depends(get_current_user_uuid)):
+    return await _delete_parts(f"u_{user_id.hex}", body)
 
 
 # ── Business (/business-storage — behind the business path guard) ─────────
@@ -331,6 +368,13 @@ async def business_backup_delete(backup_id: str, org_id: str = Depends(get_curre
                                  user_id: UUID = Depends(get_current_user_uuid),
                                  db: AsyncSession = Depends(get_db)):
     return await _delete_backup(await _business_tenant(db, user_id, org_id, "b"), backup_id)
+
+
+@router.post("/business-storage/delete-parts")
+async def business_delete_parts(body: DeletePartsIn, org_id: str = Depends(get_current_org_id),
+                                user_id: UUID = Depends(get_current_user_uuid),
+                                db: AsyncSession = Depends(get_db)):
+    return await _delete_parts(await _business_tenant(db, user_id, org_id, "b"), body)
 
 
 @router.get("/business-storage/account-key")

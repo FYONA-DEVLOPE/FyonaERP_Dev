@@ -177,7 +177,11 @@ class RemoteBusinessReset {
     try {
       final scope = read(businessLocalLedgerScopeProvider);
       if (scope != null) {
+        // Owner 21-12: this device's automatic backup wrote the emptied
+        // account over the copies that held the data.
+        await businessBackupAccountReset(read, scope);
         await read(directoryPilotStoreProvider).withSync(scope, (db) => db.syncWipe());
+        await businessBackupAccountReset(read, scope);
       }
     } catch (_) {}
     try {
@@ -300,18 +304,29 @@ class BusinessResetDialog extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 16),
-            SizedBox(
-              height: 48,
+            // Owner 21-12: the button looked cut (its words touched the
+            // edge on a phone with large text). It is as tall as its words
+            // need — never a fixed height — and the words shrink to one
+            // line before anything is clipped.
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 54),
               child: FilledButton.icon(
                 key: const Key('business_reset_restart'),
                 style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                    tapTargetSize: MaterialTapTargetSize.padded,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
                 onPressed: restartFyonaApp,
-                icon: const Icon(Icons.restart_alt_rounded),
-                label: Text(t('إعادة تشغيل التطبيق', 'Restart the app'),
-                    style: style.copyWith(fontSize: 14, fontWeight: FontWeight.w800)),
+                icon: const Icon(Icons.restart_alt_rounded, size: 22),
+                label: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(t('إعادة تشغيل التطبيق', 'Restart the app'),
+                      maxLines: 1,
+                      style: style.copyWith(fontSize: 15, height: 1.5, fontWeight: FontWeight.w800)),
+                ),
               ),
             ),
+            const SizedBox(height: 4),
           ],
         ),
       ),

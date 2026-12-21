@@ -40,7 +40,9 @@ Future<BusinessResetResult> resetBusinessAccount(BackupRead read, {String? grant
     if (space != null) {
       try {
         await coordinator.runNow(space, force: true);
-        kept = await coordinator.saveToDevice(space) != null;
+        // The one copy on this device takes the very last data, then it is
+        // left as it is for good (see accountWasReset).
+        kept = await coordinator.saveToDevice(space, replaceNewest: true) != null;
       } catch (_) {
         // No room / no folder: the reset still goes on (the cloud copy stays).
       }
@@ -56,6 +58,9 @@ Future<BusinessResetResult> resetBusinessAccount(BackupRead read, {String? grant
   // The branches as the server has them now (the deleted ones gone here too).
   await BranchApi.forgetLocalBranches();
   if (owner) {
+    // Before the copy is emptied AND after: the emptying is never written
+    // into a backup made so far (the schedule may tick in between).
+    await businessBackupAccountReset(read, scope);
     await store.withSync(scope, (db) => db.syncWipe());
     try {
       final root = await businessDirectoryRoot();
@@ -64,7 +69,7 @@ Future<BusinessResetResult> resetBusinessAccount(BackupRead read, {String? grant
       // The copy kept before the last schema upgrade holds pre-reset data.
       await PreMigrationCopy.discard(DirectoryDatabase.filePath(root, scope.workspace));
     } catch (_) {}
-    if (space != null) await coordinator.startNewSet(space.id);
+    await businessBackupAccountReset(read, scope);
   }
   DocumentSerials.put(const {});
   return (otherDevices: (server['devices_told'] as num?)?.toInt() ?? 0, backupKept: kept);

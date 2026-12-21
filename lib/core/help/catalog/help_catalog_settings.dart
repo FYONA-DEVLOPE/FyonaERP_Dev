@@ -1715,6 +1715,14 @@ const List<HelpEntry> kHelpSettings = [
     en: 'Opens payment for the Merchant plan: transfer to the bank account and attach the receipt; the admin activates it.',
   ),
   HelpEntry(
+    id: 's.desk.accountBox',
+    keys: ['deskAccountTitle', 'deskAccountName', 'deskAccountPhone'],
+    scopes: ['/subscription'],
+    icon: Icons.badge_outlined,
+    ar: 'بيانات حسابك: الاسم ورقم الجوال والرقم المميز. اضغط أي سطر لنسخه.',
+    en: 'Your account details: name, mobile number and distinctive number. Click a line to copy it.',
+  ),
+  HelpEntry(
     id: 's.desk.planTrial',
     keys: ['deskPlanTrial'],
     scopes: ['/subscription'],

@@ -470,7 +470,8 @@ async def request_snapshot(conn: AsyncConnection, *, org: UUID, user: UUID,
     ))
     await conn.execute(insert(inbox), [
         {"op_id": op_id, "replica_id": r} for r in audience])
-    return {"requested": True, "resync_required": True}
+    # "asked": devices were asked just now (not a repeat of a waiting request).
+    return {"requested": True, "resync_required": True, "asked": True}
 
 
 async def branches_granted(conn: AsyncConnection, *, org: UUID, user: UUID,

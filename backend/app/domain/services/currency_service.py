@@ -166,6 +166,7 @@ class CentralFXEngine:
                 if code not in manual_pairs: cities[code].pop('SAR', None)
         self._derive_syrian_pounds(global_rates, observations)
         self._fill_fixed(global_rates, observations)
+        self._derive_palestine(global_rates, observations)
         self._drop_unlisted(global_rates, observations)
         dates = [v['observed_at'] for v in observations.values() if v.get('observed_at')]
         observed = max(dates) if dates else None
@@ -211,6 +212,17 @@ class CentralFXEngine:
             global_rates.pop(code, None)
             if observations is not None:
                 observations.pop(code, None)
+
+    # Owner 21-12: Palestine among the currencies. The money used there has
+    # no code of its own in the rate sources: FYONA lists it as PSS, at the
+    # rate of the shekel, which itself is never listed.
+    def _derive_palestine(self, global_rates: Dict[str, float], observations: Optional[Dict[str, Any]] = None) -> None:
+        rate = global_rates.get('ILS')
+        if 'PSS' in global_rates or not self._validate_rate(rate, 'ILS'):
+            return
+        global_rates['PSS'] = round(rate, 6)
+        if observations is not None and 'ILS' in observations:
+            observations['PSS'] = {**observations['ILS'], 'derived_from': 'market'}
 
     def _derive_syrian_pounds(self, global_rates: Dict[str, float], observations: Optional[Dict[str, Any]] = None) -> None:
         syp = global_rates.get('SYP')

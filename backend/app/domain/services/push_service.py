@@ -453,20 +453,30 @@ def send_data_push(tokens: list[str], *, data: dict) -> dict:
     return result
 
 
+WAKE_TTL_SECONDS = 3 * 24 * 3600
+
+
 def _wake_message(token: str):
     """A data-only push that starts the app's background sync: delivered at
     once to a closed Android app (high priority) and, on iPhone, as a
     background push (content-available; iOS decides when to run it)."""
+    import time
+
     from firebase_admin import messaging
 
+    # Owner 21-12: a phone that was off or offline for hours still gets the
+    # wake when it is back (an employee was waiting for the store's data
+    # from it). Kept three days; the collapse key leaves one waiting wake,
+    # however many were sent meanwhile.
     return messaging.Message(
         token=token,
         data={"type": "sync_wake"},
-        android=messaging.AndroidConfig(priority="high", ttl=600,
+        android=messaging.AndroidConfig(priority="high", ttl=WAKE_TTL_SECONDS,
                                         collapse_key="sync_wake"),
         apns=messaging.APNSConfig(
             headers={"apns-push-type": "background", "apns-priority": "5",
-                     "apns-collapse-id": "sync_wake"},
+                     "apns-collapse-id": "sync_wake",
+                     "apns-expiration": str(int(time.time()) + WAKE_TTL_SECONDS)},
             payload=messaging.APNSPayload(aps=messaging.Aps(content_available=True)),
         ),
     )

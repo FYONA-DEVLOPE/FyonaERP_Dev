@@ -5,6 +5,8 @@ import '../../../../shared/widgets/premium_switch_transition.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'widgets/business_recent_ops.dart';
+import '../../../core_business/presentation/providers/business_sync_provider.dart';
+import '../../../core_business/presentation/widgets/store_copy_waiting.dart';
 // Same widgets as the personal home (read-only import — the personal section
 // itself is untouched): identical sizes, spacing, and behavior by construction.
 import '../../../personal/presentation/pages/widgets/home_account_card.dart';
@@ -70,6 +72,8 @@ class BusinessDashboardPage extends ConsumerWidget {
             child: _desktopLayout(context, ref, Column(
               children: [
                 const SizedBox(height: 16),
+                // The computer says it in its frame (desk-waiting-copy).
+                if (!DesktopEdition.enabled) const StoreCopyWaiting(),
                 const BusinessBankCards(),
                 if (balances) const SizedBox(height: 12),
                 const HomePromoBanners(section: 'business'),
@@ -174,7 +178,11 @@ class BusinessBankCards extends ConsumerWidget {
         skipLoadingOnReload: sameScope,
         // A failed reload keeps the cards it already had.
         skipError: accountsAsync.hasValue,
-        data: (accounts) => HomeAccountCard(
+        // The store's copy has not arrived yet (see StoreCopyWaiting): no
+        // «لا توجد حسابات بنكية — أضف حساباً» for a store that has them.
+        data: (accounts) => accounts.isEmpty && !DesktopEdition.enabled && ref.watch(businessSyncWaitingCopyProvider)
+            ? const SizedBox.shrink()
+            : HomeAccountCard(
           accounts: accounts,
           distinctAccountTypes: true,
           desktopScale: desktopScale,

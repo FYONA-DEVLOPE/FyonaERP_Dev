@@ -255,6 +255,13 @@ final class DirectoryDatabase {
             await _createBusinessEmployees(db);
             await _createPartyLinkStates(db);
             await _installBusinessSyncTriggers(db);
+            // Owner 21-12: the newest products, customers and suppliers are
+            // read straight from an index — a list of thousands opens at
+            // once on the weakest computer (no sorting of the whole table).
+            await db.execute('CREATE INDEX IF NOT EXISTS business_commerce_products_recent '
+                'ON $_commerceProducts (branch_id, created_us DESC, id)');
+            await db.execute('CREATE INDEX IF NOT EXISTS directory_parties_recent '
+                'ON $_table (branch_id, kind, created_us DESC, id)');
           },
         ),
       ),

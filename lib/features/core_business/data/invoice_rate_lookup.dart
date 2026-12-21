@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/currency/currency_engine.dart';
+import '../../../core/services/currency/offline_rates.dart';
 import '../../reports/data/business_report_rates.dart';
 import '../../sales/presentation/providers/sale_providers.dart';
 
@@ -18,6 +19,22 @@ import '../../sales/presentation/providers/sale_providers.dart';
 /// reports keep, then one fresh fetch when online.
 final _known = <String, double>{};
 
+/// Rates the merchant typed on the invoice in hand (the pencil): above every
+/// other source until the invoice is issued or left.
+final _typed = <String, double>{};
+
+/// The merchant's own rate for this invoice: 1 [from] = [rate] [to].
+void setTypedInvoiceRate(String from, String to, double rate) {
+  if (from.isEmpty || to.isEmpty || from == to || !rate.isFinite || rate <= 0) return;
+  _typed[_key(from, to)] = rate;
+  _typed[_key(to, from)] = 1 / rate;
+}
+
+/// A new invoice starts from the rates of the day again.
+void forgetTypedInvoiceRates() => _typed.clear();
+
+bool isTypedInvoiceRate(String from, String to) => _typed.containsKey(_key(from, to));
+
 String _key(String from, String to) =>
     '${from.trim().toUpperCase()}>${to.trim().toUpperCase()}';
 
@@ -25,6 +42,8 @@ String _key(String from, String to) =>
 double knownInvoiceRate(CurrencyEngine engine, String from, String to) {
   if (from.isEmpty || to.isEmpty) return 0;
   if (from == to) return 1;
+  final typed = _typed[_key(from, to)];
+  if (typed != null) return typed;
   final r = engine.getRate(from, to);
   if (r != null && r > 0) return r;
   return _known[_key(from, to)] ?? 0;
@@ -34,6 +53,8 @@ double knownInvoiceRate(CurrencyEngine engine, String from, String to) {
 Future<double> resolveInvoiceRate(WidgetRef ref, String from, String to) async {
   if (from.isEmpty || to.isEmpty) return 0;
   if (from == to) return 1;
+  final typed = _typed[_key(from, to)];
+  if (typed != null) return typed;
   final engine = ref.read(currencyEngineProvider);
   final reports = ref.read(businessReportRatesProvider);
 
@@ -63,6 +84,10 @@ Future<double> resolveInvoiceRate(WidgetRef ref, String from, String to) async {
       rate = engine.getRate(from, to) ?? await fromReports();
     }
   } catch (_) {}
+  // Owner 21-12: never «no rate» — with no internet and nothing saved, the
+  // table shipped with the app answers for every currency (the merchant
+  // sees the rate and changes it with the pencil).
+  if (rate == null || !rate.isFinite || rate <= 0) rate = offlineRate(from, to);
   if (rate == null || !rate.isFinite || rate <= 0) return 0;
   _known[_key(from, to)] = rate;
   return rate;

@@ -22,7 +22,19 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 /// Server + R2 stand-in: a private object store per tenant, signed-URL
 /// style (real HTTP PUT/GET through the app's transfer code).
-class FakeCloud implements BackupRemote, BatchBackupRemote {
+class FakeCloud implements BackupRemote, BatchBackupRemote, PartDeletingRemote {
+  /// Record parts removed from a copy (a fresh snapshot replaced them).
+  final partsDeleted = <String>[];
+
+  @override
+  Future<void> deleteParts(String backupId, List<String> parts) async {
+    _check();
+    for (final p in parts) {
+      if (p == 'manifest.enc' || p == 'key.json' || p.startsWith('m-')) throw StateError('kept part $p');
+      if (objects.remove('b/$backupId/$p') != null) partsDeleted.add('$backupId/$p');
+    }
+  }
+
   /// Link requests (one per part one by one, one per 200 in a batch).
   int linkRequests = 0;
 
@@ -42,6 +54,9 @@ class FakeCloud implements BackupRemote, BatchBackupRemote {
   FakeCloud._(this._server);
   final HttpServer _server;
   final objects = <String, Uint8List>{};
+
+  /// When each copy last received a part.
+  final changed = <String, DateTime>{};
   bool down = false;
 
   static Future<FakeCloud> start() async {
@@ -69,6 +84,7 @@ class FakeCloud implements BackupRemote, BatchBackupRemote {
           b.add(x);
         }
         c.objects[key] = b.takeBytes();
+        c.changed[key.split('/')[1]] = DateTime.now().toUtc();
       } else {
         final o = c.objects[key];
         if (o == null) {
@@ -143,6 +159,10 @@ class FakeCloud implements BackupRemote, BatchBackupRemote {
           'backup_id': id,
           'complete': objects.containsKey('b/$id/manifest.enc'),
           'media_complete': objects.containsKey('b/$id/media.done'),
+          'updated': (changed[id] ?? DateTime.utc(2026)).toIso8601String(),
+          for (final k in objects.keys)
+            if (k.startsWith('b/$id/live.')) 'live': k.split('/').last.substring(5),
+          if (objects.containsKey('b/$id/frozen')) 'frozen': true,
         },
     ];
   }
@@ -460,7 +480,9 @@ void main() {
       await c.runNow(s);
       final fresh = await c.refreshDeviceFile(s);
       expect(fresh, isNotNull);
-      expect(fresh!.name, isNot(first.name));
+      // Owner 21-12: the copy keeps its name — only its data, size and
+      // time change.
+      expect(fresh!.name, first.name);
       expect(fresh.size, greaterThan(first.size));
       // It replaced the newest file (owner, 28-11): still one file, the
       // latest data in it — no new copy per change.
@@ -476,7 +498,7 @@ void main() {
       expect(await c.refreshDeviceFile(s), isNotNull);
       final names = (await c.deviceFiles(s)).map((f) => f.name).toList();
       expect(names, hasLength(2));
-      expect(names, isNot(contains(manual!.name)), reason: 'the latest copy was updated, not a third one added');
+      expect(names, contains(manual!.name), reason: 'the latest copy was updated under its own name, not a third one added');
       // A copy kept before a reset (startNewSet) is never replaced: the next
       // update writes a new file.
       final kept = names.first;

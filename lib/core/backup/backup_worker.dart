@@ -100,7 +100,7 @@ Future<BackupJobResult> runBackupJobInline(BackupJob job) async {
     );
     final r = await svc.run(db, state, extras: job.extras, uncaptured: uncaptured);
     final err = r.failed.isEmpty ? null : r.failed.values.first;
-    return BackupJobResult(state.toJson(), r.backupId, r.newSet, r.changes, r.bytes, err);
+    return BackupJobResult(state.toJson(), r.backupId, r.newSet || r.rebased, r.changes, r.bytes, err);
   } catch (e) {
     return BackupJobResult(state.toJson(), state.backupId, false, 0, 0, '$e');
   } finally {

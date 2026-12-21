@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:barcode/barcode.dart';
 import '../../../../shared/widgets/invoice_amount.dart';
 
@@ -26,6 +27,9 @@ class InvoicePreviewCard extends StatelessWidget {
   final void Function(double x, double y, double w)? onSignatureChange;
   final void Function(double x, double y, double w)? onStampChange;
 
+  /// Design editor: a part of the invoice was tapped on the preview.
+  final void Function(InvoiceColorPart part)? onColorPart;
+
   const InvoicePreviewCard({
     super.key,
     required this.invoice,
@@ -34,12 +38,30 @@ class InvoicePreviewCard extends StatelessWidget {
     this.interactive = false,
     this.onSignatureChange,
     this.onStampChange,
+    this.onColorPart,
   });
 
   Color get _primary => Color(design.primaryColor);
   Color get _panel => Color(design.panelColor);
   Color get _text => Color(design.textColor);
   Color get _secondary => Color(design.secondaryTextColor);
+  Color get _title => Color(design.colorOf(InvoiceColorPart.titles));
+  Color get _tableHead => Color(design.colorOf(InvoiceColorPart.tableHead));
+  Color get _tableHeadText => Color(design.colorOf(InvoiceColorPart.tableHeadText));
+  Color get _total => Color(design.colorOf(InvoiceColorPart.total));
+  Color get _totalText => Color(design.colorOf(InvoiceColorPart.totalText));
+  Color get _border => Color(design.colorOf(InvoiceColorPart.borders));
+
+  /// In the design editor: [child] is the [part] of the invoice the
+  /// merchant colours by tapping it on the live preview (owner 21-12).
+  Widget _mark(InvoiceColorPart part, Widget child) => onColorPart == null
+      ? child
+      : MetaData(metaData: part, behavior: HitTestBehavior.opaque, child: child);
+
+  Widget _markIf(bool yes, InvoiceColorPart part, Widget child) => yes ? _mark(part, child) : child;
+
+  /// A bar or a line of the design's main colour.
+  Widget _bar(double height) => _mark(InvoiceColorPart.bars, Container(height: height, color: _primary));
 
   bool get _isThermal => design.templateId.contains('thermal');
   bool get _narrow => design.templateId.endsWith('thermal58');
@@ -47,11 +69,46 @@ class InvoicePreviewCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final doc = InvoiceDoc.from(invoice);
-    return Container(
+    final sheet = Container(
       color: Colors.white,
       padding: EdgeInsets.all(_isThermal ? 8 : 16),
       child: _isThermal ? _thermal(doc) : _paper(doc),
     );
+    if (onColorPart == null) return sheet;
+    return Builder(
+      builder: (context) => GestureDetector(
+        key: const Key('invoice-color-tap'),
+        behavior: HitTestBehavior.translucent,
+        onTapUp: (d) {
+          final box = context.findRenderObject();
+          if (box is! RenderBox) return;
+          final part = invoiceColorPartAt(box, d.localPosition);
+          if (part != null) onColorPart!(part);
+        },
+        child: sheet,
+      ),
+    );
+  }
+
+  /// The coloured part of the invoice under [at]. A thin bar is hard to
+  /// hit: a tap in the empty space right beside one takes it.
+  static InvoiceColorPart? invoiceColorPartAt(RenderBox sheet, Offset at) {
+    InvoiceColorPart? under(Offset p) {
+      final result = BoxHitTestResult();
+      sheet.hitTest(result, position: p);
+      for (final e in result.path) {
+        final t = e.target;
+        if (t is RenderMetaData && t.metaData is InvoiceColorPart) return t.metaData as InvoiceColorPart;
+      }
+      return null;
+    }
+
+    final exact = under(at);
+    if (exact != null) return exact;
+    for (final dy in const [-4.0, 4.0, -8.0, 8.0]) {
+      if (under(at + Offset(0, dy)) == InvoiceColorPart.bars) return InvoiceColorPart.bars;
+    }
+    return null;
   }
 
   TextStyle _t(double size,
@@ -125,11 +182,11 @@ class InvoicePreviewCard extends StatelessWidget {
     final L = InvoiceLabels.current();
 
     Widget infoBox(String label, List<Widget> lines) => Expanded(
-          child: Container(
+          child: _mark(InvoiceColorPart.boxes, Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
               color: _panel,
-              border: Border.all(color: const Color(0xFFE3DADD)),
+              border: Border.all(color: _border),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Column(
@@ -137,24 +194,24 @@ class InvoicePreviewCard extends StatelessWidget {
               children: [
                 Text(label,
                     style:
-                        _t(11, color: _primary, weight: FontWeight.w800)),
+                        _t(11, color: _title, weight: FontWeight.w800)),
                 const SizedBox(height: 5),
                 ...lines,
               ],
             ),
-          ),
+          )),
         );
 
     Widget totRow(String l, String v,
             {bool strong = false, bool highlight = false, String currency = ''}) =>
-        Container(
-          color: highlight ? _primary : Colors.transparent,
+        _markIf(highlight, InvoiceColorPart.total, Container(
+          color: highlight ? _total : Colors.transparent,
           padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 10),
           child: Row(children: [
             Expanded(
               child: Text(l,
                   style: _t(strong || highlight ? 11.5 : 10,
-                      color: highlight ? Colors.white : _text,
+                      color: highlight ? _totalText : _text,
                       weight: strong || highlight
                           ? FontWeight.w800
                           : FontWeight.w500)),
@@ -168,7 +225,7 @@ class InvoicePreviewCard extends StatelessWidget {
                       TextSpan(
                           text: ' $currency',
                           style: _t((strong || highlight ? 11.5 : 10) - 2.5,
-                              color: (highlight ? Colors.white : _text)
+                              color: (highlight ? _totalText : _text)
                                   .withAlpha(200),
                               weight: FontWeight.w600)),
                   ],
@@ -176,18 +233,18 @@ class InvoicePreviewCard extends StatelessWidget {
                 textAlign: TextAlign.center,
                 textDirection: TextDirection.ltr,
                 style: _t(strong || highlight ? 11.5 : 10,
-                    color: highlight ? Colors.white : _text,
+                    color: highlight ? _totalText : _text,
                     weight:
                         strong || highlight ? FontWeight.w800 : FontWeight.w500),
               )),
             ),
           ]),
-        );
+        ));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(height: 6, color: _primary),
+        _bar(6),
         const SizedBox(height: 14),
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -216,26 +273,26 @@ class InvoicePreviewCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(title, style: _t(22, weight: FontWeight.w900)),
+                  _mark(InvoiceColorPart.text, Text(title, style: _t(22, weight: FontWeight.w900))),
                   const SizedBox(height: 4),
-                  Container(
+                  _mark(InvoiceColorPart.titles, Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
-                        color: _primary.withAlpha(26),
+                        color: _title.withAlpha(26),
                         borderRadius: BorderRadius.circular(6)),
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(doc.number,
-                          style: _t(11, color: _primary, weight: FontWeight.w700)),
+                          style: _t(11, color: _title, weight: FontWeight.w700)),
                     ),
-                  ),
+                  )),
                 ],
               ),
             ),
           ],
         ),
         const SizedBox(height: 10),
-        Container(height: 1.4, color: _primary),
+        _bar(1.4),
         const SizedBox(height: 12),
         // The same width AND height for the three boxes (owner 14-12).
         IntrinsicHeight(child: Row(
@@ -279,7 +336,7 @@ class InvoicePreviewCard extends StatelessWidget {
               child: Column(children: [
                 Container(
                   decoration: BoxDecoration(
-                      border: Border.all(color: const Color(0xFFE3DADD)),
+                      border: Border.all(color: _border),
                       borderRadius: BorderRadius.circular(8)),
                   child: Column(children: [
                     if (!doc.isReturn) ...[
@@ -306,18 +363,18 @@ class InvoicePreviewCard extends StatelessWidget {
                 const SizedBox(height: 8),
                 Container(
                   decoration: BoxDecoration(
-                      border: Border.all(color: const Color(0xFFE3DADD)),
+                      border: Border.all(color: _border),
                       borderRadius: BorderRadius.circular(8)),
                   child: Column(children: [
-                    Container(
+                    _mark(InvoiceColorPart.boxes, Container(
                       width: double.infinity,
                       color: _panel,
                       padding: const EdgeInsets.symmetric(
                           vertical: 6, horizontal: 10),
                       child: Text(doc.isReturn ? L.returnDetails : L.paymentMethod,
                           style: _t(11,
-                              color: _primary, weight: FontWeight.w800)),
-                    ),
+                              color: _title, weight: FontWeight.w800)),
+                    )),
                     if (!doc.isReturn) ...[
                       totRow(L.paid, _money(doc.paid),
                           currency: doc.currencyName),
@@ -356,7 +413,7 @@ class InvoicePreviewCard extends StatelessWidget {
                              children: [
                                Text(L.viewInvoice,
                                    style: _t(11,
-                                       color: _primary,
+                                       color: _title,
                                        weight: FontWeight.w800)),
                                const SizedBox(height: 4),
                                Text(L.scanHint,
@@ -378,7 +435,7 @@ class InvoicePreviewCard extends StatelessWidget {
                         children: [
                           Text(L.notes,
                               style: _t(11,
-                                  color: _primary, weight: FontWeight.w800)),
+                                  color: _title, weight: FontWeight.w800)),
                           const SizedBox(height: 4),
                           Text(
                               doc.notes.isNotEmpty
@@ -396,7 +453,7 @@ class InvoicePreviewCard extends StatelessWidget {
         ),
         if (design.showFooter) ...[
           const SizedBox(height: 14),
-          Container(height: 1.4, color: _primary),
+          _bar(1.4),
           const SizedBox(height: 6),
           Center(child: Text(design.footerText, style: _t(9, color: _secondary))),
         ],
@@ -419,7 +476,7 @@ class InvoicePreviewCard extends StatelessWidget {
     final title = doc.titleFor(design);
     final base = _narrow ? 8.0 : 9.0;
 
-    const line = Color(0xFFD9D0D3);
+    final line = _border;
     Widget row(String l, String v,
         {bool strong = false,
         Color? c,
@@ -488,7 +545,7 @@ class InvoicePreviewCard extends StatelessWidget {
                   child: Text(t,
                       maxLines: 1,
                       style: _t(base,
-                          color: head ? Colors.white : _text,
+                          color: head ? _tableHeadText : _text,
                           weight: head || bold
                               ? FontWeight.w800
                               : FontWeight.w500)),
@@ -519,11 +576,9 @@ class InvoicePreviewCard extends StatelessWidget {
               3: FlexColumnWidth(3.0),
             },
       children: [
-        TableRow(decoration: BoxDecoration(color: _primary), children: [
-          fit(L.colProduct, head: true),
-          fit(L.colQty, head: true),
-          fit(L.colPrice, head: true),
-          fit(L.colTotal, head: true),
+        TableRow(decoration: BoxDecoration(color: _tableHead), children: [
+          for (final t in [L.colProduct, L.colQty, L.colPrice, L.colTotal])
+            _mark(InvoiceColorPart.tableHead, fit(t, head: true)),
         ]),
         for (final it in doc.items)
           TableRow(children: [
@@ -537,13 +592,13 @@ class InvoicePreviewCard extends StatelessWidget {
 
     Widget divider() => Container(
         height: 0.6,
-        color: const Color(0xFFE3DADD),
+        color: _border,
         margin: const EdgeInsets.symmetric(vertical: 5));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Container(height: 4, color: _primary),
+        _bar(4),
         const SizedBox(height: 8),
         Row(children: [
           _logo(26),
@@ -569,7 +624,7 @@ class InvoicePreviewCard extends StatelessWidget {
           Flexible(
               child: Text(doc.number, style: _t(base, color: _secondary))),
           const Spacer(),
-          Text(title, style: _t(13, color: _primary, weight: FontWeight.w900)),
+          _mark(InvoiceColorPart.titles, Text(title, style: _t(13, color: _title, weight: FontWeight.w900))),
         ]),
         divider(),
         row(L.date, _date(doc)),
@@ -601,13 +656,13 @@ class InvoicePreviewCard extends StatelessWidget {
                 row(L.tax, _money(doc.tax), currency: doc.currencyName, pad: 7),
               ],
             ],
-            Container(
-              color: _primary,
+            _mark(InvoiceColorPart.total, Container(
+              color: _total,
               padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 7),
               child: Row(children: [
                 Text(doc.isReturn ? L.returnValue : L.grandTotal,
                     style: _t(base + 2,
-                        color: Colors.white, weight: FontWeight.w800)),
+                        color: _totalText, weight: FontWeight.w800)),
                 const SizedBox(width: 6),
                 Expanded(
                   child: FittedBox(
@@ -621,17 +676,17 @@ class InvoicePreviewCard extends StatelessWidget {
                             TextSpan(
                                 text: ' ${doc.currencyName}',
                                 style: _t(base,
-                                    color: Colors.white.withAlpha(215),
+                                    color: _totalText.withAlpha(215),
                                     weight: FontWeight.w600)),
                         ],
                       ),
                       style: _t(base + 3.5,
-                          color: Colors.white, weight: FontWeight.w800),
+                          color: _totalText, weight: FontWeight.w800),
                     ),
                   ),
                 ),
               ]),
-            ),
+            )),
           ]),
         ),
         const SizedBox(height: 5),
@@ -639,14 +694,14 @@ class InvoicePreviewCard extends StatelessWidget {
         Container(
           decoration: BoxDecoration(border: Border.all(color: line, width: .6)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Container(
+            _mark(InvoiceColorPart.titles, Container(
               decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: _primary, width: 1))),
+                  border: Border(bottom: BorderSide(color: _title, width: 1))),
               padding: const EdgeInsets.symmetric(vertical: 3.5, horizontal: 7),
               alignment: Alignment.center,
               child: Text(doc.isReturn ? L.returnDetails : L.paymentMethod,
-                  style: _t(base + .5, color: _primary, weight: FontWeight.w800)),
-            ),
+                  style: _t(base + .5, color: _title, weight: FontWeight.w800)),
+            )),
             if (!doc.isReturn) ...[
               row(L.paidShort, _money(doc.paid),
                   currency: doc.currencyName, pad: 7),
@@ -654,7 +709,7 @@ class InvoicePreviewCard extends StatelessWidget {
               row(L.remaining, _money(doc.balance),
                   currency: doc.currencyName,
                   strong: doc.balance > 0,
-                  c: _primary,
+                  c: _title,
                   pad: 7),
             ] else ...[
               if (doc.originalInvoice.isNotEmpty)
@@ -683,7 +738,7 @@ class InvoicePreviewCard extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 7),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Text(L.notes,
-                  style: _t(base + .5, color: _primary, weight: FontWeight.w800)),
+                  style: _t(base + .5, color: _title, weight: FontWeight.w800)),
               const SizedBox(height: 2),
               Text(design.receiptNote(doc.notes, isReturn: doc.isReturn),
                   style: _t(base - .5, color: _text)),
@@ -697,7 +752,7 @@ class InvoicePreviewCard extends StatelessWidget {
           Center(child: Text(L.scanHint, style: _t(8, color: _secondary))),
         ],
         const SizedBox(height: 6),
-        Container(height: 4, color: _primary),
+        _bar(4),
       ],
     );
   }
@@ -712,7 +767,7 @@ class InvoicePreviewCard extends StatelessWidget {
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 3),
             child: Text(t,
-                style: _t(10.5, color: Colors.white, weight: FontWeight.w800)),
+                style: _t(10.5, color: _tableHeadText, weight: FontWeight.w800)),
           ),
         );
     Widget cell(String t, {int flex = 1, TextAlign align = TextAlign.center}) =>
@@ -733,12 +788,12 @@ class InvoicePreviewCard extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-          border: Border.all(color: const Color(0xFFE3DADD)),
+          border: Border.all(color: _border),
           borderRadius: BorderRadius.circular(8)),
       clipBehavior: Clip.antiAlias,
       child: Column(children: [
-        Container(
-          color: _primary,
+        _mark(InvoiceColorPart.tableHead, Container(
+          color: _tableHead,
           child: Row(children: [
             head('#', flex: 1),
             head(L.colProduct, flex: 6),
@@ -747,13 +802,12 @@ class InvoicePreviewCard extends StatelessWidget {
             head(L.colDiscount, flex: 2),
             head(L.colTotal, flex: 3),
           ]),
-        ),
+        )),
         for (var i = 0; i < doc.items.length; i++)
           Container(
-            decoration: const BoxDecoration(
-                border: Border(
-                    top: BorderSide(color: Color(0xFFE3DADD), width: 0.5))),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: _border, width: 0.5))),
+            child: _mark(InvoiceColorPart.text, Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               cell('${i + 1}', flex: 1),
               cell(doc.items[i].description, flex: 6, align: TextAlign.start),
               cell(doc.items[i].quantityText, flex: 2),
@@ -764,7 +818,7 @@ class InvoicePreviewCard extends StatelessWidget {
                       : '-',
                   flex: 2),
               cell(_money(doc.items[i].total), flex: 3),
-            ]),
+            ])),
           ),
       ]),
     );
@@ -776,14 +830,16 @@ class InvoicePreviewCard extends StatelessWidget {
         constraints: BoxConstraints(minHeight: minHeight),
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-            border: Border.all(color: const Color(0xFFE3DADD)),
+            border: Border.all(color: _border),
             borderRadius: BorderRadius.circular(8)),
         child: child,
       );
 
   Widget _signatureArea() {
     final L = InvoiceLabels.current();
-    final h = 62.0 * design.signatureBoxScale;
+    // The box keeps its size (owner 21-12); the picture is moved and sized
+    // inside it, and never leaves it.
+    const h = 62.0;
 
     Widget voucher(String label, Uint8List? bytes, double rx, double ry,
         double rw, void Function(double, double, double)? change, Key key,
@@ -791,31 +847,32 @@ class InvoicePreviewCard extends StatelessWidget {
       return Expanded(
         child: Container(
           decoration: BoxDecoration(
-              border: Border.all(color: const Color(0xFFE3DADD)),
+              border: Border.all(color: _border),
               borderRadius: BorderRadius.circular(8)),
           clipBehavior: Clip.antiAlias,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(
+              _mark(InvoiceColorPart.boxes, Container(
                 color: _panel,
                 padding:
                     const EdgeInsets.symmetric(vertical: 4, horizontal: 10),
                 child: Text(label,
-                    style: _t(10, color: _primary, weight: FontWeight.w800)),
-              ),
+                    style: _t(10, color: _title, weight: FontWeight.w800)),
+              )),
               SizedBox(
                 height: h,
                 child: LayoutBuilder(builder: (context, c) {
                   final w = c.maxWidth;
                   Widget? picture;
                   if (bytes != null) {
-                    final imgW = (w * 0.5 * rw).clamp(10.0, w - 8).toDouble();
-                    final left = (w * rx).clamp(4.0, w - imgW - 4).toDouble();
-                    final top = (h * ry).clamp(2.0, h - 16).toDouble();
+                    final r = invoiceSignatureRect(w, h, rx, ry, rw);
+                    final imgW = r.width;
+                    final left = r.left;
+                    final top = r.top;
                     final img = Image.memory(bytes,
                         width: imgW,
-                        height: h - top - 2,
+                        height: r.height,
                         fit: BoxFit.contain,
                         alignment: Alignment.topLeft);
                     picture = Positioned(

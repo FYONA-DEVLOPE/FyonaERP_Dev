@@ -25,6 +25,8 @@ import '../providers/sale_providers.dart';
 import '../../../core_business/presentation/widgets/invoice_line_widgets.dart';
 import '../../../purchases/presentation/pages/barcode_scan_page.dart';
 import 'sale_section_card.dart';
+import '../../../core_business/data/invoice_line_pricing.dart';
+import '../../../core_business/presentation/widgets/invoice_line_rate.dart';
 import 'sale_payment_section.dart' show applySaleInvoiceCurrency;
 import 'package:fyona_flutter/shared/widgets/fyona_text_field.dart';
 import '../../../../core/desktop/desk_barcode.dart';
@@ -84,32 +86,48 @@ class _SaleItemsSectionState extends ConsumerState<SaleItemsSection> {
       final price = picked['sale_price'] != null
           ? (picked['sale_price'] as num).toDouble()
           : asDoubleValue(p['price']);
-      notifier.addItem(SaleItem(
-        productId: pid,
-        unitId: picked['id']?.toString(),
-        description: (p['name'] ?? '').toString(),
-        unitName: (picked['name'] ?? '').toString(),
-        factor: factor,
-        quantity: 1,
-        unitPrice: price,
-        isService: p['is_service'] == true,
-        stock: asDoubleValue(p['stock']),
-      ));
+      notifier.addItem(pricedInvoiceLine(
+          SaleItem(
+            productId: pid,
+            unitId: picked['id']?.toString(),
+            description: (p['name'] ?? '').toString(),
+            unitName: (picked['name'] ?? '').toString(),
+            factor: factor,
+            quantity: 1,
+            unitPrice: price,
+            isService: p['is_service'] == true,
+            stock: asDoubleValue(p['stock']),
+          ),
+          p,
+          baseUnit: picked['is_base'] == true || picked['sale_price'] == null));
+      _followInvoiceCurrency();
     } else {
       final price = asDoubleValue(p['price']);
-      notifier.addItem(SaleItem(
-        productId: pid,
-        unitId: units.isNotEmpty ? units.first['id']?.toString() : null,
-        description: (p['name'] ?? '').toString(),
-        unitName: units.isNotEmpty
-            ? (units.first['name'] ?? '').toString()
-            : (p['unit']?.toString() ?? 'قطعة'),
-        quantity: 1,
-        unitPrice: price,
-        isService: p['is_service'] == true,
-        stock: asDoubleValue(p['stock']),
-      ));
+      notifier.addItem(pricedInvoiceLine(
+          SaleItem(
+            productId: pid,
+            unitId: units.isNotEmpty ? units.first['id']?.toString() : null,
+            description: (p['name'] ?? '').toString(),
+            unitName: units.isNotEmpty
+                ? (units.first['name'] ?? '').toString()
+                : (p['unit']?.toString() ?? 'قطعة'),
+            quantity: 1,
+            unitPrice: price,
+            isService: p['is_service'] == true,
+            stock: asDoubleValue(p['stock']),
+          ),
+          p,
+          baseUnit: true));
+      _followInvoiceCurrency();
     }
+  }
+
+  /// The lines just added take the invoice's currency at once (a product
+  /// priced in another currency is converted, never shown with its own
+  /// figure under the invoice's currency name).
+  void _followInvoiceCurrency() {
+    final cur = ref.read(saleDraftProvider).currency;
+    if (cur.isNotEmpty) applySaleInvoiceCurrency(ref, cur);
   }
 
   /// Computer + scanner (owner 11-12): scanning a product already on the
@@ -156,20 +174,25 @@ class _SaleItemsSectionState extends ConsumerState<SaleItemsSection> {
         unawaited(ScanSfx.success());
         return;
       }
-      ref.read(saleDraftProvider.notifier).addItem(SaleItem(
+      ref.read(saleDraftProvider.notifier).addItem(pricedInvoiceLine(
+          SaleItem(
             productId: p['id']?.toString(),
             unitId: u['id']?.toString(),
             description: (p['name'] ?? '').toString(),
             unitName: (u['name'] ?? '').toString(),
             factor: (u['factor'] as num?)?.toDouble() ?? 1.0,
             quantity: (res['suggested_quantity'] as num?)?.toDouble() ?? 1,
-            unitPrice: (res['suggested_price'] as num?)?.toDouble() ?? 0,
+            unitPrice: asDoubleValue(res['suggested_price']),
             isService: p['is_service'] == true,
             stock: asDoubleValue(p['stock']),
             lotScans: deskCountLot(const [], gs1,
                 (res['suggested_quantity'] as num?)?.toDouble() ?? 1,
                 quantity: 0),
-          ));
+          ),
+          p,
+          baseUnit: u['is_base'] == true ||
+              asDoubleValue(res['suggested_price']) == asDoubleValue(p['price'])));
+      _followInvoiceCurrency();
       _barcodeCtrl.clear();
       if (sound) unawaited(ScanSfx.success());
     } catch (_) {
@@ -986,6 +1009,14 @@ class _LineRow extends ConsumerWidget {
                 visualDensity: VisualDensity.compact,
               ),
             ],
+          ),
+          InvoiceLineRate(
+            item: item,
+            invoiceCurrency: ref.watch(saleDraftProvider.select((d) => d.currency)),
+            reprice: () {
+              final cur = ref.read(saleDraftProvider).currency;
+              if (cur.isNotEmpty) applySaleInvoiceCurrency(ref, cur);
+            },
           ),
           const SizedBox(height: 6),
           Row(

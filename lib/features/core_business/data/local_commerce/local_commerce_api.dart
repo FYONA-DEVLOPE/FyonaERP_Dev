@@ -1267,6 +1267,12 @@ final class LocalCommerceBridge {
         for (final key in ['id', 'name', 'stock', 'unit', 'is_service'])
           key: productRow[key],
         'price': productRow['price'],
+        // The currencies its prices are in (owner 21-12: a scanned product
+        // kept its figure when the invoice was in another currency), and
+        // its cost where the reader may see it (a purchase starts from it).
+        'prices': productRow['prices'] ?? const [],
+        for (final key in ['cost_price', 'cost_currency'])
+          if (productRow[key] != null) key: productRow[key],
       },
       'unit': unit == null
           ? null

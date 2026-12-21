@@ -101,7 +101,40 @@ class LocalBackupDestination implements BackupDestination {
     final d = Directory('${root.path}/$backupId');
     if (await d.exists()) await d.delete(recursive: true);
   }
+
+  /// Removes the record parts of [backupId] its manifest no longer lists
+  /// (the snapshot and changes a newer snapshot of the same copy replaced).
+  /// Pictures and the copy's markers are never touched.
+  Future<void> prune(String backupId, Set<String> keep) async {
+    final d = Directory('${root.path}/$backupId');
+    if (!await d.exists()) return;
+    await for (final e in d.list()) {
+      if (e is! File) continue;
+      final n = e.uri.pathSegments.last;
+      if (keep.contains(n) || backupKeptPart(n) || n.endsWith('.tmp')) continue;
+      try {
+        await e.delete();
+      } catch (_) {}
+    }
+  }
 }
+
+/// Parts of a copy that are not listed by its manifest and still belong to
+/// it: its key, its manifest, its pictures and its markers.
+bool backupKeptPart(String name) =>
+    name == 'key.json' ||
+    name == 'manifest.enc' ||
+    name == 'media.done' ||
+    name == backupFrozenMark ||
+    name.startsWith('m-') ||
+    name.startsWith(backupLiveMark);
+
+/// `live.<device>`: the copy this device keeps up to date by itself.
+const backupLiveMark = 'live.';
+
+/// The copy is no longer updated (a newer one took over, or the account
+/// was reset after it): it stays exactly as it is.
+const backupFrozenMark = 'frozen';
 
 /// Plain state of one database's backups (persisted by the caller).
 class BackupState {
@@ -185,9 +218,14 @@ List<String> backupPartsOf(Map<String, dynamic> man) {
 /// Result of one backup run (for the status line and reports).
 class BackupRun {
   BackupRun({required this.backupId, required this.newSet, required this.changes, required this.bytes,
-      required this.destinations, required this.failed});
+      required this.destinations, required this.failed, this.rebased = false});
   final String backupId;
+
+  /// A set with a new name was started.
   final bool newSet;
+
+  /// The same set took a fresh snapshot in place.
+  final bool rebased;
   final int changes;
   final int bytes;
   final List<String> destinations;
@@ -202,8 +240,15 @@ class BackupRun {
 /// `manifest.enc`, which is written LAST on every destination: a set without
 /// its manifest (crash / network loss mid-way) simply does not exist for
 /// restore. Everything is streamed through files in [work], so the size of
-/// the ledger does not matter for memory. A new set starts every [setAge]
-/// or after [maxDeltas] parts; [keepSets] newest complete sets are kept.
+/// the ledger does not matter for memory.
+///
+/// One copy stays one copy (owner 21-12): after [setAge] or [maxDeltas]
+/// parts — or when a table's changes could not be followed — the SAME set
+/// takes a fresh snapshot in place (its name and number never change; the
+/// parts the new snapshot replaced are removed once its manifest is
+/// written). A set with a new name starts only when the state has none: the
+/// first run, «create a new copy», after a reset. [keepSets] newest
+/// complete sets are kept.
 class BackupService {
   BackupService({
     required this.engine,
@@ -274,10 +319,12 @@ class BackupService {
             // was saved): never build a part with a hole — a new full set.
             await engine.lostChangesAfter(db, state.lastSeq));
     if (capture.uncaptured.isNotEmpty) await engine.install(db);
-    final newSet = state.backupId == null ||
-        gap ||
-        _now() - state.createdAt > setAge.inMilliseconds ||
-        state.deltas.length >= maxDeltas;
+    final rebase = state.backupId != null &&
+        (gap ||
+            _now() - state.createdAt > setAge.inMilliseconds ||
+            state.deltas.length >= maxDeltas ||
+            !await _snapshotHere(state));
+    final newSet = state.backupId == null || rebase;
     // Nothing written since the last run: no work at all (no table scan).
     if (!newSet && await engine.lastSeq(db) == state.lastSeq &&
         destinations.every((d) => (state.doneSeq[d.id] ?? -1) >= state.lastSeq)) {
@@ -293,7 +340,7 @@ class BackupService {
     final dir = Directory('${work.path}/run-${_now()}-${_rand()}');
     await dir.create(recursive: true);
     try {
-      return await _run(db, state, extras, newSet, dir, failed);
+      return await _run(db, state, extras, newSet, dir, failed, rebase: rebase);
     } catch (_) {
       // The run itself broke (not a destination that is away — those are
       // reported in [failed]): counted, then raised exactly as before.
@@ -304,8 +351,20 @@ class BackupService {
     }
   }
 
+  /// The snapshot the saved state names is still on this device (a run
+  /// killed after a fresh snapshot replaced it, before its state was
+  /// saved, leaves the state naming parts that are gone).
+  Future<bool> _snapshotHere(BackupState state) async {
+    final local = destinations.whereType<LocalBackupDestination>().firstOrNull;
+    if (local == null) return true;
+    for (final n in state.snapshot) {
+      if (!await local.has(state.backupId!, n)) return false;
+    }
+    return true;
+  }
+
   Future<BackupRun> _run(Database db, BackupState state, Map<String, dynamic>? extras, bool newSet, Directory dir,
-      Map<String, String> failed) async {
+      Map<String, String> failed, {bool rebase = false}) async {
     final parts = <String>[]; // files in [dir], in upload order
     var changes = 0;
     final prevSeq = state.lastSeq;
@@ -313,18 +372,35 @@ class BackupService {
     final refs = <String>{};
     void collect(String line) => refs.addAll(BackupEngine.mediaRefsOf(line));
     if (newSet) {
-      final w = BackupLineWriter(dir, 's', key, partBytes: partBytes, onLine: collect);
+      // A fresh snapshot of the same copy gets a name of its own: until its
+      // manifest is written the copy stays exactly what it was.
+      final w = BackupLineWriter(dir, rebase ? 's${_now().toRadixString(36)}${_rand()}' : 's', key,
+          partBytes: partBytes, onLine: collect);
       final held = (await engine.captureState(db)).tables;
       final s0 = await engine.snapshot(db, w.add);
       final names = await w.close();
+      if (rebase) {
+        // Its pictures stay (sent once); one that is gone is sealed again.
+        final local = destinations.whereType<LocalBackupDestination>().firstOrNull;
+        for (final ref in state.media.toList()) {
+          final sha = MediaStore.shaOf(ref);
+          final here = sha != null && local != null && await local.has(state.backupId!, backupChunks('m-$sha', 1).first);
+          if (!here) {
+            state.media.remove(ref);
+            state.mediaParts.remove(sha);
+          }
+        }
+      } else {
+        state
+          ..backupId = _newId()
+          ..media.clear()
+          ..mediaParts.clear();
+      }
       state
-        ..backupId = _newId()
         ..s0 = s0
         ..lastSeq = s0
         ..snapshot = names
         ..deltas.clear()
-        ..media.clear()
-        ..mediaParts.clear()
         ..createdAt = _now()
         ..tables = held
         ..doneSeq.clear();
@@ -379,6 +455,11 @@ class BackupService {
         state.doneSeq[dest.id] = state.lastSeq;
         state.lastOkAt[dest.id] = _now();
         ok.add(dest.id);
+        // What the fresh snapshot replaced goes now that the manifest no
+        // longer lists it.
+        if (dest is LocalBackupDestination) {
+          await dest.prune(state.backupId!, backupPartsOf(_manifest(state)).toSet());
+        }
         await _retention(dest, state.backupId!);
       } catch (e) {
         failed[dest.id] = '$e';
@@ -396,8 +477,8 @@ class BackupService {
         destinations.every((d) => (prevDone[d.id] ?? -1) >= prevSeq)) {
       await engine.forget(db, prevSeq);
     }
-    return BackupRun(backupId: state.backupId!, newSet: newSet, changes: changes,
-        bytes: bytes, destinations: ok, failed: failed);
+    return BackupRun(backupId: state.backupId!, newSet: newSet && !rebase, changes: changes,
+        bytes: bytes, destinations: ok, failed: failed, rebased: rebase);
   }
 
   Future<void> _small(Directory dir, String name, List<int> plain) async {

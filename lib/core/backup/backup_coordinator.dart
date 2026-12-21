@@ -34,7 +34,13 @@ class BackupSpace {
     this.extras,
     this.exclude = const {},
     this.accountKey,
+    this.hasData,
   });
+
+  /// Whether the account holds anything worth a copy (null: always). After
+  /// a reset the automatic backup waits for it: an empty account is never
+  /// written as the newest copy, above the ones that hold the data.
+  final Future<bool> Function()? hasData;
 
   /// The account's backup key (Personal user / business owner), fetched
   /// from the FYONA server after sign-in and cached: it wraps this space's
@@ -85,7 +91,25 @@ class BackupSetList {
 
 class BackupSetInfo {
   BackupSetInfo(
-      {required this.id, required this.local, required this.cloud, this.bytes = 0, this.updated, this.mediaComplete = true});
+      {required this.id,
+      required this.local,
+      required this.cloud,
+      this.bytes = 0,
+      this.updated,
+      this.mediaComplete = true,
+      this.live,
+      this.frozen = false});
+
+  /// The device that keeps this copy up to date by itself (null: a copy
+  /// from before 21-12, or one nobody updates any more).
+  final String? live;
+
+  /// No longer updated: a newer copy took over, or the account was reset
+  /// after it. It stays exactly as it is.
+  final bool frozen;
+
+  /// A device is still updating it.
+  bool get updating => live != null && !frozen;
 
   /// On FYONA SERVER: every picture of the set is there too (the data is
   /// restorable as soon as the set is listed; pictures may still be on
@@ -107,6 +131,24 @@ class BackupSetInfo {
     int g(int i) => int.parse(m.group(i)!);
     return DateTime.utc(g(1), g(2), g(3), g(4), g(5), g(6));
   }
+}
+
+/// One copy for the account (owner 21-12). Every device of the account
+/// keeps a copy of the same data up to date; FYONA SERVER shows ONE of
+/// them — the freshest — next to the copies nobody updates any more (the
+/// ones made by «create a new copy» before, or kept before a reset), which
+/// all stay. Nothing is deleted: the others are simply not listed twice.
+List<BackupSetInfo> oneUpdatingCopy(List<BackupSetInfo> sets) {
+  BackupSetInfo? freshest;
+  for (final s in sets) {
+    if (!s.cloud || !s.updating) continue;
+    final a = s.updated ?? s.startedAt, b = freshest?.updated ?? freshest?.startedAt;
+    if (freshest == null || (a != null && (b == null || a.isAfter(b)))) freshest = s;
+  }
+  return [
+    for (final s in sets)
+      if (!s.cloud || !s.updating || identical(s, freshest)) s,
+  ];
 }
 
 /// (stage, 0..1) of a long backup operation, for a percentage on screen.
@@ -253,6 +295,22 @@ class BackupCoordinator {
   Future<BackupStatus> runNow(BackupSpace space, {bool force = false}) => _lock(space.id).synchronized(() async {
         final m = await _load(space.id);
         if (m['enabled'] != true && !force) return BackupStatus(m);
+        // After a reset the automatic copy waits until the account holds
+        // something again (owner 21-12: the emptied account was written as
+        // the newest copy, above the ones that held the data).
+        if (m['after_reset'] == true) {
+          var has = true;
+          if (!force && space.hasData != null) {
+            try {
+              has = await space.hasData!();
+            } catch (_) {
+              has = false;
+            }
+          }
+          if (!has) return BackupStatus(m);
+          m.remove('after_reset');
+          await _save(space.id, m);
+        }
         final key = await _key(space.id);
         if (key == null || m['wrapped'] == null) {
           m['last_error'] = 'key_missing';
@@ -282,6 +340,10 @@ class BackupCoordinator {
           extras: space.extras == null ? null : await space.extras!(),
         ));
         m['state'] = r.state;
+        // The copy this device keeps up to date says so (FYONA SERVER then
+        // shows one such copy for the account, the freshest).
+        final now = r.backupId ?? (r.state['id'] as String?);
+        if (r.error == null && now != null) await _markLive(sets, now);
         // New data since the file in the FYONA folder was written: the
         // schedule refreshes that file too (see [start]).
         if (r.error == null && (r.changes > 0 || r.newSet)) m['device_dirty'] = true;
@@ -313,6 +375,8 @@ class BackupCoordinator {
     final cloud = CloudBackupDestination(remote, temp: Directory('${sets.parent.path}/tmp'));
     try {
       await BackupMirror(cloud).push(Directory('${sets.path}/$backupId'), backupId, mine);
+      await _pruneRemote(remote, Directory('${sets.path}/$backupId'), backupId, mine);
+      await _sendFrozen(cloud, m, sent);
       m['cloud_ok'] = DateTime.now().millisecondsSinceEpoch;
       m.remove('cloud_error');
       // FYONA SERVER keeps its copies until the user deletes them there
@@ -327,6 +391,83 @@ class BackupCoordinator {
       sent[backupId] = mine;
       m['sent'] = sent;
       await _save(space.id, m);
+    }
+  }
+
+  /// `live.<this device>` in the set this device keeps up to date.
+  Future<void> _markLive(Directory sets, String backupId) async {
+    try {
+      final dir = Directory('${sets.path}/$backupId');
+      if (!await dir.exists() || File('${dir.path}/$backupFrozenMark').existsSync()) return;
+      final f = File('${dir.path}/$backupLiveMark${await _deviceTag()}');
+      if (!await f.exists()) await f.writeAsString('1', flush: true);
+    } catch (_) {}
+  }
+
+  static const _tagKey = 'bk2-device-tag';
+
+  /// A name for this device among the account's devices (nothing personal).
+  Future<String> _deviceTag() async {
+    final sp = await SharedPreferences.getInstance();
+    var tag = sp.getString(_tagKey);
+    if (tag == null || !RegExp(r'^[a-z0-9]{8,16}$').hasMatch(tag)) {
+      tag = MediaStore.shaHex(await BackupKeys.keyBytes(await BackupKeys.newKey())).substring(0, 12);
+      await sp.setString(_tagKey, tag);
+    }
+    return tag;
+  }
+
+  /// The copy [backupId] is no longer updated by this device: it is marked
+  /// so here and, when it is there, on FYONA SERVER (at the next upload).
+  Future<void> _freeze(Map<String, dynamic> m, String id, String? backupId) async {
+    if (backupId == null) return;
+    try {
+      final dir = Directory('${(await _sets(id)).path}/$backupId');
+      if (await dir.exists()) await File('${dir.path}/$backupFrozenMark').writeAsString('1', flush: true);
+    } catch (_) {}
+    final sent = (m['sent'] as Map?)?[backupId] as Map?;
+    if (sent == null || sent['manifest.enc'] == null) return; // never reached the server
+    m['freeze'] = {...((m['freeze'] as List?) ?? const []).map((e) => '$e'), backupId}.toList();
+  }
+
+  Future<void> _sendFrozen(CloudBackupDestination cloud, Map<String, dynamic> m, Map<String, dynamic> sent) async {
+    final waiting = [for (final e in (m['freeze'] as List?) ?? const []) '$e'];
+    if (waiting.isEmpty) return;
+    final left = <String>[];
+    for (final id in waiting) {
+      try {
+        await cloud.put(id, backupFrozenMark, Uint8List.fromList(const [0x31]));
+      } catch (_) {
+        left.add(id);
+      }
+    }
+    if (left.isEmpty) {
+      m.remove('freeze');
+    } else {
+      m['freeze'] = left;
+    }
+  }
+
+  /// Record parts FYONA SERVER still holds of this copy although a fresh
+  /// snapshot replaced them on the device: removed there too, so the copy
+  /// keeps its real size. Never its key, manifest, pictures or markers, and
+  /// never anything when the copy's folder is not on this device.
+  Future<void> _pruneRemote(BackupRemote remote, Directory setDir, String backupId, Map<String, String> mine) async {
+    if (remote is! PartDeletingRemote || !await setDir.exists()) return;
+    if (!File('${setDir.path}/manifest.enc').existsSync()) return;
+    final gone = [
+      for (final name in mine.keys)
+        if (!backupKeptPart(name) && !File('${setDir.path}/$name').existsSync()) name,
+    ];
+    if (gone.isEmpty) return;
+    try {
+      for (var i = 0; i < gone.length; i += 200) {
+        final group = gone.sublist(i, i + 200 > gone.length ? gone.length : i + 200);
+        await (remote as PartDeletingRemote).deleteParts(backupId, group);
+        group.forEach(mine.remove);
+      }
+    } catch (_) {
+      // An older server, or offline: tried again with the next upload.
     }
   }
 
@@ -405,10 +546,14 @@ class BackupCoordinator {
     final cloud = <String, int>{};
     final updated = <String, DateTime>{};
     final media = <String, bool>{};
+    final live = <String, String>{};
+    final frozen = <String>{};
     for (final b in rows ?? const <Map<String, dynamic>>[]) {
       if (b['complete'] != true) continue;
       cloud['${b['backup_id']}'] = (b['bytes'] as num?)?.toInt() ?? 0;
       media['${b['backup_id']}'] = b['media_complete'] != false;
+      if (b['live'] is String && '${b['live']}'.isNotEmpty) live['${b['backup_id']}'] = '${b['live']}';
+      if (b['frozen'] == true) frozen.add('${b['backup_id']}');
       final u = DateTime.tryParse('${b['updated'] ?? ''}');
       if (u != null) updated['${b['backup_id']}'] = u.toLocal();
     }
@@ -422,7 +567,9 @@ class BackupCoordinator {
               cloud: cloud.containsKey(id),
               bytes: cloud[id] ?? 0,
               updated: updated[id],
-              mediaComplete: media[id] ?? true),
+              mediaComplete: media[id] ?? true,
+              live: live[id],
+              frozen: frozen.contains(id)),
       ],
       cloudError: remote == null || cachedOnly ? null : error,
       cachedAt: cachedAt,
@@ -457,7 +604,7 @@ class BackupCoordinator {
         'at': DateTime.now().toUtc().toIso8601String(),
         'rows': [
           for (final b in rows)
-            {for (final k in const ['backup_id', 'complete', 'bytes', 'media_complete', 'updated']) k: b[k]},
+            {for (final k in const ['backup_id', 'complete', 'bytes', 'media_complete', 'updated', 'live', 'frozen']) k: b[k]},
         ],
       }));
     } catch (_) {}
@@ -829,10 +976,10 @@ class BackupCoordinator {
       'FYONA-${space.section == MediaSection.business ? 'Business' : 'Personal'}-'
       '${space.id.codeUnits.fold<int>(7, (a, b) => (a * 31 + b) & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
 
-  /// With automatic backup on, the newest file in the FYONA folder follows
-  /// the data: once something changed and [deviceEvery] passed since the
-  /// last file, a fresh file replaces the oldest (3 are kept). Off: only
-  /// "Back up now" writes a file.
+  /// With automatic backup on, the file in the FYONA folder follows the
+  /// data: once something changed and [deviceEvery] passed since it was
+  /// written, the same file is written again with the new data. Off: only
+  /// "Back up now" updates it.
   Future<DeviceBackupFile?> refreshDeviceFile(BackupSpace space, {DateTime? now}) async {
     final m = await _load(space.id);
     if (m['enabled'] != true || m['device'] == false || m['device_dirty'] != true || m['last_error'] != null) return null;
@@ -872,12 +1019,15 @@ class BackupCoordinator {
     final root = await _sets(space.id);
     final t = DateTime.now();
     String two(int n) => n.toString().padLeft(2, '0');
-    final name = '${devicePrefix(space)}-${t.year}${two(t.month)}${two(t.day)}-${two(t.hour)}${two(t.minute)}${two(t.second)}.$backupPackExtension';
+    // One copy keeps its name (owner 21-12): the update goes into the same
+    // file — only its data, size and time change. A new name is a new copy.
+    final name = newest?.name ??
+        '${devicePrefix(space)}-${t.year}${two(t.month)}${two(t.day)}-${two(t.hour)}${two(t.minute)}${two(t.second)}.$backupPackExtension';
     final tmp = File('${root.parent.path}/out/$name');
     try {
       await exportToFile(space, set, tmp, onProgress: onProgress);
       final size = await tmp.length();
-      await DeviceBackupFolder.save(tmp, name);
+      await DeviceBackupFolder.save(tmp, name, replacing: newest);
       // Said to be saved only once the file is really in the folder, whole
       // (owner, 30-11: a new copy was announced and no file was there).
       final written = (await deviceFiles(space)).where((f) => f.name == name).firstOrNull;
@@ -915,8 +1065,26 @@ class BackupCoordinator {
   /// the copies from before stay as they are).
   Future<void> startNewSet(String id) => _lock(id).synchronized(() async {
         final m = await _load(id);
+        await _freeze(m, id, (m['state'] as Map?)?['id'] as String?);
         (m['state'] as Map?)?.remove('id');
         m.remove('device_latest');
+        await _save(id, m);
+      });
+
+  /// The account was reset — by this device or, told by the server, by
+  /// another one (owner 21-12: a restore brought back only empty branches).
+  /// Called BEFORE this device's copy is emptied and again after it: every
+  /// copy made so far, here and on FYONA SERVER, stays exactly as it is —
+  /// the emptying is never written into it, and the file in the FYONA
+  /// folder is never replaced. The next copy is a new one, and it waits
+  /// until the account holds something again.
+  Future<void> accountWasReset(String id) => _lock(id).synchronized(() async {
+        final m = await _load(id);
+        await _freeze(m, id, (m['state'] as Map?)?['id'] as String?);
+        (m['state'] as Map?)?.remove('id');
+        m.remove('device_latest');
+        m.remove('device_dirty');
+        m['after_reset'] = true;
         await _save(id, m);
       });
 

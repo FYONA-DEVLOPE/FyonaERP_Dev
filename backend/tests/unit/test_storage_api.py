@@ -355,3 +355,54 @@ def test_relay_upload_answers_502_when_storage_drops_the_connection(monkeypatch)
                    headers={"x-relay-url": url, "content-type": "video/mp4"})
     assert r.status_code == 502, r.text
     assert r.json()["detail"]["code"] == "storage_unreachable"
+
+
+def test_one_copy_markers_and_replaced_parts(monkeypatch):
+    """Owner 21-12: the list says which device keeps a copy up to date and
+    whether it stopped; record parts a fresh snapshot replaced can go, the
+    copy's key, manifest, pictures and markers never."""
+    import asyncio
+
+    rows = [
+        ("t/o/b/bk-20261221-100000-aaaaaa/manifest.enc", 10, "2026-12-21T10:00:00.000Z"),
+        ("t/o/b/bk-20261221-100000-aaaaaa/live.pc0000000001", 1, "2026-12-21T10:00:00.000Z"),
+        ("t/o/b/bk-20261221-090000-bbbbbb/manifest.enc", 10, "2026-12-21T09:00:00.000Z"),
+        ("t/o/b/bk-20261221-090000-bbbbbb/live.pc0000000001", 1, "2026-12-21T09:00:00.000Z"),
+        ("t/o/b/bk-20261221-090000-bbbbbb/frozen", 1, "2026-12-21T09:30:00.000Z"),
+        ("t/o/b/bk-20261201-090000-cccccc/manifest.enc", 10, "2026-12-01T09:00:00.000Z"),
+    ]
+
+    async def fake_list(cfg, prefix, limit=1_000_000):
+        return rows
+
+    monkeypatch.setattr(r2, "list_objects", fake_list)
+    monkeypatch.setattr(storage, "_cfg", lambda: FAKE)
+    out = {b["backup_id"]: b for b in asyncio.run(storage._list_backups("o"))["data"]["backups"]}
+    assert out["bk-20261221-100000-aaaaaa"]["live"] == "pc0000000001"
+    assert "frozen" not in out["bk-20261221-100000-aaaaaa"]
+    assert out["bk-20261221-090000-bbbbbb"]["frozen"] is True
+    assert "live" not in out["bk-20261201-090000-cccccc"]          # a copy from before: shown as it was
+
+    gone = []
+
+    async def fake_delete_many(cfg, keys):
+        gone.extend(keys)
+        return len(keys)
+
+    monkeypatch.setattr(r2, "delete_many", fake_delete_many)
+    user = uuid4()
+    c = _app(user, monkeypatch=monkeypatch)
+    r = c.post("/api/v1/storage/delete-parts", json={"backup_id": "bk-20261221-100000-aaaaaa",
+                                                       "parts": ["s.fybk", "d-0-5.fybk"]})
+    assert r.status_code == 200, r.text
+    assert gone == [f"t/u_{user.hex}/b/bk-20261221-100000-aaaaaa/s.fybk",
+                    f"t/u_{user.hex}/b/bk-20261221-100000-aaaaaa/d-0-5.fybk"]
+    for kept in ("manifest.enc", "key.json", "m-" + "a" * 64 + ".fybk", "frozen", "live.x", "media.done"):
+        r = c.post("/api/v1/storage/delete-parts", json={"backup_id": "bk-20261221-100000-aaaaaa", "parts": [kept]})
+        assert r.status_code == 422, kept
+    assert c.post("/api/v1/storage/delete-parts", json={"backup_id": "../x", "parts": ["s.fybk"]}).status_code == 422
+    # Business: the owner only, like every backup call.
+    org = uuid4()
+    emp = _app(uuid4(), org, owner=False, monkeypatch=monkeypatch)
+    assert emp.post("/api/v1/business-storage/delete-parts",
+                    json={"backup_id": "bk-20261221-100000-aaaaaa", "parts": ["s.fybk"]}).status_code == 403

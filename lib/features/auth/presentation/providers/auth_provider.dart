@@ -2,6 +2,7 @@ import 'dart:async';
 import '../../../../core/utils/server_image_url.dart';
 import 'dart:convert';
 
+import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:fyona_flutter/core/services/fcm_service.dart';
@@ -248,6 +249,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
         token = hasSession ? await _localDataSource.getAccessToken() : null;
         savedMode = hasSession ? await _localDataSource.getUsageMode() : null;
         cachedUser = hasSession ? await _localDataSource.getUser() : null;
+      } on MissingPluginException {
+        // No storage on this platform at all (never a locked phone): there
+        // is nothing to wait for — the old path below answers.
+        rethrow;
       } catch (_) {
         _retrySessionLater();
         return;
@@ -350,6 +355,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
       // network at start) never erases the sign-in.
       state = state.copyWith(status: AuthStatus.unauthenticated);
       _retrySessionLater();
+    } on MissingPluginException {
+      if (mounted) state = state.copyWith(status: AuthStatus.unauthenticated);
     } catch (_) {
       _retrySessionLater();
     }

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fyona_flutter/core/security/device_identity.dart';
 import 'package:fyona_flutter/features/branches/data/branch_scope.dart';
@@ -123,4 +124,50 @@ void main() {
     expect(find.byKey(const Key('business_reset_restart')), findsOneWidget);
     expect(find.text('Restart the app'), findsOneWidget);
   });
+
+  // Owner 21-12: the restart button looked cut on the phone.
+  for (final scale in [1.0, 1.3, 1.6]) {
+    testWidgets('the restart button shows whole — its words inside it, itself inside the notice (text x$scale)',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 568); // the smallest phone
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        locale: const Locale('ar'),
+        supportedLocales: const [Locale('ar'), Locale('en')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+            child: Directionality(textDirection: TextDirection.rtl, child: child!)),
+        home: Scaffold(
+          body: BusinessResetDialog(
+            notice: BusinessResetNotice(
+              deviceName: 'iPhone',
+              deviceModel: 'iPhone14,2',
+              deviceOs: 'iOS 26.0.1',
+              at: DateTime(2026, 12, 21, 16, 38),
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      final button = find.byKey(const Key('business_reset_restart'));
+      await tester.ensureVisible(button);
+      await tester.pump();
+      final b = tester.getRect(button);
+      final words = tester.getRect(find.text('إعادة تشغيل التطبيق'));
+      final icon = tester.getRect(find.descendant(of: button, matching: find.byIcon(Icons.restart_alt_rounded)));
+      final card = tester.getRect(find.byType(Material).first);
+      expect(b.height, greaterThanOrEqualTo(54));
+      // The words and the icon sit inside the button with room around them.
+      for (final r in [words, icon]) {
+        expect(r.top >= b.top + 4 && r.bottom <= b.bottom - 4, isTrue, reason: 'x$scale $r in $b');
+        expect(r.left >= b.left + 8 && r.right <= b.right - 8, isTrue, reason: 'x$scale $r in $b');
+      }
+      // The whole button is inside the notice and the screen.
+      expect(b.left >= 0 && b.right <= 320 && b.bottom <= 568, isTrue, reason: '$b');
+      expect(card.contains(b.topLeft) && card.contains(b.bottomRight - const Offset(1, 1)), isTrue);
+    });
+  }
 }

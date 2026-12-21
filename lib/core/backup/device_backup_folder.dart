@@ -96,9 +96,15 @@ class DeviceBackupFolder {
     await File(file.uri).copy(into.path);
   }
 
-  /// Keeps [source] in the folder as [name].
-  static Future<void> save(File source, String name) async {
+  /// Keeps [source] in the folder as [name]. [replacing]: the file of that
+  /// very name being updated — on Android it makes room first (a second
+  /// file of one name would be saved as «name (1)»); elsewhere the new file
+  /// takes its place in one step.
+  static Future<void> save(File source, String name, {DeviceBackupFile? replacing}) async {
     if (_native) {
+      if (replacing != null && replacing.name == name) {
+        await _channel.invokeMethod<bool>('deleteUri', {'uri': replacing.uri});
+      }
       final ok = await _channel.invokeMethod<bool>('saveFileToDownloads',
           {'path': source.path, 'fileName': name, 'mimeType': 'application/octet-stream'});
       if (ok != true) throw const FileSystemException('save failed');

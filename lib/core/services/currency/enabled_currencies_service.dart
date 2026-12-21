@@ -21,7 +21,7 @@ const Map<String, List<String>> countryDefaultCurrencies = {
   'LB': ['USD', 'LBP'],
   'IQ': ['USD', 'IQD'],
   'SY': ['USD', 'SYP_NEW', 'SYP_OLD'],
-  'PS': ['USD', 'JOD'],
+  'PS': ['USD', 'JOD', 'PSS'],
   'EG': ['USD', 'EGP'],
   'TR': ['USD', 'TRY'],
   'MA': ['USD', 'MAD'],

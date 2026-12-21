@@ -209,7 +209,7 @@ List<pw.Widget> _paperHeader(InvoiceDoc doc, InvoiceDesignPreset d) {
           padding: const pw.EdgeInsets.all(10),
           decoration: pw.BoxDecoration(
             color: panel,
-            border: pw.Border.all(color: _c(0xFFE3DADD), width: 0.6),
+            border: pw.Border.all(color: _c(d.colorOf(InvoiceColorPart.borders)), width: 0.6),
             borderRadius: pw.BorderRadius.circular(6),
           ),
           child: pw.Column(
@@ -217,7 +217,7 @@ List<pw.Widget> _paperHeader(InvoiceDoc doc, InvoiceDesignPreset d) {
             children: [
               _tx(label,
                   style: pw.TextStyle(
-                      color: primary, fontWeight: pw.FontWeight.bold, fontSize: 10.5)),
+                      color: _c(d.colorOf(InvoiceColorPart.titles)), fontWeight: pw.FontWeight.bold, fontSize: 10.5)),
               pw.SizedBox(height: 5),
               ...lines,
             ],
@@ -268,13 +268,13 @@ List<pw.Widget> _paperHeader(InvoiceDoc doc, InvoiceDesignPreset d) {
                 padding:
                     const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: pw.BoxDecoration(
-                    color: _tint(primary, .10),
-                    border: pw.Border.all(color: _tint(primary, .45), width: 0.6),
+                    color: _tint(_c(d.colorOf(InvoiceColorPart.titles)), .10),
+                    border: pw.Border.all(color: _tint(_c(d.colorOf(InvoiceColorPart.titles)), .45), width: 0.6),
                     borderRadius: pw.BorderRadius.circular(5)),
                 child: _tx(doc.number,
                     textDirection: pw.TextDirection.ltr,
                     style: pw.TextStyle(
-                        color: primary, fontWeight: pw.FontWeight.bold, fontSize: 11)),
+                        color: _c(d.colorOf(InvoiceColorPart.titles)), fontWeight: pw.FontWeight.bold, fontSize: 11)),
               ),
           ],
         ),
@@ -343,9 +343,8 @@ List<pw.Widget> _paperHeader(InvoiceDoc doc, InvoiceDesignPreset d) {
 pw.Widget _paperTable(
     InvoiceDoc doc, InvoiceDesignPreset d, Map<String, Uint8List>? images) {
   final L = InvoiceLabels.current();
-  final primary = _c(d.primaryColor);
   return pw.Table(
-    border: pw.TableBorder.all(color: _c(0xFFE3DADD), width: 0.6),
+    border: pw.TableBorder.all(color: _c(d.colorOf(InvoiceColorPart.borders)), width: 0.6),
     columnWidths: {
       for (final e in _cols(const [0.5, 3.4, 1.0, 1.4, 1.0, 1.5]).asMap().entries)
         e.key: pw.FlexColumnWidth(e.value),
@@ -353,14 +352,14 @@ pw.Widget _paperTable(
     children: [
       pw.TableRow(
         repeat: true,
-        decoration: pw.BoxDecoration(color: primary),
+        decoration: pw.BoxDecoration(color: _c(d.colorOf(InvoiceColorPart.tableHead))),
         children: _cols([
-          _cell('#', head: true),
-          _cell(L.colProduct, head: true),
-          _cell(L.colQty, head: true),
-          _cell(L.colUnitPrice, head: true),
-          _cell(L.colDiscount, head: true),
-          _cell(L.colTotal, head: true),
+          _cell('#', head: true, headText: _c(d.colorOf(InvoiceColorPart.tableHeadText))),
+          _cell(L.colProduct, head: true, headText: _c(d.colorOf(InvoiceColorPart.tableHeadText))),
+          _cell(L.colQty, head: true, headText: _c(d.colorOf(InvoiceColorPart.tableHeadText))),
+          _cell(L.colUnitPrice, head: true, headText: _c(d.colorOf(InvoiceColorPart.tableHeadText))),
+          _cell(L.colDiscount, head: true, headText: _c(d.colorOf(InvoiceColorPart.tableHeadText))),
+          _cell(L.colTotal, head: true, headText: _c(d.colorOf(InvoiceColorPart.tableHeadText))),
         ]),
       ),
       for (var i = 0; i < doc.items.length; i++)
@@ -391,13 +390,13 @@ pw.Widget _paperTable(
   );
 }
 
-pw.Widget _cell(String t, {bool head = false, bool left = false}) =>
+pw.Widget _cell(String t, {bool head = false, bool left = false, PdfColor? headText}) =>
     pw.Padding(
       padding: const pw.EdgeInsets.symmetric(vertical: 6, horizontal: 3),
       child: _tx(t,
           textAlign: left ? pw.TextAlign.left : pw.TextAlign.center,
           style: pw.TextStyle(
-            color: head ? PdfColors.white : PdfColors.black,
+            color: head ? (headText ?? PdfColors.white) : PdfColors.black,
             fontWeight: head ? pw.FontWeight.bold : pw.FontWeight.normal,
             fontSize: 9.5,
           )),
@@ -405,7 +404,6 @@ pw.Widget _cell(String t, {bool head = false, bool left = false}) =>
 
 pw.Widget _paperTotalsAndSignature(InvoiceDoc doc, InvoiceDesignPreset d) {
   final L = InvoiceLabels.current();
-  final primary = _c(d.primaryColor);
   final text = _c(d.textColor);
   final secondary = _c(d.secondaryTextColor);
   final panel = _c(d.panelColor);
@@ -413,11 +411,11 @@ pw.Widget _paperTotalsAndSignature(InvoiceDoc doc, InvoiceDesignPreset d) {
   pw.Widget totRow(String label, String value,
       {bool strong = false, bool highlight = false, String currency = ''}) {
     final size = strong || highlight ? 11.0 : 9.5;
-    final color = highlight ? PdfColors.white : text;
+    final color = highlight ? _c(d.colorOf(InvoiceColorPart.totalText)) : text;
     final weight =
         (strong || highlight) ? pw.FontWeight.bold : pw.FontWeight.normal;
     return pw.Container(
-      color: highlight ? primary : null,
+      color: highlight ? _c(d.colorOf(InvoiceColorPart.total)) : null,
       padding: const pw.EdgeInsets.symmetric(vertical: 7, horizontal: 10),
       child: pw.Row(
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
@@ -458,7 +456,7 @@ pw.Widget _paperTotalsAndSignature(InvoiceDoc doc, InvoiceDesignPreset d) {
         child: pw.Column(children: [
           pw.Container(
             decoration: pw.BoxDecoration(
-                border: pw.Border.all(color: _c(0xFFE3DADD), width: 0.6),
+                border: pw.Border.all(color: _c(d.colorOf(InvoiceColorPart.borders)), width: 0.6),
                 borderRadius: pw.BorderRadius.circular(6)),
             child: pw.Column(children: [
               if (!doc.isReturn) ...[
@@ -483,7 +481,7 @@ pw.Widget _paperTotalsAndSignature(InvoiceDoc doc, InvoiceDesignPreset d) {
           pw.SizedBox(height: 8),
           pw.Container(
             decoration: pw.BoxDecoration(
-                border: pw.Border.all(color: _c(0xFFE3DADD), width: 0.6),
+                border: pw.Border.all(color: _c(d.colorOf(InvoiceColorPart.borders)), width: 0.6),
                 borderRadius: pw.BorderRadius.circular(6)),
             child: pw.Column(children: [
               pw.Container(
@@ -493,7 +491,7 @@ pw.Widget _paperTotalsAndSignature(InvoiceDoc doc, InvoiceDesignPreset d) {
                     const pw.EdgeInsets.symmetric(vertical: 6, horizontal: 10),
                 child: _tx(doc.isReturn ? L.returnDetails : L.paymentMethod,
                     style: pw.TextStyle(
-                        color: primary, fontWeight: pw.FontWeight.bold, fontSize: 10)),
+                        color: _c(d.colorOf(InvoiceColorPart.titles)), fontWeight: pw.FontWeight.bold, fontSize: 10)),
               ),
               if (!doc.isReturn) ...[
                 totRow(L.paid, _money(doc.paid),
@@ -527,7 +525,7 @@ pw.Widget _paperTotalsAndSignature(InvoiceDoc doc, InvoiceDesignPreset d) {
                 height: _sideBoxHeight,
                 padding: const pw.EdgeInsets.all(10),
                 decoration: pw.BoxDecoration(
-                    border: pw.Border.all(color: _c(0xFFE3DADD), width: 0.6),
+                    border: pw.Border.all(color: _c(d.colorOf(InvoiceColorPart.borders)), width: 0.6),
                     borderRadius: pw.BorderRadius.circular(6)),
                 child: pw.Row(children: [
                   pw.Expanded(
@@ -537,7 +535,7 @@ pw.Widget _paperTotalsAndSignature(InvoiceDoc doc, InvoiceDesignPreset d) {
                       children: [
                         _tx(L.viewInvoice,
                             style: pw.TextStyle(
-                                color: primary, fontWeight: pw.FontWeight.bold, fontSize: 10)),
+                                color: _c(d.colorOf(InvoiceColorPart.titles)), fontWeight: pw.FontWeight.bold, fontSize: 10)),
                         pw.SizedBox(height: 4),
                         _tx(L.scanHint,
                             style:
@@ -557,14 +555,14 @@ pw.Widget _paperTotalsAndSignature(InvoiceDoc doc, InvoiceDesignPreset d) {
                 constraints: const pw.BoxConstraints(minHeight: _sideBoxHeight),
                 padding: const pw.EdgeInsets.all(10),
                 decoration: pw.BoxDecoration(
-                    border: pw.Border.all(color: _c(0xFFE3DADD), width: 0.6),
+                    border: pw.Border.all(color: _c(d.colorOf(InvoiceColorPart.borders)), width: 0.6),
                     borderRadius: pw.BorderRadius.circular(6)),
                 child: pw.Column(
                     crossAxisAlignment: pw.CrossAxisAlignment.start,
                     children: [
                       _tx(L.notes,
                           style: pw.TextStyle(
-                              color: primary, fontWeight: pw.FontWeight.bold, fontSize: 10)),
+                              color: _c(d.colorOf(InvoiceColorPart.titles)), fontWeight: pw.FontWeight.bold, fontSize: 10)),
                       pw.SizedBox(height: 4),
                       _tx(doc.notes.isNotEmpty ? doc.notes : d.notesText,
                           style:
@@ -593,18 +591,17 @@ pw.Widget _paperFooter(pw.Context ctx, InvoiceDesignPreset d) {
   final primary = _c(d.primaryColor);
   final secondary = _c(d.secondaryTextColor);
   final panel = _c(d.panelColor);
-  final line = _c(0xFFE3DADD);
+  final line = _c(d.colorOf(InvoiceColorPart.borders));
   final last = ctx.pageNumber == ctx.pagesCount;
   const gap = 12.0;
-  final bodyH = 58.0 * d.signatureBoxScale;
+  const bodyH = 58.0; // the boxes keep their size (owner 21-12)
   final boxW = (PdfPageFormat.a4.width - 48 - gap) / 2;
 
   pw.Widget voucher(String label, Uint8List? bytes, double rx, double ry,
       double rw,
       {bool signLine = false}) {
-    final imgW = (boxW * 0.5 * rw).clamp(10.0, boxW - 8).toDouble();
-    final left = (boxW * rx).clamp(4.0, boxW - imgW - 4).toDouble();
-    final top = (bodyH * ry).clamp(2.0, bodyH - 16).toDouble();
+    final r = invoiceSignatureRect(boxW, bodyH, rx, ry, rw);
+    final imgW = r.width, left = r.left, top = r.top;
     return pw.Container(
       width: boxW,
       decoration: pw.BoxDecoration(
@@ -622,7 +619,7 @@ pw.Widget _paperFooter(pw.Context ctx, InvoiceDesignPreset d) {
             padding: const pw.EdgeInsets.symmetric(vertical: 4, horizontal: 10),
             child: _tx(label,
                 style: pw.TextStyle(
-                    color: primary, fontWeight: pw.FontWeight.bold, fontSize: 9.5)),
+                    color: _c(d.colorOf(InvoiceColorPart.titles)), fontWeight: pw.FontWeight.bold, fontSize: 9.5)),
           ),
           pw.SizedBox(
             height: bodyH,
@@ -640,7 +637,7 @@ pw.Widget _paperFooter(pw.Context ctx, InvoiceDesignPreset d) {
                   top: top,
                   child: pw.Image(pw.MemoryImage(bytes),
                       width: imgW,
-                      height: bodyH - top - 2,
+                      height: r.height,
                       fit: pw.BoxFit.contain,
                       alignment: pw.Alignment.topLeft),
                 ),
@@ -753,7 +750,7 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
   final title = doc.titleFor(d);
   final baseFont = narrow ? 8.0 : 8.5;
   final L = InvoiceLabels.current();
-  final line = _c(0xFFD9D0D3);
+  final line = _c(d.colorOf(InvoiceColorPart.borders));
 
   // ── Items: a real table — المنتج · الكمية · السعر · الإجمالي — in the
   // direction of the language. Every value stays on ONE line inside its
@@ -775,7 +772,7 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
         child: _fitted(_tx(t.trim().isEmpty ? '-' : t,
               textDirection: dir,
               style: pw.TextStyle(
-                  color: head ? PdfColors.white : text,
+                  color: head ? _c(d.colorOf(InvoiceColorPart.tableHeadText)) : text,
                   fontWeight:
                       head || bold ? pw.FontWeight.bold : pw.FontWeight.normal,
                   fontSize: baseFont)),
@@ -803,7 +800,7 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
     },
     children: [
       pw.TableRow(
-        decoration: pw.BoxDecoration(color: primary),
+        decoration: pw.BoxDecoration(color: _c(d.colorOf(InvoiceColorPart.tableHead))),
         children: _cols([
           fit(L.colProduct, head: true),
           fit(L.colQty, head: true),
@@ -875,7 +872,7 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
 
   pw.Widget divider() => pw.Container(
       height: 0.6,
-      color: _c(0xFFE3DADD),
+      color: _c(d.colorOf(InvoiceColorPart.borders)),
       margin: const pw.EdgeInsets.symmetric(vertical: 4));
 
   return [
@@ -912,7 +909,7 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
                   style: pw.TextStyle(color: secondary, fontSize: 8))),
           _tx(title,
               style: pw.TextStyle(
-                  color: primary, fontWeight: pw.FontWeight.bold, fontSize: 13)),
+                  color: _c(d.colorOf(InvoiceColorPart.titles)), fontWeight: pw.FontWeight.bold, fontSize: 13)),
         ],
       ),
       divider(),
@@ -950,7 +947,7 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
               ],
             ],
             pw.Container(
-              color: primary,
+              color: _c(d.colorOf(InvoiceColorPart.total)),
               padding:
                   const pw.EdgeInsets.symmetric(vertical: 6, horizontal: 7),
               child: pw.Row(
@@ -958,7 +955,7 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
                 children: [
                   _tx(doc.isReturn ? L.returnValue : L.grandTotal,
                       style: pw.TextStyle(
-                          color: PdfColors.white,
+                          color: _c(d.colorOf(InvoiceColorPart.totalText)),
                           fontWeight: pw.FontWeight.bold,
                           fontSize: baseFont + 2)),
                   pw.SizedBox(width: 6),
@@ -968,7 +965,7 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
                         text: pw.TextSpan(
                           text: _money(doc.total),
                           style: pw.TextStyle(
-                              color: PdfColors.white,
+                              color: _c(d.colorOf(InvoiceColorPart.totalText)),
                               fontWeight: pw.FontWeight.bold,
                               fontSize: baseFont + 3.5),
                           children: [
@@ -976,7 +973,7 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
                               pw.TextSpan(
                                   text: ' ${doc.currencyName}',
                                   style: pw.TextStyle(
-                                      color: PdfColors.white,
+                                      color: _c(d.colorOf(InvoiceColorPart.totalText)),
                                       fontWeight: pw.FontWeight.normal,
                                       fontSize: baseFont)),
                           ],
@@ -1001,13 +998,13 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
             pw.Container(
               decoration: pw.BoxDecoration(
                   border: pw.Border(
-                      bottom: pw.BorderSide(color: primary, width: 1))),
+                      bottom: pw.BorderSide(color: _c(d.colorOf(InvoiceColorPart.titles)), width: 1))),
               padding:
                   const pw.EdgeInsets.symmetric(vertical: 3.5, horizontal: 7),
               child: pw.Center(
                 child: _tx(doc.isReturn ? L.returnDetails : L.paymentMethod,
                     style: pw.TextStyle(
-                        color: primary,
+                        color: _c(d.colorOf(InvoiceColorPart.titles)),
                         fontWeight: pw.FontWeight.bold,
                         fontSize: baseFont + .5)),
               ),
@@ -1019,7 +1016,7 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
               row(L.remaining, _money(doc.balance),
                   currency: doc.currencyName,
                   strong: doc.balance > 0,
-                  color: d.primaryColor,
+                  color: d.colorOf(InvoiceColorPart.titles),
                   pad: 7),
             ] else ...[
               if (doc.originalInvoice.isNotEmpty)
@@ -1051,7 +1048,7 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
             children: [
               _tx(L.notes,
                   style: pw.TextStyle(
-                      color: primary, fontWeight: pw.FontWeight.bold, fontSize: baseFont + .5)),
+                      color: _c(d.colorOf(InvoiceColorPart.titles)), fontWeight: pw.FontWeight.bold, fontSize: baseFont + .5)),
               pw.SizedBox(height: 2),
               _tx(d.receiptNote(doc.notes, isReturn: doc.isReturn),
                   style: pw.TextStyle(color: text, fontSize: baseFont - .5)),

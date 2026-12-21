@@ -451,3 +451,72 @@ async def test_a_restored_backup_gives_every_other_device_a_fresh_full_copy(engi
         assert [i["kind"] for i in copy] == ["snapshot"]
         await relay.snapshot_applied(conn, org=org, user=owner, replica_id=computer)
         assert (await relay.pull(conn, org=org, user=owner, replica_id=computer))["resync_required"] is False
+
+
+@pytest.mark.asyncio
+async def test_an_employee_who_joins_while_the_merchant_is_away_gets_the_store_on_his_return(engine):
+    """Owner 21-12: the employee accepted the invitation while the merchant's
+    phone was offline and saw an empty store. The request for the store's
+    copy waits on the relay for as long as it takes; the merchant's phones
+    are woken once for it (never again for the repeats of the waiting
+    device); the copy reaches the employee the moment the merchant is back."""
+    import json
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from app.domain.entities.branch_entities import BranchMember
+
+    org, owner, branch, _ = await _seed(engine, f"relay-{uuid4().hex[:20]}@example.test")
+    _, worker, _, _ = await _seed(engine, f"relay-w-{uuid4().hex[:18]}@example.test")
+    await _ready(engine)
+    shop, staff = uuid4(), uuid4()
+    long_ago = datetime.now(timezone.utc) - timedelta(days=20)
+    async with engine.begin() as conn:
+        await relay.register(conn, org=org, user=owner, session=None, replica_id=shop)
+    # The merchant goes offline; the employee accepts and enters the store.
+    async with async_sessionmaker(engine, expire_on_commit=False).begin() as db:
+        db.add(BranchMember(organization_id=org, user_id=worker, status="active",
+                            all_branches=False, branch_ids=json.dumps([str(branch)])))
+    async with engine.begin() as conn:
+        joined = await relay.register(conn, org=org, user=worker, session=None, replica_id=staff)
+        assert joined["resync_required"] is True
+        first = await relay.request_snapshot(conn, org=org, user=worker, replica_id=staff,
+                                             now=long_ago)
+        assert first["requested"] and first.get("asked") is True
+        # The waiting phone asks again after every sync: nothing new is
+        # queued and nobody is woken again.
+        for _ in range(5):
+            again = await relay.request_snapshot(conn, org=org, user=worker, replica_id=staff)
+            assert again["requested"] and "asked" not in again
+        waiting = await relay.pull(conn, org=org, user=worker, replica_id=staff)
+        assert waiting["items"] == [] and waiting["resync_required"] is True
+        # Twenty days later nothing has been thrown away by the clean-up.
+        await relay.purge_expired(conn)
+        # The merchant opens his phone: the one request is there, for the
+        # employee's branches only.
+        got = (await relay.pull(conn, org=org, user=owner, replica_id=shop))["items"]
+        assert [i["kind"] for i in got] == ["snapshot_request"]
+        import base64
+        payload = got[0]["payload"]
+        asked_for = json.loads(base64.b64decode(payload) if isinstance(payload, str) else payload)
+        assert asked_for == {"replica_id": str(staff), "branch_ids": [str(branch)]}
+        assert await relay.serve_snapshot(conn, org=org, user=owner, replica_id=shop,
+                                          target=staff, payload={"rows": ["cash", "banks"]})
+        await relay.ack(conn, org=org, user=owner, replica_id=shop, op_ids=[UUID(str(got[0]["id"]))])
+        arrived = (await relay.pull(conn, org=org, user=worker, replica_id=staff))["items"]
+        assert [i["kind"] for i in arrived] == ["snapshot"]
+        await relay.snapshot_applied(conn, org=org, user=worker, replica_id=staff)
+        await relay.ack(conn, org=org, user=worker, replica_id=staff,
+                        op_ids=[UUID(str(arrived[0]["id"]))])
+        after = await relay.pull(conn, org=org, user=worker, replica_id=staff)
+        assert after["items"] == [] and after["resync_required"] is False
+        # What the merchant records from now on reaches the employee.
+        await relay.push(conn, org=org, user=owner, replica_id=shop, items=[_op(branch, "sale")])
+        assert [i["kind"] for i in (await relay.pull(conn, org=org, user=worker,
+                                                     replica_id=staff))["items"]] == ["ops"]
+
+
+def test_the_wake_push_waits_for_a_phone_that_is_off():
+    from app.domain.services import push_service
+
+    message = push_service._wake_message("token")
+    assert message.android.ttl >= 3 * 24 * 3600 and message.android.collapse_key == "sync_wake"
+    assert int(message.apns.headers["apns-expiration"]) > datetime.now(timezone.utc).timestamp() + 2 * 24 * 3600

@@ -125,10 +125,13 @@ Future<BackupSpace?> resolveBackupSpace(BackupRead read, BackupKind kind) async 
     final key = await const SecureDirectoryKeys().read(scope.workspace.storageId);
     if (key == null) return null;
     return BackupSpace(
-      id: 'b-${scope.workspace.storageId.substring(0, 20)}',
+      id: businessBackupSpaceId(scope),
       section: MediaSection.business,
       dbPath: DirectoryDatabase.filePath(await businessDirectoryRoot(), scope.workspace),
       dbKeyHex: key,
+      // After a reset: no automatic copy of the emptied account.
+      hasData: () async =>
+          (await read(directoryPilotStoreProvider).withSync(scope, (db) => db.branchesWithActivity())).isNotEmpty,
       // With every run: the account's branches (id + name, so a restore after
       // a reset brings them back) and the Business Sara conversation.
       extras: () => businessBackupExtras(read),
@@ -137,6 +140,19 @@ Future<BackupSpace?> resolveBackupSpace(BackupRead read, BackupKind kind) async 
   } catch (_) {
     return null;
   }
+}
+
+/// The backup space of a Business workspace on this device.
+String businessBackupSpaceId(DirectoryAccess scope) => 'b-${scope.workspace.storageId.substring(0, 20)}';
+
+/// The Business account was reset (by this device or another): told to the
+/// backup BEFORE this device's copy is emptied and again after, so no copy
+/// made so far is ever touched by the emptying (owner 21-12). Never throws.
+Future<void> businessBackupAccountReset(BackupRead read, DirectoryAccess? scope) async {
+  if (scope == null || scope.member) return;
+  try {
+    await read(backupCoordinatorProvider).accountWasReset(businessBackupSpaceId(scope));
+  } catch (_) {}
 }
 
 /// Starts the background schedule (every 2 minutes; disabled spaces are

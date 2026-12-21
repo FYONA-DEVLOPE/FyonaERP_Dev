@@ -1,4 +1,5 @@
 import 'package:fyona_flutter/core/desktop/desk_keys.dart';
+import '../widgets/desk_account_box.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -145,6 +146,10 @@ class _DesktopPlanPageState extends ConsumerState<DesktopPlanPage> {
                           final side = Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              // Owner 21-12: the merchant's own details,
+                              // each copied with a click.
+                              const DeskAccountBox(),
+                              const SizedBox(height: 18),
                               _EmploymentCard(
                                 pending: pendingInvites,
                                 // Owner 13-12: hiring has its own screen,
