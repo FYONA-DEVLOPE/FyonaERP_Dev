@@ -23,9 +23,10 @@ class BalanceCardData {
 /// the ones waiting at the sides are graphite, tilted and lower; while a
 /// card slides its colour blends with the movement.
 class BalanceCards extends StatefulWidget {
-  const BalanceCards({super.key, required this.cards, this.pendingLabel = ''});
+  const BalanceCards({super.key, required this.cards, this.pendingLabel = '', this.debtLabel = ''});
   final List<BalanceCardData> cards;
   final String pendingLabel;
+  final String debtLabel;
   @override
   State<BalanceCards> createState() => _BalanceCardsState();
 }
@@ -83,7 +84,7 @@ class _BalanceCardsState extends State<BalanceCards> {
                     onTap: i == _active
                         ? null
                         : () => _c.animateToPage(i, duration: const Duration(milliseconds: 400), curve: Curves.easeOutCubic),
-                    child: _Card(data: cards[i], focus: focus, pendingLabel: widget.pendingLabel),
+                    child: _Card(data: cards[i], focus: focus, pendingLabel: widget.pendingLabel, debtLabel: widget.debtLabel),
                   ),
                 ),
               ),
@@ -111,10 +112,11 @@ class _BalanceCardsState extends State<BalanceCards> {
 }
 
 class _Card extends StatelessWidget {
-  const _Card({required this.data, required this.focus, required this.pendingLabel});
+  const _Card({required this.data, required this.focus, required this.pendingLabel, this.debtLabel = ''});
   final BalanceCardData data;
   final double focus;
   final String pendingLabel;
+  final String debtLabel;
 
   Widget _dc(double s, double a) => Container(
         width: s,
@@ -184,8 +186,9 @@ class _Card extends StatelessWidget {
                     ),
                 ]),
                 const Spacer(),
-                Text(data.currencyName, maxLines: 1, overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: Colors.white.withAlpha(215), fontSize: 12.5, fontWeight: FontWeight.w700)),
+                // Below zero after a deduction = a debt, covered by the next money in.
+                Text(data.available < 0 && debtLabel.isNotEmpty ? '${data.currencyName} · $debtLabel' : data.currencyName, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: data.available < 0 ? const Color(0xFFFFD0D0) : Colors.white.withAlpha(215), fontSize: 12.5, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 2),
                 SizedBox(
                   height: 32,

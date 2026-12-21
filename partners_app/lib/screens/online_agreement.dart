@@ -24,19 +24,21 @@ import '../widgets/ui.dart';
 ///
 /// The term (one year) and the payout limit (70 $) are set by the server.
 
-const agreementPageAsset = 'assets/images/agreement_online.png';
+/// The agreement's two pages (owner 21-12b: the new two-page agreement).
+const agreementPageAssets = ['assets/images/agreement_p1.png', 'assets/images/agreement_p2.png'];
 
-/// The contract page in PDF points (A4). Every position below was read from
-/// the owner's document: the label each value follows and the line it sits on.
+/// A page in PDF points (A4). Every position below was read from the
+/// owner's document: the label each value follows and the line it sits on.
 const _pageW = 595.276;
 const _ink = Color(0xFF1C1C1C);
 const _signInk = Color(0xFF12204D);
 
-/// Where the signature goes: on the «التوقيع» line, beside the fingerprint box.
-const agreementSignRect = Rect.fromLTWH(46, 731, 106, 49);
+/// Where the signature goes on page 2: across the «التوقيع» line of the
+/// marketer's box (the fingerprint box under it is not used online).
+const agreementSignRect = Rect.fromLTWH(62, 619, 172, 79.5);
 
 /// The pad has the same shape as the place on the page.
-const signatureAspect = 106 / 49;
+const signatureAspect = 172 / 79.5;
 
 class AgreementData {
   const AgreementData({
@@ -50,8 +52,16 @@ class AgreementData {
     this.idNumber = '',
     this.term = 'سنة واحدة',
     this.minPayout = '70',
+    this.holder = '',
+    this.companyRep = '',
+    this.rateMobile = '',
+    this.rateDesktop = '',
   });
   final String number, date, name, phone, bank, account, idType, idNumber, term, minPayout;
+
+  /// New in the two-page agreement: the account holder («اسم المستلم»), who
+  /// signs for the company («ويمثلها») and the two commission percents.
+  final String holder, companyRep, rateMobile, rateDesktop;
 }
 
 /// One state of the signature: its strokes (in pad coordinates) and pen width.
@@ -177,29 +187,31 @@ void paintSignature(Canvas c, SignatureInk ink, {double k = 1, Offset at = Offse
   }
 }
 
+String pctText(dynamic v) {
+  final n = num0(v);
+  return n == n.roundToDouble() ? '${n.toInt()}%' : '$n%';
+}
+
 bool _latin(String s) => !RegExp(r'[\u0600-\u06FF]').hasMatch(s);
 
-/// Writes [d] and the signature on the contract [page]; returns a PNG.
-Future<Uint8List> composeAgreement({required ui.Image page, required AgreementData d, required SignatureInk ink, required Size padSize}) async {
+/// Writes [d] on the agreement's page [index] (0 = first, 1 = second, with
+/// the signature); returns a PNG.
+Future<Uint8List> composeAgreement({required ui.Image page, required AgreementData d, required SignatureInk ink, required Size padSize, int index = 0}) async {
   final k = page.width / _pageW;
   final rec = ui.PictureRecorder();
   final c = Canvas(rec);
   c.drawImage(page, Offset.zero, Paint()..filterQuality = FilterQuality.none);
-  // Signed online: there is no fingerprint, so the marketer's «البصمة» label
-  // and its dashed box are taken off the page (owner 18-12). The box around
-  // them is plain white, and the company's stamp box is not touched.
-  c.drawRect(Rect.fromLTRB(153 * k, 745 * k, 286 * k, 799.5 * k), Paint()..color = Colors.white);
 
   // A value on its line: [right] is where it ends (just before its label),
   // or [center] for a blank inside a sentence. Same size as the labels (10
   // pt), a step heavier so typed values stand out from the printed text.
-  void put(String text, double top, {double? right, double? center, double max = 200}) {
+  void put(String text, double top, {double? right, double? center, double max = 200, FontWeight weight = FontWeight.w500}) {
     if (text.trim().isEmpty) return;
     var size = 10.0;
     late TextPainter tp;
     while (true) {
       tp = TextPainter(
-        text: TextSpan(text: text, style: TextStyle(fontFamily: 'Cairo', fontSize: size * k, fontWeight: FontWeight.w500, color: _ink)),
+        text: TextSpan(text: text, style: TextStyle(fontFamily: 'Cairo', fontSize: size * k, fontWeight: weight, color: _ink)),
         textDirection: _latin(text) ? TextDirection.ltr : TextDirection.rtl,
         maxLines: 1,
       )..layout();
@@ -212,26 +224,43 @@ Future<Uint8List> composeAgreement({required ui.Image page, required AgreementDa
     tp.paint(c, Offset(x, y));
   }
 
-  put(d.number, 84.77, right: 501.5, max: 190);
-  put(d.date, 84.77, right: 255, max: 190);
-  put(d.name, 138.03, right: 254, max: 205);
-  put(d.phone, 151.82, right: 232, max: 180);
-  put(d.idType, 165.60, right: 194.5, max: 148);
-  put(d.idNumber, 179.38, right: 234.3, max: 188);
-  put(d.term, 253.82, center: 450, max: 95);
-  put(d.minPayout, 301.90, center: 188.8, max: 60);
-  put(d.bank, 351.83, right: 516, max: 220);
-  put(d.account, 351.83, right: 232, max: 185);
-  put(d.name, 368.13, right: 436.5, max: 380);
-  put(d.name, 714.15, right: 254, max: 205);
+  if (index == 0) {
+    put(d.number, 100.6, right: 487, max: 172);
+    put(d.date, 100.6, right: 251.5, max: 200);
+    put(d.companyRep, 186.4, right: 503, max: 188);
+    put(d.name, 165.6, right: 251, max: 196);
+    put(d.phone, 187.2, right: 227, max: 172);
+    put(d.idType, 208.7, right: 185.5, max: 130);
+    put(d.idNumber, 230.3, right: 229, max: 174);
+    put(d.term, 344.0, center: 435.5, max: 98);
+    put(d.minPayout, 430.4, center: 520, max: 60);
+    put(d.bank, 502.2, right: 502.5, max: 188);
+    put(d.account, 502.2, right: 226, max: 180);
+    put(d.holder.isEmpty ? d.name : d.holder, 525.3, right: 415, max: 366);
+  } else {
+    // The commission table: the percents the administration set for this
+    // marketer replace the printed ones (same cells, same place).
+    void cell(String pct, double top, Color bg) {
+      if (pct.trim().isEmpty) return;
+      c.drawRect(Rect.fromLTRB(108 * k, (top + 1.5) * k, 152 * k, (top + 19.5) * k), Paint()..color = bg);
+      put('$pct%', top + 2.2, center: 129.4, max: 40, weight: FontWeight.w400);
+    }
 
-  if (!ink.isEmpty && padSize.width > 0) {
-    final r = agreementSignRect;
-    final s = (r.width / padSize.width) < (r.height / padSize.height) ? r.width / padSize.width : r.height / padSize.height;
-    final at = Offset(r.left + (r.width - padSize.width * s) / 2, r.top + (r.height - padSize.height * s) / 2) * k;
-    // never thinner than a real pen on paper
-    final w = (ink.width * s * k).clamp(1.6 * k / 2.78, 4.0 * k);
-    paintSignature(c, SignatureInk(ink.strokes, width: w / (s * k)), k: s * k, at: at);
+    cell(d.rateDesktop, 473.3, Colors.white);
+    cell(d.rateMobile, 498.8, const Color(0xFFFAF7F8));
+    put(d.name, 597.4, right: 251, max: 196);
+    // Signed online: there is no fingerprint, so the marketer's «البصمة»
+    // label and its dashed box are taken off the page (owner 18-12). The
+    // company's stamp box is not touched.
+    c.drawRect(Rect.fromLTRB(100 * k, 645 * k, 290 * k, 750 * k), Paint()..color = Colors.white);
+    if (!ink.isEmpty && padSize.width > 0) {
+      final r = agreementSignRect;
+      final s = (r.width / padSize.width) < (r.height / padSize.height) ? r.width / padSize.width : r.height / padSize.height;
+      final at = Offset(r.left + (r.width - padSize.width * s) / 2, r.top + (r.height - padSize.height * s) / 2) * k;
+      // never thinner than a real pen on paper
+      final w = (ink.width * s * k).clamp(1.6 * k / 2.78, 4.0 * k);
+      paintSignature(c, SignatureInk(ink.strokes, width: w / (s * k)), k: s * k, at: at);
+    }
   }
 
   final img = await rec.endRecording().toImage(page.width, page.height);
@@ -240,8 +269,8 @@ Future<Uint8List> composeAgreement({required ui.Image page, required AgreementDa
   return bytes!.buffer.asUint8List();
 }
 
-Future<ui.Image> loadAgreementPage() async {
-  final data = await rootBundle.load(agreementPageAsset);
+Future<ui.Image> loadAgreementPage([int index = 0]) async {
+  final data = await rootBundle.load(agreementPageAssets[index]);
   final codec = await ui.instantiateImageCodec(data.buffer.asUint8List());
   return (await codec.getNextFrame()).image;
 }
@@ -360,6 +389,7 @@ class _OnlineAgreementScreenState extends ConsumerState<OnlineAgreementScreen> {
   late final _name = TextEditingController(text: str(ref.read(sessionProvider).partner['full_name']));
   final _bank = TextEditingController();
   final _account = TextEditingController();
+  final _holder = TextEditingController();
   final _idNo = TextEditingController();
   String? _idType;
   late final _idPics = <int, Uint8List>{for (final (i, b) in (widget.idPictures ?? const <Uint8List>[]).indexed) i + 1: b};
@@ -371,7 +401,7 @@ class _OnlineAgreementScreenState extends ConsumerState<OnlineAgreementScreen> {
 
   @override
   void dispose() {
-    for (final c in [_name, _bank, _account, _idNo]) {
+    for (final c in [_name, _bank, _account, _holder, _idNo]) {
       c.dispose();
     }
     _sign.dispose();
@@ -468,33 +498,39 @@ class _OnlineAgreementScreenState extends ConsumerState<OnlineAgreementScreen> {
         'account_no': _account.text.replaceAll(' ', ''),
         'id_type': _idType,
         'id_number': _idNo.text.replaceAll(' ', ''),
+        'holder_name': _holder.text.trim(),
       }));
       final day = DateTime.tryParse(str(r['date'])) ?? DateTime.now();
       String two(int n) => n.toString().padLeft(2, '0');
-      final page = await loadAgreementPage();
-      final png = await composeAgreement(
-        page: page,
-        ink: _sign.ink,
-        padSize: _pad,
-        d: AgreementData(
-          number: str(r['number']),
-          date: '${two(day.day)}/${two(day.month)}/${day.year}',
-          name: str(r['full_name'], _name.text.trim()),
-          phone: str(r['phone'], str(ref.read(sessionProvider).partner['phone'])),
-          bank: str(r['bank_name'], _bank.text.trim()),
-          account: str(r['account_no'], _account.text.trim()),
-          idType: _idType ?? '',
-          idNumber: _idNo.text.replaceAll(' ', ''),
-          minPayout: str(r['min_payout_usd'], '70'),
-        ),
+      final d = AgreementData(
+        number: str(r['number']),
+        date: '${two(day.day)}/${two(day.month)}/${day.year}',
+        name: str(r['full_name'], _name.text.trim()),
+        phone: str(r['phone'], str(ref.read(sessionProvider).partner['phone'])),
+        bank: str(r['bank_name'], _bank.text.trim()),
+        account: str(r['account_no'], _account.text.trim()),
+        idType: _idType ?? '',
+        idNumber: _idNo.text.replaceAll(' ', ''),
+        minPayout: str(r['min_payout_usd'], '70'),
+        holder: str(r['holder_name'], _holder.text.trim()),
+        companyRep: str(r['company_rep']),
+        rateMobile: str(r['rate_mobile']),
+        rateDesktop: str(r['rate_desktop']),
       );
-      page.dispose();
-      // The identity document first (slot 2), the signed contract last: the
-      // request reaches the administration only when it is complete.
+      final pages = <Uint8List>[];
+      for (final i in const [0, 1]) {
+        final page = await loadAgreementPage(i);
+        pages.add(await composeAgreement(page: page, ink: _sign.ink, padSize: _pad, d: d, index: i));
+        page.dispose();
+      }
+      // The identity document first (slot 3), then the agreement's second
+      // page, its first page last: the request reaches the administration
+      // only when it is complete.
       final ids = [for (final s in [1, 2]) ?_idPics[s]];
       final id = await joinIdPictures(ids);
-      await api.upload('/partners/me/documents', {'slot': '2'}, id, 'identity.jpg');
-      await api.upload('/partners/me/documents', {'slot': '1'}, png, 'agreement-online.png');
+      await api.upload('/partners/me/documents', {'slot': '3'}, id, 'identity.jpg');
+      await api.upload('/partners/me/documents', {'slot': '2'}, pages[1], 'agreement-online-2.png');
+      await api.upload('/partners/me/documents', {'slot': '1'}, pages[0], 'agreement-online-1.png');
       HapticFeedback.mediumImpact();
       if (mounted) Navigator.of(context).pop(true);
     } on ApiError catch (e) {
@@ -548,6 +584,14 @@ class _OnlineAgreementScreenState extends ConsumerState<OnlineAgreementScreen> {
                 decoration: InputDecoration(labelText: ref.tr('onlineAccount'), prefixIcon: const Icon(Icons.numbers)),
               ),
               const SizedBox(height: 12),
+              // New in the two-page agreement: «اسم المستلم (صاحب الحساب)».
+              TextField(
+                key: const ValueKey('online-holder'),
+                controller: _holder,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(labelText: ref.tr('onlineHolder'), helperText: ref.tr('onlineHolderHint'), prefixIcon: const Icon(Icons.assignment_ind_outlined)),
+              ),
+              const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 key: const ValueKey('online-id-type'),
                 initialValue: _idType,
@@ -571,6 +615,7 @@ class _OnlineAgreementScreenState extends ConsumerState<OnlineAgreementScreen> {
                 child: Column(children: [
                   KV(ref.tr('onlineTerm'), ref.tr('onlineTermValue')),
                   KV(ref.tr('onlineMin'), '70 \$'),
+                  KV(ref.tr('onlineRates'), ref.tr('onlineRatesValue', {'m': pctText(map(ref.watch(sessionProvider).me['rates'])['mobile']), 'd': pctText(map(ref.watch(sessionProvider).me['rates'])['desktop'])})),
                 ]),
               ),
             ] else if (_step == 1) ...[

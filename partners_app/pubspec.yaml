@@ -46,6 +46,9 @@ flutter:
     - assets/images/banks/
     - assets/sounds/
   fonts:
+    - family: FyonaFlags
+      fonts:
+        - asset: assets/fonts/TwemojiCountryFlags.ttf
     - family: Cairo
       fonts:
         - asset: assets/fonts/Cairo-300.ttf

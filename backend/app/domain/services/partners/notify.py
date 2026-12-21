@@ -10,6 +10,7 @@ back operation never rings a phone. Each kind has its own sound:
 * contract — the agreement is ending soon           (FYONA Partners' own sound)
 * payout  — a transfer request received / accepted  (FYONA Partners' own sound)
 * welcome — the account was approved                (FYONA Partners' own sound)
+* lead    — an activation request (a merchant to visit) (FYONA Partners' own sound)
 * general — everything else                         (FYONA Partners' own sound)
 
 Owner 17-12: the review / reject sounds borrowed from the admin app were
@@ -42,13 +43,18 @@ SOUND_OF = {
     "account_approved": "welcome",
     # Teams (owner 21-12): the leader's share is money; the rest stays calm.
     "team_share": "money", "team_share_back": "reject", "team_joined": "welcome", "team_level": "welcome",
+    # Activation requests (owner 21-12b): a soft sound of their own.
+    "lead_new": "lead", "lead_transfer": "lead",
+    "deduction": "reject",
 }
 CHANNEL = {"money": "partners_money", "reject": "partners_reject_v2", "review": "partners_review_v2",
            "general": "partners_general_v2", "broadcast": "partners_broadcast",
-           "contract": "partners_contract", "payout": "partners_payout", "welcome": "partners_welcome"}
+           "contract": "partners_contract", "payout": "partners_payout", "welcome": "partners_welcome",
+           "lead": "partners_lead"}
 # Android raw resource / iOS bundle file of each sound.
 RES = {"money": "money", "reject": "p_reject", "review": "p_review", "general": "p_notify",
-       "broadcast": "p_broadcast", "contract": "p_contract", "payout": "p_payout", "welcome": "p_welcome"}
+       "broadcast": "p_broadcast", "contract": "p_contract", "payout": "p_payout", "welcome": "p_welcome",
+       "lead": "p_lead"}
 IOS_SOUND = {k: f"{v}.wav" for k, v in RES.items()}
 
 _PENDING_KEY = "partner_push"

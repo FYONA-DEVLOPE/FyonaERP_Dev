@@ -15,6 +15,7 @@ import '../core/theme.dart';
 import '../widgets/fyona_refresh.dart';
 import '../widgets/ui.dart';
 import '../widgets/sponsor_field.dart';
+import 'location.dart';
 import 'online_agreement.dart';
 
 /// After sign-up (owner 17-12d): first one picture of the agreement — no
@@ -50,8 +51,16 @@ class _StatusScreenState extends ConsumerState<StatusScreen> with SingleTickerPr
     ref.listen(pushTickProvider, (_, _) => _refresh());
     final s = ref.watch(sessionProvider);
     final p = s.partner;
-    // Owner 17-12d: one picture of the agreement is enough.
-    if (s.stage == Stage.pending && num0(s.me['documents']) < 1) {
+    // Owner 21-12b: first where he works (country, governorate, areas)…
+    if (s.stage == Stage.pending && map(s.me['location']).isEmpty) {
+      return LocationScreen(
+        onboarding: true,
+        header: JoinSteps(active: 1, labels: joinStepLabels(ref)),
+        onSaved: _refresh,
+      );
+    }
+    // …then the agreement: its two pages as two pictures.
+    if (s.stage == Stage.pending && num0(s.me['agreement_pages'] ?? s.me['documents']) < 2) {
       return AgreementUploadScreen(onDone: _refresh);
     }
     if (s.stage == Stage.pending) {
@@ -105,7 +114,9 @@ class _StatusScreenState extends ConsumerState<StatusScreen> with SingleTickerPr
   }
 }
 
-/// Step 2 of joining: the signed agreement, page 1 and page 2, as pictures.
+List<String> joinStepLabels(WidgetRef ref) => [ref.tr('stepAccount'), ref.tr('stepLocation'), ref.tr('stepAgreement'), ref.tr('stepReview')];
+
+/// Step 3 of joining: the signed agreement, page 1 and page 2, as pictures.
 class AgreementUploadScreen extends ConsumerStatefulWidget {
   const AgreementUploadScreen({super.key, required this.onDone});
   final Future<void> Function() onDone;
@@ -196,30 +207,32 @@ class _AgreementUploadScreenState extends ConsumerState<AgreementUploadScreen> {
   @override
   Widget build(BuildContext context) {
     final p = context.fy;
-    final done = _sent.contains(1);
+    final done = _sent.contains(1) && _sent.contains(2);
     return Scaffold(
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.fromLTRB(22, 22, 22, 26), children: [
-          _Steps(active: 1, labels: [ref.tr('stepAccount'), ref.tr('stepAgreement'), ref.tr('stepReview')]),
+          JoinSteps(active: 2, labels: joinStepLabels(ref)),
           const SizedBox(height: 22),
           Text(ref.tr('agreementTitle'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
           const SizedBox(height: 6),
           Text(ref.tr('agreementBody'), style: TextStyle(color: p.text2, height: 1.6)),
           const SizedBox(height: 18),
-          // One picture only (owner 17-12d), centred at a comfortable size.
-          Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 230),
-              child: _PageSlot(
-                key: const ValueKey('agreement-1'),
-                label: ref.tr('agreementPhoto'),
-                image: _pics[1],
-                sent: _sent.contains(1),
-                sending: _sending == 1,
-                onTap: _sending == null ? () => _choose(1) : null,
+          // Owner 21-12b: the agreement is two pages — one picture of each.
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            for (final slot in const [1, 2]) ...[
+              if (slot == 2) const SizedBox(width: 12),
+              Expanded(
+                child: _PageSlot(
+                  key: ValueKey('agreement-$slot'),
+                  label: ref.tr(slot == 1 ? 'agreementPage1' : 'agreementPage2'),
+                  image: _pics[slot],
+                  sent: _sent.contains(slot),
+                  sending: _sending == slot,
+                  onTap: _sending == null ? () => _choose(slot) : null,
+                ),
               ),
-            ),
-          ),
+            ],
+          ]),
           if (_error != null) ...[
             const SizedBox(height: 12),
             Text(_error!, style: const TextStyle(color: Fy.danger, fontWeight: FontWeight.w700)),
@@ -234,7 +247,7 @@ class _AgreementUploadScreenState extends ConsumerState<AgreementUploadScreen> {
                   : () async {
                       if (!(await _sponsor.currentState?.flush() ?? true) || !context.mounted) return;
                       if (!await openOnlineAgreement(context) || !mounted) return;
-                      setState(() => _sent.add(1));
+                      setState(() => _sent.addAll(const [1, 2]));
                       await widget.onDone();
                     }),
           const SizedBox(height: 18),
@@ -345,7 +358,7 @@ class _WaitingRoomState extends ConsumerState<_WaitingRoom> with SingleTickerPro
           onRefresh: widget.onRefresh,
           color: Fy.primary,
           child: ListView(padding: const EdgeInsets.fromLTRB(22, 22, 22, 26), children: [
-            _Steps(active: 2, labels: [ref.tr('stepAccount'), ref.tr('stepAgreement'), ref.tr('stepReview')]),
+            JoinSteps(active: 3, labels: joinStepLabels(ref)),
             const SizedBox(height: 26),
             Center(
               child: SizedBox(
@@ -383,6 +396,7 @@ class _WaitingRoomState extends ConsumerState<_WaitingRoom> with SingleTickerPro
             Box(
               child: Column(children: [
                 _Check(ref.tr('stepAccount'), true),
+                _Check(ref.tr('geoSent'), true),
                 _Check(ref.tr('agreementSent'), true),
                 _Check(ref.tr('stepReview'), false),
               ]),
@@ -394,6 +408,13 @@ class _WaitingRoomState extends ConsumerState<_WaitingRoom> with SingleTickerPro
                 KV(ref.tr('phone'), str(s['phone']), ltr: true),
               ]),
             ),
+            if (map(ref.watch(sessionProvider).me['location']).isNotEmpty) ...[
+              const SizedBox(height: 12),
+              LocationSummary(
+                location: map(ref.watch(sessionProvider).me['location']),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LocationScreen())),
+              ),
+            ],
             const SizedBox(height: 12),
             const SponsorField(),
             const SizedBox(height: 22),
@@ -460,9 +481,9 @@ class _OrbitPainter extends CustomPainter {
   bool shouldRepaint(_OrbitPainter o) => o.t != t;
 }
 
-/// The joining steps: account · agreement · review.
-class _Steps extends StatelessWidget {
-  const _Steps({required this.active, required this.labels});
+/// The joining steps: account · marketing areas · agreement · review.
+class JoinSteps extends StatelessWidget {
+  const JoinSteps({super.key, required this.active, required this.labels});
   final int active;
   final List<String> labels;
   @override
@@ -488,11 +509,12 @@ class _Steps extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(labels[i], textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: i <= active ? p.text : p.text3)),
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: i <= active ? p.text : p.text3)),
           ]),
         ),
         if (i < labels.length - 1)
-          Container(width: 22, height: 2.5, margin: const EdgeInsets.only(bottom: 20), color: i < active ? Fy.success : p.border),
+          Container(width: 14, height: 2.5, margin: const EdgeInsets.only(bottom: 20), color: i < active ? Fy.success : p.border),
       ],
     ]);
   }

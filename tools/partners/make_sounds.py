@@ -234,6 +234,32 @@ def p_welcome():
     return finish(reverb(b, .26), -7.5)
 
 
+def p_lead():
+    # An activation request (a merchant to visit): a soft «map pin» — one
+    # low wooden tap, then three light marimba steps walking up (D5 · F#5 ·
+    # A5) and a small glass note that settles. Short and quiet: it may ring
+    # several times a day (owner 21-12b).
+    b = np.zeros(int(SR * 1.25))
+    t = t_(.08)
+    place(b, .32 * np.sin(2 * np.pi * 220 * t) * np.exp(-50 * t), 0)
+    place(b, pad(note("D4"), 1.0, .13), .04)
+    for k, n in enumerate(("D5", "F#5", "A5")):
+        place(b, marimba(note(n), .4, .62), .09 + .11 * k)
+    place(b, bell(note("D6"), .8, .26, .7, .3), .44)
+    return finish(reverb(b, .24), -8.5)
+
+
+def lead_note():
+    # Admin app — a marketer could not activate a merchant (failure note):
+    # two soft falling marimba notes and a low pad. Calm, not an alarm.
+    b = np.zeros(int(SR * 1.2))
+    place(b, pad(note("A3"), 1.0, .15), 0)
+    place(b, marimba(note("E5"), .45, .6), .05)
+    place(b, marimba(note("C5"), .6, .62), .24)
+    place(b, bell(note("A5"), .7, .12, .6, .3), .42)
+    return finish(reverb(b, .25), -8.5)
+
+
 def partner_new():
     # Admin app — a new marketer asks to join: two soft knocks on a wooden
     # door, then two warm notes (E4 → B4) that wait for an answer. Nothing
@@ -278,7 +304,7 @@ if __name__ == "__main__":
     out.mkdir(parents=True, exist_ok=True)
     only = set(sys.argv[2:])
     for fn in (payout, p_notify, p_review, p_reject, theme, lang, contract,
-               p_broadcast, p_contract, p_payout, p_welcome, partner_new, p_intro):
+               p_broadcast, p_contract, p_payout, p_welcome, partner_new, p_intro, p_lead, lead_note):
         if only and fn.__name__ not in only:
             continue
         write(out / f"{fn.__name__}.wav", fn())

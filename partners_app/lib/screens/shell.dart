@@ -18,6 +18,7 @@ import '../widgets/gift.dart';
 import '../widgets/ui.dart';
 import 'customers.dart';
 import 'home.dart';
+import 'leads.dart';
 import 'notifications.dart';
 import 'operations.dart';
 import 'payouts.dart';
@@ -129,6 +130,7 @@ class _ShellState extends ConsumerState<Shell> {
       ref.invalidate(opsProvider);
       ref.invalidate(payoutsProvider);
       ref.invalidate(notificationsProvider);
+      ref.invalidate(leadsProvider);
       if ('${e['kind'] ?? e['payload'] ?? ''}' == 'gift') {
         // A tapped gift opens its own page (even if already seen); one that
         // just arrived opens once by itself.

@@ -43,6 +43,8 @@ const kChannels = {
   'contract': ('partners_contract', 'تجديد الاتفاقية', Importance.high, 'p_contract'),
   'payout': ('partners_payout', 'طلبات الصرف', Importance.high, 'p_payout'),
   'welcome': ('partners_welcome', 'اعتماد الحساب', Importance.high, 'p_welcome'),
+  // Owner 21-12b: merchants sent by the administration — a soft sound of their own.
+  'lead': ('partners_lead', 'طلبات التفعيل', Importance.max, 'p_lead'),
 };
 const _oldChannels = ['partners_reject', 'partners_review', 'partners_general'];
 
@@ -218,5 +220,6 @@ Color soundColor(String s) => switch (s) {
       'contract' => Fy.warning,
       'welcome' => Fy.success,
       'broadcast' => Fy.primary,
+      'lead' => Fy.primary,
       _ => Fy.info,
     };

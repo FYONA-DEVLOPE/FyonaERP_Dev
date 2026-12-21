@@ -81,6 +81,86 @@ class Partner(Base):
     team_keep_mobile = Column(Numeric(7, 3))
     team_keep_desktop = Column(Numeric(7, 3))
     team_joined_at = Column(DateTime(timezone=True))
+    # Where he works (owner 21-12b): country → governorate; the areas he
+    # prefers inside it are rows of partner_areas. Names are kept beside the
+    # ids so lists and filters never need the geography files.
+    geo_country = Column(String(2), index=True)
+    geo_region = Column(String(24), index=True)
+    geo_region_ar = Column(String(160))
+    geo_region_en = Column(String(160))
+    # The government document written in the online agreement.
+    id_type = Column(String(40))
+    id_number = Column(String(40))
+
+
+class PartnerArea(Base):
+    """One area the marketer covers inside his governorate (he may pick many)."""
+    __tablename__ = "partner_areas"
+    __table_args__ = (UniqueConstraint("partner_id", "area_id", name="uq_partner_area"),
+                      Index("ix_partner_areas_area", "area_id"))
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    partner_id = Column(PG_UUID(as_uuid=True), ForeignKey("partners.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    country = Column(String(2), nullable=False)
+    region_id = Column(String(24), nullable=False, index=True)
+    area_id = Column(String(24), nullable=False)
+    name_ar = Column(String(160), nullable=False)
+    name_en = Column(String(160), nullable=False)
+
+
+class PartnerLead(Base):
+    """«طلب تفعيل نظام جديد»: a merchant the administration sends to a marketer.
+
+    new → in_progress (accepted) → done | failed (with the reason)
+    new / in_progress → transferred to another marketer of the same area
+    (the request then belongs to him, status new again), or returned to the
+    administration when no other marketer covers the area."""
+    __tablename__ = "partner_leads"
+    __table_args__ = (Index("ix_partner_leads_partner_status", "partner_id", "status"),
+                      Index("ix_partner_leads_created", "created_at"))
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    ref_no = Column(String(16), nullable=False, unique=True)          # AR-12345678
+    partner_id = Column(PG_UUID(as_uuid=True), ForeignKey("partners.id", ondelete="RESTRICT"), nullable=False)
+    merchant_name = Column(String(160), nullable=False)
+    merchant_phone = Column(String(32), nullable=False)
+    country = Column(String(2), nullable=False)
+    region_id = Column(String(24), nullable=False)
+    area_id = Column(String(24))
+    country_ar = Column(String(120))
+    country_en = Column(String(120))
+    region_ar = Column(String(160))
+    region_en = Column(String(160))
+    area_ar = Column(String(160))
+    area_en = Column(String(160))
+    address_note = Column(String(300))
+    system = Column(String(10))                    # mobile | desktop | both | None
+    status = Column(String(16), nullable=False, default="new")   # new|in_progress|done|failed|returned
+    fail_reason = Column(Text)
+    # The marketer who passed it on (shown to the one who received it).
+    from_partner_id = Column(PG_UUID(as_uuid=True))
+    transfers = Column(Integer, nullable=False, default=0)
+    note_seen_at = Column(DateTime(timezone=True))     # the administration read the failure note
+    created_by = Column(String(120))
+    idem_key = Column(String(80), unique=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    decided_at = Column(DateTime(timezone=True))
+
+
+class PartnerLeadEvent(Base):
+    """History of a request: sent, accepted, transferred (from → to), done, failed."""
+    __tablename__ = "partner_lead_events"
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    lead_id = Column(PG_UUID(as_uuid=True), ForeignKey("partner_leads.id", ondelete="CASCADE"),
+                     nullable=False, index=True)
+    partner_id = Column(PG_UUID(as_uuid=True), index=True)   # who acted (None = the administration)
+    to_partner_id = Column(PG_UUID(as_uuid=True))
+    action = Column(String(16), nullable=False)    # sent|accepted|transferred|returned|done|failed
+    note = Column(Text)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
 class PartnerDocument(Base):
@@ -92,7 +172,7 @@ class PartnerDocument(Base):
     id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     partner_id = Column(PG_UUID(as_uuid=True), ForeignKey("partners.id", ondelete="CASCADE"),
                         nullable=False, index=True)
-    slot = Column(Integer, nullable=False)          # 1 | 2
+    slot = Column(Integer, nullable=False)          # 1 | 2 = the agreement's two pages, 3 = the identity document
     file_name = Column(String(120), nullable=False)
     mime = Column(String(40), nullable=False)
     size = Column(Integer, nullable=False)
@@ -160,7 +240,7 @@ class PartnerLedger(Base):
     id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     partner_id = Column(PG_UUID(as_uuid=True), ForeignKey("partners.id", ondelete="RESTRICT"),
                         nullable=False)
-    # commission|reversal|payout_hold|payout_release|gift|team_cut|team_cut_back|team_share|team_share_back
+    # commission|reversal|payout_hold|payout_release|gift|deduction|team_cut|team_cut_back|team_share|team_share_back
     entry_type = Column(String(20), nullable=False)
     amount = Column(MONEY, nullable=False)           # signed
     currency = Column(String(10), nullable=False)
@@ -251,7 +331,8 @@ class PartnerWallet(Base):
 
 
 ALL_TABLES = (Partner, PartnerDevice, PartnerReferral, PartnerLedger, PartnerAccount,
-              PartnerPayout, PartnerNotification, PartnerSetting, PartnerWallet, PartnerDocument)
+              PartnerPayout, PartnerNotification, PartnerSetting, PartnerWallet, PartnerDocument,
+              PartnerArea, PartnerLead, PartnerLeadEvent)
 
 # Columns added after the first test build (16-12b): ``ADD COLUMN IF NOT
 # EXISTS`` on servers whose tables already exist.
@@ -270,6 +351,12 @@ PARTNER_COLUMNS = (
     ("team_keep_mobile", "NUMERIC(7, 3)"),
     ("team_keep_desktop", "NUMERIC(7, 3)"),
     ("team_joined_at", "TIMESTAMPTZ"),
+    ("geo_country", "VARCHAR(2)"),
+    ("geo_region", "VARCHAR(24)"),
+    ("geo_region_ar", "VARCHAR(160)"),
+    ("geo_region_en", "VARCHAR(160)"),
+    ("id_type", "VARCHAR(40)"),
+    ("id_number", "VARCHAR(40)"),
 )
 REFERRAL_COLUMNS = (
     ("team_leader_id", "UUID"),
@@ -279,4 +366,6 @@ REFERRAL_COLUMNS = (
 INDEXES = (
     "CREATE INDEX IF NOT EXISTS ix_partners_sponsor_id ON partners (sponsor_id)",
     "CREATE INDEX IF NOT EXISTS ix_partner_referrals_team_leader_id ON partner_referrals (team_leader_id)",
+    "CREATE INDEX IF NOT EXISTS ix_partners_geo_country ON partners (geo_country)",
+    "CREATE INDEX IF NOT EXISTS ix_partners_geo_region ON partners (geo_region)",
 )

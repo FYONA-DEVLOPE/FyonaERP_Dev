@@ -39,6 +39,8 @@ DEFAULTS: dict = {
     # earns `rate_mobile` / `rate_desktop` percent on his own operations
     # (the highest level reached counts; never below his ordinary rate).
     "team_tiers": [],
+    # Who signs for the company in the agreement («ويمثلها», owner 21-12b).
+    "company_rep": "",
 }
 
 MAX_TEAM_TIERS = 20
@@ -131,6 +133,7 @@ def merged(stored: Optional[dict]) -> dict:
     if "registration_open" in stored:
         out["registration_open"] = bool(stored.get("registration_open"))
     out["team_tiers"] = clean_tiers(stored.get("team_tiers"))
+    out["company_rep"] = " ".join(str(stored.get("company_rep") or "").split())[:120]
     return out
 
 
@@ -152,7 +155,7 @@ async def save(db: AsyncSession, change: dict, *, actor: Optional[str] = None) -
                 for plan, v in plans.items():
                     if plan in PRODUCTS[product]:
                         candidate["rates"][product][plan] = v
-    for key in ("min_payout_usd", "payout_methods", "registration_open", "team_tiers"):
+    for key in ("min_payout_usd", "payout_methods", "registration_open", "team_tiers", "company_rep"):
         if key in change:
             candidate[key] = change[key]
     clean = merged(candidate)

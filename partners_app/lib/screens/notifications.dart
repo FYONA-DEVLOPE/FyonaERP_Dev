@@ -11,6 +11,7 @@ import '../core/theme.dart';
 import '../widgets/fyona_refresh.dart';
 import '../widgets/gift.dart';
 import '../widgets/ui.dart';
+import 'leads.dart';
 import 'operations.dart';
 import 'payouts.dart';
 import 'team.dart';
@@ -80,6 +81,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                                 'contract' => HugeIcons.strokeRoundedCalendar03,
                                 'payout' => HugeIcons.strokeRoundedMoneySend02,
                                 'welcome' => HugeIcons.strokeRoundedCheckmarkBadge01,
+                                'lead' => HugeIcons.strokeRoundedLocation05,
                                 _ => HugeIcons.strokeRoundedNotification03,
                               },
                               color: c,
@@ -139,6 +141,13 @@ Future<void> openNotice(BuildContext context, WidgetRef ref, Map<String, dynamic
       // no connection, or the operation is no longer listed: the text below
     }
     if (!context.mounted) return;
+  }
+  if (kind.startsWith('lead')) {
+    // Owner 21-12b: a merchant sent or passed to him → the request itself.
+    ref.invalidate(leadsProvider);
+    final id = str(data['lead_id']);
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => id.isEmpty ? const LeadsScreen() : LeadScreen(lead: {'id': id, 'ref_no': str(data['ref_no'])})));
+    return;
   }
   if (kind.startsWith('team')) {
     // Owner 21-12: a new member, a new level, a changed share → his team page.

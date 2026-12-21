@@ -31,7 +31,7 @@ logger = get_logger("partners")
 CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 OPEN_PAYOUT = ("requested", "approved")
 # Ledger rows that are income (the rest is money held for / released from a payout).
-EARNED_KINDS = ("commission", "reversal", "gift", "team_cut", "team_cut_back", "team_share", "team_share_back")
+EARNED_KINDS = ("commission", "reversal", "gift", "deduction", "team_cut", "team_cut_back", "team_share", "team_share_back")
 PLAN_AR = {"personal": "شخصي", "business": "أعمال", "premium": "أعمال + شخصي", "desktop": "الكمبيوتر"}
 PLAN_EN = {"personal": "Personal", "business": "Business", "premium": "Business + Personal",
            "desktop": "Computer"}
@@ -615,7 +615,17 @@ async def request_payout(db: AsyncSession, partner_id, *, amount_usd, account_id
             continue
         pots.append((c, a, r, a * r))
     pots.sort(key=lambda x: (x[0] != "USD", -x[3]))
-    total_usd = config.money(sum((p[3] for p in pots), Decimal(0)), "USD")
+    # A debt (a currency below zero after a deduction) is covered first:
+    # its value is not withdrawable from the other currencies.
+    debt_usd = Decimal(0)
+    for c, a in avail.items():
+        if a < 0:
+            r = await usd_rate(c)
+            debt_usd += -a * (r if r is not None else Decimal(1))
+    total_usd = config.money(sum((p[3] for p in pots), Decimal(0)) - debt_usd, "USD")
+    if debt_usd > 0 and want > total_usd:
+        raise PartnerError(f"عليك مديونية للإدارة — المتاح للسحب {max(total_usd, Decimal(0))} دولار فقط", 400,
+                           "payout_over_balance", f"You owe the administration — only {max(total_usd, Decimal(0))} USD can be withdrawn")
     if want > total_usd:
         raise PartnerError(f"الرصيد المتاح {total_usd} دولار فقط", 400, "payout_over_balance",
                            f"Only {total_usd} USD is available")
@@ -857,6 +867,42 @@ async def give_gift(db: AsyncSession, partner: Partner, *, amount, currency: str
     return row
 
 
+async def deduct(db: AsyncSession, partner: Partner, *, amount, currency: str, reason: Optional[str],
+                 idem_key: str, actor: Optional[str] = None) -> PartnerLedger:
+    """The administration takes an amount from the marketer's balance (owner
+    21-12). More than he has = the currency goes below zero: a debt that the
+    next money entering this currency covers first (the ledger is one sum)."""
+    c = clean_currency(currency)
+    if c not in await wallet_currencies(db, partner.id):
+        raise PartnerError("هذه العملة غير موجودة في بنك المسوق", 400, "currency_not_in_bank",
+                           "This currency is not in the marketer's bank")
+    try:
+        value = config.money(Decimal(str(amount)), c)
+    except Exception:  # noqa: BLE001
+        raise PartnerError("المبلغ غير صالح", 400, "bad_amount", "Invalid amount")
+    if value <= 0:
+        raise PartnerError("المبلغ غير صالح", 400, "bad_amount", "Invalid amount")
+    key = f"deduct:{partner.id}:{(idem_key or '').strip()[:80]}"
+    old = (await db.execute(select(PartnerLedger).where(PartnerLedger.idem_key == key))).scalar_one_or_none()
+    if old is not None:
+        return old
+    note = " ".join((reason or "").split())[:500] or None
+    await _ledger(db, partner_id=partner.id, entry_type="deduction", amount=-value, currency=c,
+                  idem_key=key, note=note)
+    row = (await db.execute(select(PartnerLedger).where(PartnerLedger.idem_key == key))).scalar_one()
+    left = Decimal(str((await db.execute(select(func.sum(PartnerLedger.amount)).where(
+        PartnerLedger.partner_id == partner.id, PartnerLedger.currency == c))).scalar() or 0))
+    amt = _fmt(value, c)
+    debt_ar = f" رصيدك في هذه العملة الآن مديونية {_fmt(-left, c)} تُسدَّد من أول مبلغ يدخل." if left < 0 else ""
+    debt_en = f" This currency is now a debt of {_fmt(-left, c)}, covered by the next money that comes in." if left < 0 else ""
+    await notify.add(db, partner, "deduction",
+                     ar=(f"خصم من رصيدك {amt}", (note or "خصمت الإدارة هذا المبلغ من رصيدك.") + debt_ar),
+                     en=(f"{amt} was deducted from your balance", (note or "The administration deducted this amount.") + debt_en),
+                     data={"amount": str(value), "currency": c, "reason": note or "", "deduction_id": str(row.id),
+                           "by": actor or ""})
+    return row
+
+
 # ── the agreement's end date: reminders (owner 17-12) ──
 
 CONTRACT_STAGES = ((30, "30"), (23, "23"), (7, "7"))
@@ -920,6 +966,9 @@ def partner_view(p: Partner) -> dict:
         "rate_desktop": format(p.rate_desktop.normalize(), "f") if p.rate_desktop is not None else None,
         "agreement_expires_on": p.agreement_expires_on.isoformat() if p.agreement_expires_on else None,
         "sponsor_id": str(p.sponsor_id) if p.sponsor_id else None,
+        "geo_country": p.geo_country, "geo_region": p.geo_region,
+        "geo_region_ar": p.geo_region_ar, "geo_region_en": p.geo_region_en,
+        "id_type": p.id_type, "id_number": p.id_number,
         "team_keep_mobile": _pct(keep_of(p, "mobile")), "team_keep_desktop": _pct(keep_of(p, "desktop")),
         "created_at": p.created_at.isoformat() if p.created_at else None,
         "approved_at": p.approved_at.isoformat() if p.approved_at else None,

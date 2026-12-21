@@ -33,13 +33,13 @@ from app.core.database import get_db
 from app.core.logging import get_logger
 from app.core.rate_limiter import RateLimiter
 from app.core.security import hash_password, verify_password
-from app.domain.entities.partner_entities import (Partner, PartnerDevice, PartnerDocument,
+from app.domain.entities.partner_entities import (Partner, PartnerDevice, PartnerDocument, PartnerLead,
                                                   PartnerNotification, PartnerPayout, PartnerReferral)
 from app.domain.services import auth2_service as a2
 from app.domain.services.auth2_service import AuthError
 from app.domain.services.otp import engine
 from app.domain.services.otp.engine import OtpError
-from app.domain.services.partners import config, core, notify, team
+from app.domain.services.partners import config, core, geo, leads, notify, team
 
 logger = get_logger("partners_api")
 router = APIRouter(prefix="/partners", tags=["FYONA Partners"])
@@ -416,13 +416,20 @@ async def me(p: Partner = Depends(current_partner), db: AsyncSession = Depends(g
         PartnerNotification.partner_id == p.id, PartnerNotification.read_at.is_(None)))).scalar() or 0
     cfg = await config.load(db)
     docs = (await db.execute(select(func.count()).where(PartnerDocument.partner_id == p.id))).scalar() or 0
+    pages = (await db.execute(select(func.count()).where(PartnerDocument.partner_id == p.id,
+                                                         PartnerDocument.slot.in_((1, 2))))).scalar() or 0
     size = await core.team_size(db, p.id) if p.status == "approved" else 0
     sponsor = await db.get(Partner, p.sponsor_id) if p.sponsor_id else None
     out = {"partner": core.partner_view(p), "unread": int(unread), "documents": int(docs),
+           "agreement_pages": int(pages),      # the agreement's two pages (slot 3 = identity)
            "settings": _public_cfg(cfg),
            # The marketer he joined through (typed while signing up) and his own team.
            "sponsor": {"full_name": sponsor.full_name, "code": sponsor.code} if sponsor is not None else None,
            "team": {"size": size, "levels": len(cfg.get("team_tiers") or [])},
+           # Where he works (country, governorate, areas) and the merchants sent to him.
+           "location": await leads.location_of(db, p),
+           "leads": await leads.counts(db, p.id) if p.status == "approved" else {"new": 0, "in_progress": 0},
+           "company_rep": cfg.get("company_rep") or "",
            # His own commission percent (phone / computer), his team level included.
            "rates": {"mobile": format(core.rate_of(cfg, p, "mobile", "business", size).normalize(), "f"),
                      "desktop": format(core.rate_of(cfg, p, "desktop", "desktop", size).normalize(), "f")}}
@@ -620,6 +627,124 @@ async def team_share_one(member_id: str, body: KeepIn, p: Partner = Depends(appr
     return await _keep(db, p, member_id, body)
 
 
+# ── where he works: country → governorate → areas (owner 21-12b) ──
+
+_GEO_CACHE = {"Cache-Control": "public, max-age=86400"}
+
+
+@router.get("/geo/countries")
+async def geo_countries():
+    from fastapi.responses import JSONResponse
+    return JSONResponse({"success": True, "message": "OK", "data": {"items": geo.countries()}}, headers=_GEO_CACHE)
+
+
+@router.get("/geo/countries/{code}")
+async def geo_country(code: str):
+    from fastapi.responses import JSONResponse
+    c = geo.country_of(code)
+    if c is None:
+        raise HTTPException(404, detail="الدولة غير موجودة")
+    return JSONResponse({"success": True, "message": "OK", "data": {"country": c, "regions": geo.regions(c["code"])}},
+                        headers=_GEO_CACHE)
+
+
+class LocationIn(BaseModel):
+    country: str = Field(..., min_length=2, max_length=2)
+    region: str = Field(..., min_length=1, max_length=24)
+    areas: list[str] = Field(default_factory=list, max_length=leads.MAX_AREAS)
+
+
+@router.put("/me/location")
+async def set_location(body: LocationIn, p: Partner = Depends(current_partner), db: AsyncSession = Depends(get_db)):
+    """His country, his governorate and the areas he prefers to work in (one or more)."""
+    try:
+        await leads.set_location(db, p, body.country, body.region, body.areas)
+    except core.PartnerError as exc:
+        await db.rollback()
+        _fail(exc)
+    await db.commit()
+    return ok({"location": await leads.location_of(db, p)})
+
+
+# ── activation requests sent by the administration (owner 21-12b) ──
+
+class LeadStatusIn(BaseModel):
+    status: str = Field(..., pattern="^(done|failed)$")
+    reason: Optional[str] = Field(None, max_length=1000)
+
+
+class LeadTransferIn(BaseModel):
+    to: str = Field(..., min_length=8, max_length=40)
+
+
+class LeadReturnIn(BaseModel):
+    reason: Optional[str] = Field(None, max_length=1000)
+
+
+@router.get("/leads")
+async def my_leads(limit: int = Query(100, ge=1, le=300), p: Partner = Depends(approved_partner),
+                   db: AsyncSession = Depends(get_db)):
+    rows = (await db.execute(select(PartnerLead).where(leads.visible_to(p.id))
+                             .order_by(PartnerLead.updated_at.desc()).limit(limit))).scalars().all()
+    return ok({"items": await leads.views(db, rows, viewer=p.id), "counts": await leads.counts(db, p.id)})
+
+
+@router.get("/leads/{lead_id}")
+async def my_lead(lead_id: str, p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
+    try:
+        lead = await leads.mine(db, p, lead_id, holder=False)
+    except core.PartnerError as exc:
+        _fail(exc)
+    return ok((await leads.views(db, [lead], viewer=p.id))[0])
+
+
+async def _lead_act(db: AsyncSession, p: Partner, lead_id: str, act):
+    try:
+        lead = await leads.mine(db, p, lead_id, lock=True)
+        extra = await act(lead)
+        await db.commit()
+    except core.PartnerError as exc:
+        await db.rollback()
+        notify.discard(db)
+        _fail(exc)
+    await notify.dispatch(db)
+    return ok({**(await leads.views(db, [lead], viewer=p.id))[0], **(extra or {})})
+
+
+@router.post("/leads/{lead_id}/accept")
+async def lead_accept(lead_id: str, p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
+    return await _lead_act(db, p, lead_id, lambda lead: leads.accept(db, p, lead))
+
+
+@router.post("/leads/{lead_id}/status")
+async def lead_status(lead_id: str, body: LeadStatusIn, p: Partner = Depends(approved_partner),
+                      db: AsyncSession = Depends(get_db)):
+    return await _lead_act(db, p, lead_id, lambda lead: leads.finish(db, p, lead, body.status, body.reason))
+
+
+@router.get("/leads/{lead_id}/candidates")
+async def lead_candidates(lead_id: str, p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
+    try:
+        lead = await leads.mine(db, p, lead_id)
+    except core.PartnerError as exc:
+        _fail(exc)
+    return ok({"items": await leads.candidates(db, p, lead)})
+
+
+@router.post("/leads/{lead_id}/transfer")
+async def lead_transfer(lead_id: str, body: LeadTransferIn, p: Partner = Depends(approved_partner),
+                        db: AsyncSession = Depends(get_db)):
+    async def act(lead):
+        await leads.transfer(db, p, lead, body.to)
+    return await _lead_act(db, p, lead_id, act)
+
+
+@router.post("/leads/{lead_id}/return")
+async def lead_return(lead_id: str, body: LeadReturnIn, p: Partner = Depends(approved_partner),
+                      db: AsyncSession = Depends(get_db)):
+    return await _lead_act(db, p, lead_id, lambda lead: leads.give_back(db, p, lead, body.reason))
+
+
 # ── the marketer's bank and its currencies ──
 
 class CurrencyIn(BaseModel):
@@ -720,6 +845,9 @@ class OnlineAgreementIn(BaseModel):
     # picture comes as the agreement's second picture (slot 2).
     id_type: Optional[str] = Field(None, max_length=40)
     id_number: Optional[str] = Field(None, max_length=40)
+    # Owner 21-12b (the two-page agreement): the account holder's name as
+    # the bank knows it («اسم المستلم»); empty = the marketer's own name.
+    holder_name: Optional[str] = Field(None, max_length=120)
 
 
 @router.post("/me/agreement-online")
@@ -740,9 +868,12 @@ async def online_agreement(body: OnlineAgreementIn, p: Partner = Depends(current
     id_no = "".join((body.id_number or "").split())[:32]
     if (id_type or id_no) and (len(id_type) < 2 or not re.match(r"^[0-9A-Za-z\-/]{4,32}$", id_no)):
         raise HTTPException(422, detail="رقم الوثيقة الحكومية غير صالح")
+    holder = " ".join((body.holder_name or "").split())[:120] or name
     today = core.now().date()
+    cfg = await config.load(db)
     p.payout_method, p.bank_name = core.BANK_TEXT, bank
-    p.payout_account_no, p.payout_holder = no, name
+    p.payout_account_no, p.payout_holder = no, holder
+    p.id_type, p.id_number = id_type or None, id_no or None
     p.agreement_expires_on = online_agreement_end(today)
     p.contract_alerts = None
     p.min_payout_usd = ONLINE_AGREEMENT_MIN_USD
@@ -751,7 +882,11 @@ async def online_agreement(body: OnlineAgreementIn, p: Partner = Depends(current
     return ok({"number": f"ON-{str(p.id).replace('-', '')[:8].upper()}", "date": today.isoformat(),
                "expires_on": p.agreement_expires_on.isoformat(), "years": 1,
                "min_payout_usd": str(ONLINE_AGREEMENT_MIN_USD), "full_name": name, "phone": p.phone_e164,
-               "bank_name": bank, "account_no": no, "id_type": id_type or None, "id_number": id_no or None})
+               "bank_name": bank, "account_no": no, "id_type": id_type or None, "id_number": id_no or None,
+               # The two-page agreement (21-12b): what the new form prints.
+               "holder_name": holder, "company_rep": cfg.get("company_rep") or "",
+               "rate_mobile": format(core.rate_of(cfg, p, "mobile", "business").normalize(), "f"),
+               "rate_desktop": format(core.rate_of(cfg, p, "desktop", "desktop").normalize(), "f")})
 
 
 @router.get("/me/documents")
@@ -760,9 +895,10 @@ async def my_documents(p: Partner = Depends(current_partner), db: AsyncSession =
 
 
 @router.post("/me/documents")
-async def upload_document(slot: int = Form(..., ge=1, le=2), file: UploadFile = File(...),
+async def upload_document(slot: int = Form(..., ge=1, le=3), file: UploadFile = File(...),
                           p: Partner = Depends(current_partner), db: AsyncSession = Depends(get_db)):
-    """One page of the signed agreement (slot 1 or 2). Only while the sign-up
+    """One page of the signed agreement (slot 1 or 2; 3 = the identity
+    document of the online agreement). Only while the sign-up
     waits: after the decision the administration keeps what it reviewed."""
     if p.status != "pending":
         raise HTTPException(409, detail="لا يمكن تغيير مستندات الاتفاقية بعد مراجعة الطلب")

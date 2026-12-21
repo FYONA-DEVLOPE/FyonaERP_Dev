@@ -18,6 +18,8 @@ import '../widgets/earnings.dart';
 import '../widgets/switchers.dart';
 import '../widgets/ui.dart';
 import 'accounts.dart';
+import 'leads.dart';
+import 'location.dart';
 import 'operations.dart';
 import 'payouts.dart';
 import 'shell.dart';
@@ -92,7 +94,7 @@ class _HomeTabState extends ConsumerState<HomeTab> {
                 child: Text(ref.tr('offline'), style: const TextStyle(color: Fy.warning, fontWeight: FontWeight.w700, fontSize: 12.5)),
               ),
             const SizedBox(height: 8),
-            BalanceCards(cards: cards, pendingLabel: ref.tr('pending')),
+            BalanceCards(cards: cards, pendingLabel: ref.tr('pending'), debtLabel: ref.tr('debt')),
             const SizedBox(height: 16),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 18),
@@ -143,7 +145,27 @@ class _HomeTabState extends ConsumerState<HomeTab> {
                 ),
               ]),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
+            // Owner 21-12b: merchants the administration sends him.
+            const Padding(padding: EdgeInsets.symmetric(horizontal: 18), child: LeadsButton()),
+            if (map(me['location']).isEmpty) ...[
+              const SizedBox(height: 10),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                child: Box(
+                  key: const ValueKey('home-set-location'),
+                  color: Fy.warning.withValues(alpha: .1),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LocationScreen())),
+                  padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+                  child: Row(children: [
+                    const Ic(HugeIcons.strokeRoundedLocation05, color: Fy.warning, size: 24),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(ref.tr('geoSetNow'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, height: 1.5))),
+                  ]),
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
             Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: _CodeCard(code: code)),
             const SizedBox(height: 18),
             Padding(

@@ -25,9 +25,9 @@ from app.api.deps import require_admin_perm
 from app.api.responses import ok
 from app.core.database import get_db
 from app.core.logging import get_logger
-from app.domain.entities.partner_entities import (Partner, PartnerDocument, PartnerLedger, PartnerPayout,
-                                                  PartnerReferral)
-from app.domain.services.partners import config, core, hooks, notify, team
+from app.domain.entities.partner_entities import (Partner, PartnerDocument, PartnerLead, PartnerLedger,
+                                                  PartnerPayout, PartnerReferral)
+from app.domain.services.partners import config, core, geo, hooks, leads, notify, team
 
 from .partners import (_day_range, agreement_file, document_view, documents_of, receipt_file,
                        receipts_dir)
@@ -37,6 +37,9 @@ router = APIRouter(prefix="/admin/partners", tags=["Admin - FYONA Partners"])
 
 READ = require_admin_perm("subscription_requests", "read")
 WRITE = require_admin_perm("subscription_requests", "update")
+
+
+TWO_PAGES_FROM = datetime(2026, 12, 22, tzinfo=timezone.utc)
 
 
 def _err(exc: core.PartnerError):
@@ -68,9 +71,13 @@ async def _commit(db: AsyncSession) -> None:
 
 @router.get("")
 async def list_partners(status: Optional[str] = None, q: Optional[str] = None,
+                        country: Optional[str] = Query(None, max_length=2), region: Optional[str] = Query(None, max_length=24),
+                        area: Optional[str] = Query(None, max_length=24), place: Optional[str] = Query(None, max_length=60),
                         limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
                         db: AsyncSession = Depends(get_db), _=Depends(READ)):
-    conds = []
+    # Owner 21-12b: the marketers who cover a country / governorate / area,
+    # picked from the lists or searched by the place's name.
+    conds = leads.in_area(country, region, area, place)
     if status in ("pending", "approved", "rejected", "suspended"):
         conds.append(Partner.status == status)
     if q:
@@ -103,25 +110,29 @@ async def list_partners(status: Optional[str] = None, q: Optional[str] = None,
         for v in items:
             v["customers"] = int(cust.get(UUID(v["id"]), 0))
         docs = dict((await db.execute(select(PartnerDocument.partner_id, func.count())
-                                      .where(PartnerDocument.partner_id.in_(ids))
+                                      .where(PartnerDocument.partner_id.in_(ids), PartnerDocument.slot.in_((1, 2)))
                                       .group_by(PartnerDocument.partner_id))).all())
         for v in items:
             v["documents"] = int(docs.get(UUID(v["id"]), 0))
         sizes = await team._sizes(db, ids)
         lead_ids = {p.sponsor_id for p in rows if p.sponsor_id}
-        leads = dict((await db.execute(select(Partner.id, Partner.full_name).where(Partner.id.in_(lead_ids)))).all()) if lead_ids else {}
+        heads = dict((await db.execute(select(Partner.id, Partner.full_name).where(Partner.id.in_(lead_ids)))).all()) if lead_ids else {}
+        places = await leads.areas_of(db, ids)
         for v, p in zip(items, rows):
             v["team_size"] = sizes.get(p.id, 0)
-            v["sponsor_name"] = leads.get(p.sponsor_id) if p.sponsor_id else None
+            v["sponsor_name"] = heads.get(p.sponsor_id) if p.sponsor_id else None
+            v["location"] = leads.location_view(p, places.get(p.id))
     soon = core.now().date() + timedelta(days=30)
     expiring = (await db.execute(select(func.count()).where(
         Partner.status == "approved", Partner.agreement_expires_on.isnot(None),
         Partner.agreement_expires_on <= soon))).scalar() or 0
     open_payouts = (await db.execute(select(func.count()).where(
         PartnerPayout.status.in_(core.OPEN_PAYOUT)))).scalar() or 0
+    failed = (await db.execute(select(func.count()).where(
+        PartnerLead.status.in_(("failed", "returned")), PartnerLead.note_seen_at.is_(None)))).scalar() or 0
     return ok({"items": items, "summary": {k: int(by_status.get(k, 0))
                                            for k in ("pending", "approved", "rejected", "suspended")},
-               "open_payouts": int(open_payouts), "expiring": int(expiring)})
+               "open_payouts": int(open_payouts), "expiring": int(expiring), "failed_leads": int(failed)})
 
 
 @router.get("/settings")
@@ -136,6 +147,8 @@ class SettingsIn(BaseModel):
     registration_open: Optional[bool] = None
     # Team levels: [{members, rate_mobile, rate_desktop}] — the whole list.
     team_tiers: Optional[list[dict]] = None
+    # Who signs for the company in the agreement («ويمثلها»).
+    company_rep: Optional[str] = Field(None, max_length=120)
     actor: Optional[str] = None
 
 
@@ -190,6 +203,10 @@ async def feed(after: Optional[datetime] = None, db: AsyncSession = Depends(get_
                               "days_left": (p.agreement_expires_on - core.now().date()).days})
     return ok({
         "contracts": contracts,
+        # Activation requests that failed or came back since `after`.
+        "lead_notes": await leads.views(db, (await db.execute(select(PartnerLead).where(
+            PartnerLead.status.in_(("failed", "returned")), PartnerLead.decided_at > after)
+            .order_by(PartnerLead.decided_at).limit(100))).scalars().all(), admin=True),
         "registrations": [core.partner_view(p) for p in regs],
         "payouts": [{**core.payout_view(x, admin=True), "partner_name": n, "partner_phone": ph}
                     for x, n, ph in pays],
@@ -249,14 +266,171 @@ async def lookup(q: str = Query(..., min_length=2, max_length=40), db: AsyncSess
     """A marketer by his phone number or his code (the reward form)."""
     raw = q.strip()
     digits = "".join(ch for ch in raw if ch.isdigit())
-    conds = [Partner.code == raw.upper()]
-    if len(digits) >= 6:
-        conds.append(Partner.phone_e164.like(f"%{digits[-9:]}"))
-    rows = (await db.execute(select(Partner).where(or_(*conds)).limit(5))).scalars().all()
+    conds = [Partner.code == raw.upper(), Partner.code.ilike(f"%{raw}%")]
+    if len(digits) >= 4:
+        conds.append(Partner.phone_e164.like(f"%{digits[-9:]}%"))
+    if not digits or len(digits) < len(raw) - 1:
+        conds.append(Partner.full_name.ilike(f"%{raw}%"))      # owner 21-12b: by his name too
+    rows = (await db.execute(select(Partner).where(or_(*conds)).order_by(Partner.full_name).limit(12))).scalars().all()
     items = []
     for p in rows:
-        items.append({**core.partner_view(p), "currencies": await core.wallet_currencies(db, p.id)})
+        bal = await core.balances(db, p.id)
+        items.append({**core.partner_view(p), "currencies": await core.wallet_currencies(db, p.id),
+                      "balances": [{"currency": c["currency"], "available": c["available"]} for c in bal["currencies"]]})
     return ok({"items": items})
+
+
+# ── geography (the same lists the marketers' app shows) ──
+
+@router.get("/geo/countries")
+async def geo_countries(_=Depends(READ)):
+    return ok({"items": geo.countries()})
+
+
+@router.get("/geo/countries/{code}")
+async def geo_country(code: str, _=Depends(READ)):
+    c = geo.country_of(code)
+    if c is None:
+        raise HTTPException(404, detail="الدولة غير موجودة")
+    return ok({"country": c, "regions": geo.regions(c["code"])})
+
+
+@router.get("/geo/used")
+async def geo_used(db: AsyncSession = Depends(get_db), _=Depends(READ)):
+    """Countries and governorates that have marketers (the filter's short lists)."""
+    rows = (await db.execute(select(Partner.geo_country, Partner.geo_region, Partner.geo_region_ar,
+                                    Partner.geo_region_en, func.count())
+                             .where(Partner.geo_country.isnot(None))
+                             .group_by(Partner.geo_country, Partner.geo_region, Partner.geo_region_ar,
+                                       Partner.geo_region_en))).all()
+    by: dict = {}
+    for cc, rid, ar, en, n in rows:
+        c = geo.country_of(cc) or {"code": cc, "ar": cc, "en": cc}
+        slot = by.setdefault(cc, {"code": cc, "ar": c["ar"], "en": c["en"], "marketers": 0, "regions": []})
+        slot["marketers"] += int(n)
+        slot["regions"].append({"id": rid, "ar": ar, "en": en, "marketers": int(n)})
+    return ok({"items": sorted(by.values(), key=lambda x: -x["marketers"])})
+
+
+# ── activation requests: a merchant sent to a marketer (owner 21-12b) ──
+
+class LeadIn(BaseModel):
+    merchant_name: str = Field(..., min_length=2, max_length=160)
+    merchant_phone: str = Field(..., min_length=6, max_length=32)
+    country: str = Field(..., min_length=2, max_length=2)
+    region: str = Field(..., min_length=1, max_length=24)
+    area: Optional[str] = Field(None, max_length=24)
+    address_note: Optional[str] = Field(None, max_length=300)
+    system: Optional[str] = Field(None, pattern="^(mobile|desktop|both)$")
+    idem_key: Optional[str] = Field(None, max_length=80)
+    actor: Optional[str] = None
+
+
+@router.post("/{partner_id}/leads")
+async def create_lead(partner_id: str, body: LeadIn, db: AsyncSession = Depends(get_db), _=Depends(WRITE)):
+    p = await _partner(db, partner_id, lock=True)
+    try:
+        lead = await leads.create(db, p, merchant_name=body.merchant_name, merchant_phone=body.merchant_phone,
+                                  country=body.country, region_id=body.region, area_id=body.area,
+                                  address_note=body.address_note, system=body.system, idem_key=body.idem_key,
+                                  actor=body.actor)
+    except core.PartnerError as exc:
+        await db.rollback()
+        notify.discard(db)
+        _err(exc)
+    await _commit(db)
+    return ok((await leads.views(db, [lead], admin=True))[0])
+
+
+@router.get("/leads")
+async def list_leads(status: Optional[str] = None, partner_id: Optional[str] = None,
+                     notes: bool = False, limit: int = Query(100, ge=1, le=300), offset: int = Query(0, ge=0),
+                     db: AsyncSession = Depends(get_db), _=Depends(READ)):
+    """Every activation request; `notes` = the failure notes (failed, or
+    returned because no marketer covers the area)."""
+    conds = []
+    if notes:
+        conds.append(PartnerLead.status.in_(("failed", "returned")))
+    elif status in ("new", "in_progress", "done", "failed", "returned"):
+        conds.append(PartnerLead.status == status)
+    if partner_id:
+        try:
+            conds.append(leads.visible_to(UUID(partner_id)))
+        except ValueError:
+            raise HTTPException(404, detail="المسوق غير موجود")
+    rows = (await db.execute(select(PartnerLead).where(*conds).order_by(PartnerLead.updated_at.desc())
+                             .limit(limit).offset(offset))).scalars().all()
+    unseen = (await db.execute(select(func.count()).where(
+        PartnerLead.status.in_(("failed", "returned")), PartnerLead.note_seen_at.is_(None)))).scalar() or 0
+    return ok({"items": await leads.views(db, rows, admin=True), "unseen_notes": int(unseen)})
+
+
+@router.post("/leads/notes/seen")
+async def leads_notes_seen(db: AsyncSession = Depends(get_db), _=Depends(WRITE)):
+    from sqlalchemy import update as sql_update
+    res = await db.execute(sql_update(PartnerLead).where(PartnerLead.status.in_(("failed", "returned")),
+                                                         PartnerLead.note_seen_at.is_(None))
+                           .values(note_seen_at=datetime.now(timezone.utc), updated_at=PartnerLead.updated_at))
+    await db.commit()
+    return ok({"seen": res.rowcount or 0})
+
+
+@router.get("/leads/{lead_id}")
+async def get_lead(lead_id: str, db: AsyncSession = Depends(get_db), _=Depends(READ)):
+    from app.domain.entities.partner_entities import PartnerLeadEvent
+    cond = PartnerLead.ref_no == lead_id.upper()
+    try:
+        cond = or_(cond, PartnerLead.id == UUID(lead_id))
+    except ValueError:
+        pass
+    lead = (await db.execute(select(PartnerLead).where(cond))).scalar_one_or_none()
+    if lead is None:
+        raise HTTPException(404, detail="الطلب غير موجود")
+    events = (await db.execute(select(PartnerLeadEvent).where(PartnerLeadEvent.lead_id == lead.id)
+                               .order_by(PartnerLeadEvent.created_at))).scalars().all()
+    names = await leads.people(db, [x for e in events for x in (e.partner_id, e.to_partner_id)])
+    out = (await leads.views(db, [lead], admin=True))[0]
+    out["events"] = [{"action": e.action, "note": e.note, "by": names.get(e.partner_id),
+                      "to": names.get(e.to_partner_id), "at": e.created_at.isoformat()} for e in events]
+    return ok(out)
+
+
+# ── a deduction from the marketer's balance (owner 21-12b) ──
+
+class DeductIn(BaseModel):
+    amount: Decimal = Field(..., gt=0, max_digits=16, decimal_places=4)
+    currency: str = Field(..., min_length=3, max_length=10)
+    reason: Optional[str] = Field(None, max_length=500)
+    idem_key: str = Field(..., min_length=6, max_length=80)
+    actor: Optional[str] = None
+
+
+@router.post("/{partner_id}/deduct")
+async def deduct(partner_id: str, body: DeductIn, db: AsyncSession = Depends(get_db), _=Depends(WRITE)):
+    p = await _partner(db, partner_id, lock=True)
+    if p.status not in ("approved", "suspended"):
+        raise HTTPException(409, detail="الخصم للمسوقين المعتمدين فقط")
+    try:
+        row = await core.deduct(db, p, amount=body.amount, currency=body.currency, reason=body.reason,
+                                idem_key=body.idem_key, actor=body.actor)
+    except core.PartnerError as exc:
+        await db.rollback()
+        notify.discard(db)
+        _err(exc)
+    await _commit(db)
+    logger.info("partner_deduction", partner_id=str(p.id), currency=row.currency, by=body.actor)
+    return ok({"deduction": {"id": str(row.id), "amount": str(-row.amount), "currency": row.currency,
+                             "reason": row.note}, "balances": await core.balances(db, p.id)})
+
+
+@router.get("/{partner_id}/deductions")
+async def deductions(partner_id: str, db: AsyncSession = Depends(get_db), _=Depends(READ)):
+    p = await _partner(db, partner_id)
+    rows = (await db.execute(select(PartnerLedger).where(PartnerLedger.partner_id == p.id,
+                                                         PartnerLedger.entry_type == "deduction")
+                             .order_by(PartnerLedger.created_at.desc()).limit(100))).scalars().all()
+    return ok({"items": [{"id": str(r.id), "amount": str(-r.amount), "currency": r.currency, "reason": r.note,
+                          "created_at": r.created_at.isoformat()} for r in rows]})
 
 
 class GiftIn(BaseModel):
@@ -553,6 +727,7 @@ async def get_partner(partner_id: str, db: AsyncSession = Depends(get_db), _=Dep
                "currencies": await core.wallet_currencies(db, p.id), "gifts": int(gifts),
                "operations": {k: int(counts.get(k, 0)) for k in ("pending_review", "approved", "rejected", "refunded")},
                "customers": customers, "decided_by": p.decided_by, "team": await team.of_partner(db, p),
+               "location": await leads.location_of(db, p), "leads": await leads.counts(db, p.id),
                "decided_at": p.decided_at.isoformat() if p.decided_at else None,
                "last_seen_at": p.last_seen_at.isoformat() if p.last_seen_at else None})
 
@@ -675,8 +850,11 @@ async def approve_partner(partner_id: str, body: ApproveIn, db: AsyncSession = D
         return ok(core.partner_view(p))
     first = p.approved_at is None
     # Owner 17-12d: one picture of the signed agreement is enough (it was two).
-    if first and len(await documents_of(db, p.id)) < 1:
-        raise HTTPException(409, detail="لم يرفع المسوق صورة مستند الاتفاقية بعد")
+    # Owner 21-12b: the agreement is two pages now — both pictures are needed
+    # (sign-ups made before that day keep the one picture they sent).
+    need = 2 if (p.created_at and p.created_at >= TWO_PAGES_FROM) else 1
+    if first and len([d for d in await documents_of(db, p.id) if d.slot in (1, 2)]) < need:
+        raise HTTPException(409, detail="لم يرفع المسوق صورتي الاتفاقية بعد" if need == 2 else "لم يرفع المسوق صورة مستند الاتفاقية بعد")
     if body.bank_name:
         _typed_bank(p, body.bank_name, body.account_no, body.holder_name)
     elif not p.payout_method:

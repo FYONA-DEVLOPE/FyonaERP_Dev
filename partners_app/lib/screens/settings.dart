@@ -9,6 +9,7 @@ import '../core/theme.dart';
 import '../widgets/switchers.dart';
 import '../widgets/ui.dart';
 import 'shell.dart';
+import 'location.dart';
 import 'team.dart';
 
 class SettingsTab extends ConsumerWidget {
@@ -81,6 +82,18 @@ class SettingsTab extends ConsumerWidget {
                 ]),
               ),
             ),
+            // Owner 21-12b: where he works (country, governorate, areas).
+            if (map(s.me['location']).isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: LocationSummary(
+                  key: const ValueKey('open-location'),
+                  location: map(s.me['location']),
+                  onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LocationScreen())),
+                ),
+              )
+            else
+              item(HugeIcons.strokeRoundedLocation05, ref.tr('geoMine'), () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LocationScreen()))),
             item(HugeIcons.strokeRoundedLogout03, ref.tr('logout'), () async {
               if (await ask(context, ref.tr('logout'), ref.tr('logoutQ'), ok: ref.tr('logout'), cancel: ref.tr('cancel'), danger: true)) {
                 ref.read(tabProvider.notifier).state = 0;
