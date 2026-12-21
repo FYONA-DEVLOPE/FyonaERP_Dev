@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -48,6 +50,38 @@ class DeskBarcode {
   /// From a person's keyboard (a scanner sharing its cable), a label has to
   /// be longer to be believed.
   static const minLengthShared = 6;
+
+  /// Phones (owner 21-12): a scanner paired by Bluetooth or plugged by a
+  /// cable types like a keyboard, and the phone does not say which device a
+  /// key came from. A label is then a run of characters no thumb can type,
+  /// ended by the scanner's Enter — or by a pause, for a scanner set to send
+  /// none. The camera button of every screen stays as it is.
+  static bool? _phone;
+  static bool get onPhone {
+    final forced = _phone;
+    if (forced != null) return forced;
+    if (kIsWeb || DesktopEdition.enabled) return false;
+    try {
+      if (Platform.environment.containsKey('FLUTTER_TEST')) return false;
+      return Platform.isAndroid || Platform.isIOS;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @visibleForTesting
+  static set debugPhone(bool? value) => _phone = value;
+
+  /// Scanners are read here: the computer and the phones.
+  static bool get enabled => DesktopEdition.enabled || onPhone;
+
+  /// Bluetooth sends a label in small packets: the longest pause between
+  /// two characters of a label on a phone.
+  static const phoneGap = Duration(milliseconds: 100);
+
+  /// A label without Enter is believed on a phone only when every character
+  /// came faster than this, and it is at least [minLengthShared] long.
+  static const phoneSureGap = Duration(milliseconds: 50);
 
   static final _targets = <_DeskScanTargetState>[];
   static final _bursts = <int, _Burst>{};
@@ -223,7 +257,9 @@ class DeskBarcode {
     final now = DeskKeyboards.takenAt ?? keyMs();
     final gap = b.lastMs == null ? null : now - b.lastMs!;
     final pause = (device?.endsLabels ?? false) ? scannerGap : scannerPause;
-    final limit = scanner && pause > maxGap ? pause : maxGap;
+    final phone = device == null && onPhone;
+    final unknown = phone && phoneGap > maxGap ? phoneGap : maxGap;
+    final limit = scanner && pause > maxGap ? pause : unknown;
     final gapOk = gap != null && gap <= limit.inMilliseconds;
 
     final kb = HardwareKeyboard.instance;
@@ -298,7 +334,11 @@ class DeskBarcode {
         _read(label, device, lastMs, b.startMs);
       }
     }
-    if (b.text.isEmpty) b.startMs = now;
+    if (b.text.isEmpty) {
+      b.startMs = now;
+    } else if (gap != null && gap > b.slowest) {
+      b.slowest = gap;
+    }
     b
       ..text.write(ch)
       ..latin.write(
@@ -314,6 +354,20 @@ class DeskBarcode {
         if (_isLabel(label, device)) {
           _read(label, device, now, b.startMs);
         }
+      });
+    }
+    if (phone && target != null) {
+      // A scanner that sends no Enter: the pause ends its label.
+      b.idle?.cancel();
+      b.idle = deskPause(scannerPause, (t) => b.idle = t, () {
+        final label = b.label;
+        final typed = b.typed.toString();
+        final sure = b.slowest <= phoneSureGap.inMilliseconds;
+        final from = b.startMs;
+        b.clear();
+        if (!sure || label.trim().length < minLengthShared) return;
+        _takeBackFromField(typed);
+        _read(label, null, now, from);
       });
     }
     return swallow;
@@ -422,6 +476,7 @@ class _Burst {
   final typed = StringBuffer(); // what landed in a field
   String alt = '';
   int? lastMs;
+  int slowest = 0; // the longest pause between two characters of this run
   int? startMs; // the first character; kept until the next label begins
   Timer? idle;
 
@@ -445,13 +500,14 @@ class _Burst {
     latin.clear();
     typed.clear();
     alt = '';
+    slowest = 0;
     lastMs = null;
     idle?.cancel();
   }
 }
 
-/// Marks a screen that takes scans from a barcode scanner (computer only;
-/// on phones it is just [child]).
+/// Marks a screen that takes scans from a barcode scanner, on the computer
+/// and on phones alike (owner 21-12).
 class DeskScanTarget extends StatefulWidget {
   const DeskScanTarget({
     super.key,
@@ -475,7 +531,7 @@ class _DeskScanTargetState extends State<DeskScanTarget> {
   @override
   void initState() {
     super.initState();
-    if (!DesktopEdition.enabled) return;
+    if (!DeskBarcode.enabled) return;
     DeskBarcode._ensureInstalled();
     DeskBarcode._targets.add(this);
   }

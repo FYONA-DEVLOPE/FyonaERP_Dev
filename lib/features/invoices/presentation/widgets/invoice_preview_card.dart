@@ -2,7 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:qr_flutter/qr_flutter.dart';
+import 'package:barcode/barcode.dart';
 import '../../../../shared/widgets/invoice_amount.dart';
 
 import '../../../../core/utils/currency_formatter.dart' as cf;
@@ -10,6 +10,7 @@ import '../../data/invoice_design_models.dart';
 import '../../data/invoice_doc.dart';
 import '../../data/invoice_labels.dart';
 import '../../../../core/utils/time_format.dart';
+import '../../../../core/utils/document_number.dart';
 
 /// Live preview of an invoice in the Business design language, matching the
 /// PDF templates. Consumes the SAME [InvoiceDoc] as the PDF builders so the
@@ -85,12 +86,30 @@ class InvoicePreviewCard extends StatelessWidget {
     );
   }
 
-  Widget _qr(double size) => QrImageView(
-        data: '${invoice['invoice_number'] ?? invoice['return_number'] ?? 'FYONA'}',
-        size: size,
-        version: QrVersions.auto,
-        backgroundColor: Colors.white,
-      );
+  /// The invoice's barcode, as it prints (owner 21-12).
+  Widget _code(double width, double height) {
+    final full = invoice['invoice_number'] ?? invoice['return_number'];
+    final data = documentBarcode(full);
+    final number = shortDocumentNumber(full);
+    return Container(
+      key: const Key('invoice-barcode'),
+      color: Colors.white,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        CustomPaint(
+          size: Size(width, height),
+          painter: InvoiceBarcodePainter(data.isEmpty ? 'FYONA' : data),
+        ),
+        if (number.isNotEmpty)
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Text(number,
+                style: const TextStyle(
+                    fontSize: 7.5, color: Colors.black, height: 1.3)),
+          ),
+      ]),
+    );
+  }
 
   String _date(InvoiceDoc doc) {
     final dt = doc.date;
@@ -345,8 +364,8 @@ class InvoicePreviewCard extends StatelessWidget {
                              ],
                            ),
                          ),
-                         const SizedBox(width: 8),
-                        _qr(60),
+                         const SizedBox(width: 6),
+                        _code(112, 38),
                       ]),
                     ),
                   // Notes: right under the QR box, the same size.
@@ -673,26 +692,9 @@ class InvoicePreviewCard extends StatelessWidget {
         ],
         if (design.showQR) ...[
           const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              _qr(_narrow ? 46 : 54),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(L.invoiceDetails,
-                        style:
-                            _t(10, color: _primary, weight: FontWeight.w800)),
-                    const SizedBox(height: 3),
-                    Text(L.scanHint,
-                        style: _t(8, color: _secondary)),
-                  ],
-                ),
-              ),
-            ],
-          ),
+          Center(child: _code(_narrow ? 112 : 140, _narrow ? 30 : 34)),
+          const SizedBox(height: 2),
+          Center(child: Text(L.scanHint, style: _t(8, color: _secondary))),
         ],
         const SizedBox(height: 6),
         Container(height: 4, color: _primary),
@@ -965,4 +967,25 @@ class _SigGestureState extends State<_SigGesture> {
       ),
     );
   }
+}
+
+/// Code 128 bars of [data], black on the white behind them.
+class InvoiceBarcodePainter extends CustomPainter {
+  InvoiceBarcodePainter(this.data);
+  final String data;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = Colors.black;
+    final bars = Barcode.code128()
+        .make(data, width: size.width, height: size.height);
+    for (final e in bars) {
+      if (e is BarcodeBar && e.black) {
+        canvas.drawRect(Rect.fromLTWH(e.left, e.top, e.width, e.height), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(InvoiceBarcodePainter old) => old.data != data;
 }

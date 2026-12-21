@@ -167,13 +167,32 @@ pw.Widget _logoOrBrand(InvoiceDesignPreset d, double size) {
   );
 }
 
-pw.Widget _qr(InvoiceDesignPreset d, InvoiceDoc doc, double size) =>
-    pw.BarcodeWidget(
-      barcode: pw.Barcode.qrCode(),
-      data: doc.qrData.isNotEmpty ? doc.qrData : (doc.number.isEmpty ? 'FYONA' : doc.number),
-      width: size,
-      height: size,
-      color: _c(d.textColor),
+/// The invoice's barcode (owner 21-12): Code 128, black on white with its
+/// quiet zone, and the number people read under it.
+pw.Widget _code(InvoiceDoc doc, double width, double height) => pw.Container(
+      color: PdfColors.white,
+      padding: const pw.EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      child: pw.Column(
+        mainAxisSize: pw.MainAxisSize.min,
+        children: [
+          pw.BarcodeWidget(
+            barcode: pw.Barcode.code128(),
+            data: doc.barcodeData,
+            width: width,
+            height: height,
+            drawText: false,
+            color: PdfColors.black,
+          ),
+          if (doc.number.isNotEmpty) ...[
+            pw.SizedBox(height: 1.5),
+            pw.Directionality(
+              textDirection: pw.TextDirection.ltr,
+              child: _tx(doc.number,
+                  style: const pw.TextStyle(color: PdfColors.black, fontSize: 7)),
+            ),
+          ],
+        ],
+      ),
     );
 
 // ── Paper (A4) — header is plain widgets, the table paginates ─────────
@@ -526,8 +545,8 @@ pw.Widget _paperTotalsAndSignature(InvoiceDoc doc, InvoiceDesignPreset d) {
                       ],
                     ),
                   ),
-                  pw.SizedBox(width: 8),
-                  _qr(d, doc, 62),
+                  pw.SizedBox(width: 6),
+                  _code(doc, 112, 38),
                 ]),
               ),
             // Notes: right under the QR box, the same size (owner 14-12).
@@ -1042,25 +1061,11 @@ List<pw.Widget> _thermalParts(InvoiceDoc doc, InvoiceDesignPreset d,
       ],
       if (d.showQR) ...[
         pw.SizedBox(height: 8),
-        pw.Row(
-          mainAxisAlignment: pw.MainAxisAlignment.center,
-          children: [
-            _qr(d, doc, narrow ? 46 : 54),
-            pw.SizedBox(width: 8),
-            pw.Flexible(
-              child: pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.start,
-                children: [
-                  _tx(L.invoiceDetails,
-                      style: pw.TextStyle(
-                          color: primary, fontWeight: pw.FontWeight.bold, fontSize: 9)),
-                  pw.SizedBox(height: 3),
-                  _tx(L.scanHint,
-                      style: pw.TextStyle(color: secondary, fontSize: 7.5)),
-                ],
-              ),
-            ),
-          ],
+        pw.Center(child: _code(doc, narrow ? 112 : 140, narrow ? 30 : 34)),
+        pw.SizedBox(height: 2),
+        pw.Center(
+          child: _tx(L.scanHint,
+              style: pw.TextStyle(color: secondary, fontSize: 7.5)),
         ),
       ],
       pw.SizedBox(height: 6),

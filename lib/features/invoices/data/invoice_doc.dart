@@ -7,8 +7,15 @@ import 'package:fyona_flutter/core/utils/document_number.dart';
 /// same products, quantities, prices and payment details.
 class InvoiceDoc {
   final String number;
-  /// The full, unique number: what the printed QR carries.
+  /// The full, unique number: what the printed barcode stands for.
   final String qrData;
+
+  /// The digits of the printed barcode (see [documentBarcode]).
+  String get barcodeData {
+    final code = documentBarcode(qrData.isNotEmpty ? qrData : number);
+    return code.isEmpty ? 'FYONA' : code;
+  }
+
   final String type; // 'sale' | 'purchase'
   final String dateRaw;
   final DateTime? date;

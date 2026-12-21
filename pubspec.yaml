@@ -47,6 +47,8 @@ dependencies:
   share_plus: ^10.0.0
   screenshot: ^3.0.0
   qr_flutter: ^4.1.0
+  # Invoice barcode in the on-screen preview (the pdf package draws the printed one).
+  barcode: ^2.2.9
   video_player: ^2.12.0
   shared_preferences: ^2.3.4
   sqflite: ^2.4.2

@@ -8,10 +8,12 @@ import '../../../purchases/presentation/pages/barcode_scan_page.dart';
 import '../providers/invoice_design_provider.dart';
 import '../../../../core/desktop/desk_barcode.dart';
 
-/// Invoice QR (owner, 02-12): the printed QR carries the invoice number.
-/// When the merchant turns «رمز QR» on in the invoice design, the QR prints
-/// and the QR search shows in invoices, returns and customer/supplier
-/// operations; turned off everywhere, the QR search hides too.
+/// Invoice barcode (owner 21-12; a QR before that, 02-12): the printed
+/// barcode carries the invoice number — most scanners read no QR. When the
+/// merchant turns «باركود الفاتورة» on in the invoice design, it prints and
+/// the scan search shows in invoices, returns and customer/supplier
+/// operations; turned off everywhere, the scan search hides too. Invoices
+/// printed earlier with a QR are still found.
 final invoiceQrEnabledProvider = invoiceQrPrintedProvider;
 
 /// The invoice number read from a printed QR (plain number, or a link /
@@ -22,7 +24,7 @@ String invoiceNumberFromQr(String raw) {
   if (v.contains('://') && slash >= 0) v = v.substring(slash + 1);
   final colon = v.lastIndexOf(':');
   if (v.toUpperCase().startsWith('FYONA') && colon >= 0) v = v.substring(colon + 1);
-  return v.trim();
+  return documentFromBarcode(v.trim());
 }
 
 /// Whether a document [number] is the scanned one (full or short form).
@@ -30,12 +32,16 @@ bool sameInvoiceNumber(Object? number, String scanned) {
   final full = '${number ?? ''}'.trim();
   if (full.isEmpty) return false;
   final s = scanned.trim().toUpperCase();
-  return full.toUpperCase() == s || shortDocumentNumber(full).toUpperCase() == s;
+  if (full.toUpperCase() == s || shortDocumentNumber(full).toUpperCase() == s) {
+    return true;
+  }
+  // The piece of the number a printed barcode carries.
+  return isDocumentPiece(s) && documentFromBarcode(documentBarcode(full)) == s;
 }
 
 Future<String?> scanInvoiceQr(BuildContext context) async {
   final raw = await Navigator.of(context).push<String>(
-    MaterialPageRoute(builder: (_) => const BarcodeScanPage(qr: true)),
+    MaterialPageRoute(builder: (_) => const BarcodeScanPage()),
   );
   if (raw == null || raw.trim().isEmpty) return null;
   final n = invoiceNumberFromQr(raw);
@@ -55,7 +61,7 @@ class InvoiceQrButton extends ConsumerWidget {
     return IconButton(
       key: const Key('invoice-qr-scan'),
       tooltip: AppLocalizations.of(context).translate('invQrScan'),
-      icon: const Icon(Icons.qr_code_scanner_rounded, color: AppColors.primary),
+      icon: const Icon(Icons.barcode_reader, color: AppColors.primary),
       onPressed: () async {
         final n = await scanInvoiceQr(context);
         if (n != null) onNumber(n);

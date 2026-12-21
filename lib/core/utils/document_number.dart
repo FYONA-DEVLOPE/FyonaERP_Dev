@@ -60,3 +60,43 @@ abstract final class DocumentSerials {
   /// The full number a short one (`OPEN-208`) stands for, for search.
   static String? full(String short) => _back[short.trim().toUpperCase()];
 }
+
+/// The barcode printed on an invoice (owner 21-12): fourteen digits and
+/// nothing else, so every scanner reads it — also the ones that read no QR —
+/// whatever the keyboard language, and it fits a 58 mm receipt.
+///
+/// It is the start of the document's own unique part, written as a number:
+/// «1» + the first 10 hex characters of a device document, «2» + the first
+/// 8 of a transfer's. Any other number (server, manual, legacy) is printed
+/// as it is.
+String documentBarcode(Object? raw) {
+  final value = '${raw ?? ''}'.trim();
+  if (value.isEmpty || value == 'null') return '';
+  final dated = _dated.firstMatch(value);
+  if (dated != null) {
+    final n = int.parse(dated[2]!.substring(0, 10), radix: 16);
+    return '1${n.toString().padLeft(13, '0')}';
+  }
+  if (_uuid.hasMatch(value)) {
+    final n = int.parse(value.substring(0, 8), radix: 16);
+    return '2${n.toString().padLeft(13, '0')}';
+  }
+  return value;
+}
+
+/// What to search for after an invoice barcode was read: the piece of the
+/// document's number it stands for. Anything else comes back unchanged.
+String documentFromBarcode(String scanned) {
+  final v = scanned.trim();
+  if (!_barcode.hasMatch(v)) return v;
+  final n = int.parse(v.substring(1));
+  final digits = v[0] == '1' ? 10 : 8;
+  if (n >= (1 << (digits * 4))) return v;
+  return n.toRadixString(16).padLeft(digits, '0').toUpperCase();
+}
+
+/// Whether [scanned] is a piece [documentFromBarcode] gave back.
+bool isDocumentPiece(String scanned) => _piece.hasMatch(scanned.trim());
+
+final _barcode = RegExp(r'^[12]\d{13}$');
+final _piece = RegExp(r'^([0-9A-Fa-f]{8}|[0-9A-Fa-f]{10})$');
