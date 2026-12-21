@@ -16,3 +16,7 @@ async def install(engine) -> None:
         from sqlalchemy import text
         for name, ddl in m.PARTNER_COLUMNS:
             await conn.execute(text(f"ALTER TABLE partners ADD COLUMN IF NOT EXISTS {name} {ddl}"))
+        for name, ddl in m.REFERRAL_COLUMNS:
+            await conn.execute(text(f"ALTER TABLE partner_referrals ADD COLUMN IF NOT EXISTS {name} {ddl}"))
+        for ddl in m.INDEXES:
+            await conn.execute(text(ddl))

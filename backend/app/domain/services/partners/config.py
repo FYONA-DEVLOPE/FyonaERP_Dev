@@ -34,7 +34,48 @@ DEFAULTS: dict = {
     ],
     # New marketer sign-ups (switch off to pause registrations).
     "registration_open": True,
+    # Teams (owner 21-12): the administration opens as many team levels as
+    # it wants. A marketer whose team reaches `members` approved members
+    # earns `rate_mobile` / `rate_desktop` percent on his own operations
+    # (the highest level reached counts; never below his ordinary rate).
+    "team_tiers": [],
 }
+
+MAX_TEAM_TIERS = 20
+
+
+def clean_tiers(raw) -> list:
+    """Valid levels only, one per member count, smallest team first."""
+    by: dict = {}
+    for t in raw if isinstance(raw, list) else []:
+        if not isinstance(t, dict):
+            continue
+        try:
+            n = int(t.get("members"))
+            rm = float(t.get("rate_mobile"))
+            rd = float(t.get("rate_desktop"))
+        except (TypeError, ValueError):
+            continue
+        if not (1 <= n <= 100_000 and 0 <= rm <= 100 and 0 <= rd <= 100):
+            continue
+        by[n] = {"members": n, "rate_mobile": rm, "rate_desktop": rd}
+    return [by[n] for n in sorted(by)][:MAX_TEAM_TIERS]
+
+
+def tier_for(cfg: dict, team_size: int) -> Optional[dict]:
+    """The highest team level a team of this size has reached."""
+    best = None
+    for t in cfg.get("team_tiers") or []:
+        if team_size >= t["members"]:
+            best = t
+    return best
+
+
+def next_tier(cfg: dict, team_size: int) -> Optional[dict]:
+    for t in cfg.get("team_tiers") or []:
+        if team_size < t["members"]:
+            return t
+    return None
 
 # Minor units per currency for rounding commissions (customer currencies).
 _DECIMALS = {"KWD": 3, "BHD": 3, "OMR": 3, "YER": 0, "YER_OLD": 0, "YER_NEW": 0}
@@ -89,6 +130,7 @@ def merged(stored: Optional[dict]) -> dict:
             out["payout_methods"] = clean
     if "registration_open" in stored:
         out["registration_open"] = bool(stored.get("registration_open"))
+    out["team_tiers"] = clean_tiers(stored.get("team_tiers"))
     return out
 
 
@@ -110,7 +152,7 @@ async def save(db: AsyncSession, change: dict, *, actor: Optional[str] = None) -
                 for plan, v in plans.items():
                     if plan in PRODUCTS[product]:
                         candidate["rates"][product][plan] = v
-    for key in ("min_payout_usd", "payout_methods", "registration_open"):
+    for key in ("min_payout_usd", "payout_methods", "registration_open", "team_tiers"):
         if key in change:
             candidate[key] = change[key]
     clean = merged(candidate)

@@ -122,6 +122,8 @@ class OpTile extends ConsumerWidget {
     final st = str(o['status']);
     final cur = str(o['currency']);
     final c = statusColor(st);
+    // A team member's operation that paid this marketer (the leader) a share.
+    final team = str(o['kind']) == 'team';
     return Box(
       padding: const EdgeInsets.all(14),
       onTap: () => showOperation(context, ref, o),
@@ -132,7 +134,7 @@ class OpTile extends ConsumerWidget {
           decoration: BoxDecoration(color: c.withValues(alpha: .13), borderRadius: BorderRadius.circular(14)),
           child: Center(
             child: Ic(
-              switch (st) {
+              team ? HugeIcons.strokeRoundedUserGroup : switch (st) {
                 'approved' => HugeIcons.strokeRoundedCheckmarkCircle02,
                 'rejected' || 'refunded' => HugeIcons.strokeRoundedCancelCircle,
                 _ => HugeIcons.strokeRoundedHourglass,
@@ -147,7 +149,8 @@ class OpTile extends ConsumerWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
               Expanded(
-                child: Text(str(o['customer_name'], ref.tr('customer')), maxLines: 1, overflow: TextOverflow.ellipsis,
+                child: Text(team ? ref.tr('teamOpTitle', {'name': str(o['member_name'], '—')}) : str(o['customer_name'], ref.tr('customer')),
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5)),
               ),
               Text(fmtMoneyF(num0(o['commission']), cur), style: TextStyle(fontWeight: FontWeight.w900, color: st == 'approved' ? Fy.success : p.text)),
@@ -174,7 +177,9 @@ void showOperation(BuildContext context, WidgetRef ref, Map<String, dynamic> o) 
   final lang = ref.read(localeProvider);
   final st = str(o['status']);
   final cur = str(o['currency']);
-  sheet(context, title: ref.tr('opDetails'), builder: (c) {
+  final team = str(o['kind']) == 'team';
+  final cut = str(o['team_cut']);
+  sheet(context, title: ref.tr(team ? 'teamOpDetails' : 'opDetails'), builder: (c) {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Center(child: Chip2(ref.tr('st_$st'), color: statusColor(st))),
       const SizedBox(height: 10),
@@ -190,6 +195,7 @@ void showOperation(BuildContext context, WidgetRef ref, Map<String, dynamic> o) 
               },
             ),
           ]),
+          if (team) KV(ref.tr('teamMember'), str(o['member_name'], '—'), strong: true),
           KV(ref.tr('customer'), str(o['customer_name'], '—')),
           if (str(o['customer_phone']).isNotEmpty) KV(ref.tr('phone'), str(o['customer_phone']), ltr: true),
           KV(ref.tr('product'), ref.tr(str(o['product']) == 'desktop' ? 'desktop' : 'mobile')),
@@ -198,7 +204,16 @@ void showOperation(BuildContext context, WidgetRef ref, Map<String, dynamic> o) 
           KV(ref.tr('payMethod'), ref.tr('src_${o['source']}')),
           KV(ref.tr('amountPaid'), o['amount'] == null ? '—' : fmtMoneyF(num0(o['amount']), cur)),
           KV(ref.tr('rate'), '${str(o['rate_percent'])}%'),
-          KV(ref.tr('commission'), fmtMoneyF(num0(o['commission']), cur), strong: true, color: st == 'approved' ? Fy.success : null),
+          if (team) ...[
+            KV(ref.tr('teamMemberCommission'), fmtMoneyF(num0(o['gross_commission']), cur)),
+            KV(ref.tr('teamYourPercent'), '${str(o['team_percent'])}%'),
+            KV(ref.tr('teamYourCommission'), fmtMoneyF(num0(o['commission']), cur), strong: true, color: st == 'approved' ? Fy.success : null),
+          ] else if (cut.isNotEmpty) ...[
+            KV(ref.tr('commission'), fmtMoneyF(num0(o['gross_commission']), cur)),
+            KV(ref.tr('teamLeaderShare'), '− ${fmtMoneyF(num0(cut), cur)} (${str(o['team_percent'])}%)'),
+            KV(ref.tr('teamNet'), fmtMoneyF(num0(o['commission']), cur), strong: true, color: st == 'approved' ? Fy.success : null),
+          ] else
+            KV(ref.tr('commission'), fmtMoneyF(num0(o['commission']), cur), strong: true, color: st == 'approved' ? Fy.success : null),
           KV(ref.tr('date'), fmtDateTime(date(o['created_at']), lang)),
           if (o['decided_at'] != null) KV(ref.tr('decidedAt'), fmtDateTime(date(o['decided_at']), lang)),
           if (str(o['reject_reason']).isNotEmpty) KV(ref.tr('reason'), str(o['reject_reason']), color: Fy.danger),

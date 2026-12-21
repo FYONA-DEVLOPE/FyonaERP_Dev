@@ -30,6 +30,8 @@ logger = get_logger("partners")
 
 CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 OPEN_PAYOUT = ("requested", "approved")
+# Ledger rows that are income (the rest is money held for / released from a payout).
+EARNED_KINDS = ("commission", "reversal", "gift", "team_cut", "team_cut_back", "team_share", "team_share_back")
 PLAN_AR = {"personal": "شخصي", "business": "أعمال", "premium": "أعمال + شخصي", "desktop": "الكمبيوتر"}
 PLAN_EN = {"personal": "Personal", "business": "Business", "premium": "Business + Personal",
            "desktop": "Computer"}
@@ -166,7 +168,8 @@ async def record(db: AsyncSession, partner: Partner, op: Op, *, org_id=None, use
         if (status == "awaiting_payment" and existing.status == "awaiting_payment"
                 and existing.partner_id != partner.id):
             existing.partner_id = partner.id
-            existing.rate_percent = rate_of(await config.load(db), partner, existing.product, existing.plan_key)
+            existing.rate_percent = await rate_for(db, await config.load(db), partner, existing.product,
+                                                   existing.plan_key)
         return existing
     cfg = await config.load(db)
     name, phone = await _customer(db, org_id, user_id)
@@ -178,7 +181,7 @@ async def record(db: AsyncSession, partner: Partner, op: Op, *, org_id=None, use
         source=op.source, source_ref=str(op.source_ref)[:255],
         amount=Decimal(str(op.amount)) if op.amount is not None else None,
         currency=(op.currency or "").upper() or None,
-        rate_percent=rate_of(cfg, partner, op.product, op.plan_key), status=status,
+        rate_percent=await rate_for(db, cfg, partner, op.product, op.plan_key), status=status,
     )
     try:
         async with db.begin_nested():
@@ -233,7 +236,8 @@ async def approve(db: AsyncSession, ref: PartnerReferral, *, amount=None, curren
     if plan_key and plan_key in config.PRODUCTS.get(ref.product, ()):
         if plan_key != ref.plan_key:
             ref.plan_key = plan_key
-            ref.rate_percent = rate_of(await config.load(db), await db.get(Partner, ref.partner_id), ref.product, plan_key)
+            ref.rate_percent = await rate_for(db, await config.load(db), await db.get(Partner, ref.partner_id),
+                                              ref.product, plan_key)
     ref.commission = _commission(ref)
     ref.status, ref.decided_at, ref.decided_by = "approved", now(), actor
     if ref.commission and ref.commission > 0:
@@ -243,15 +247,104 @@ async def approve(db: AsyncSession, ref: PartnerReferral, *, amount=None, curren
         # The commission's currency joins the marketer's bank by itself.
         await ensure_wallet(db, ref.partner_id, ref.currency)
     partner = await db.get(Partner, ref.partner_id)
-    amt = _fmt(ref.commission, ref.currency)
+    leader = await _team_split(db, ref, partner)
+    amt = _fmt(net_commission(ref), ref.currency)
+    cut_ar = cut_en = ""
+    if leader is not None:
+        cut_ar = (f"\nعمولتك {_fmt(ref.commission, ref.currency)} — حصة رئيس فريقك "
+                  f"{_fmt(ref.team_cut, ref.currency)} ({_pct(100 - ref.team_keep_percent)}%)")
+        cut_en = (f"\nYour commission {_fmt(ref.commission, ref.currency)} — your team leader's share "
+                  f"{_fmt(ref.team_cut, ref.currency)} ({_pct(100 - ref.team_keep_percent)}%)")
     await notify.add(
         db, partner, "referral_approved",
         ar=(f"💰 عمولة جديدة {amt}",
-            f"تم اعتماد العملية {ref.ref_no} — اشتراك {_kind_ar(ref)} للعميل {ref.customer_name or ''}".strip()),
+            f"تم اعتماد العملية {ref.ref_no} — اشتراك {_kind_ar(ref)} للعميل {ref.customer_name or ''}".strip()
+            + cut_ar),
         en=(f"💰 New commission {amt}",
-            f"Operation {ref.ref_no} approved — {_kind_en(ref)} subscription for {ref.customer_name or 'a customer'}"),
+            f"Operation {ref.ref_no} approved — {_kind_en(ref)} subscription for {ref.customer_name or 'a customer'}"
+            + cut_en),
         data={"ref_no": ref.ref_no, "referral_id": str(ref.id)})
+    if leader is not None:
+        share = _fmt(ref.team_cut, ref.currency)
+        await notify.add(
+            db, leader, "team_share",
+            ar=(f"💰 عمولة من فريقك {share}",
+                f"عمولة من العضو {partner.full_name} في فريقك — العملية {ref.ref_no}، اشتراك {_kind_ar(ref)}"),
+            en=(f"💰 Team commission {share}",
+                f"From your team member {partner.full_name} — operation {ref.ref_no}, {_kind_en(ref)} subscription"),
+            data={"ref_no": ref.ref_no, "referral_id": str(ref.id), "team": "1"})
     return ref
+
+
+# ── teams (owner 21-12) ──
+
+def _pct(value) -> str:
+    return format(Decimal(str(value)).normalize(), "f")
+
+
+def keep_of(member: Optional[Partner], product: str) -> Decimal:
+    """Percent of his own commission a team member keeps (100 = all of it)."""
+    v = getattr(member, "team_keep_desktop" if product == "desktop" else "team_keep_mobile", None) if member else None
+    if v is None:
+        return Decimal(100)
+    return min(Decimal(100), max(Decimal(0), Decimal(str(v))))
+
+
+def net_commission(ref: PartnerReferral) -> Decimal:
+    """What the marketer himself got from the operation (after his leader's share)."""
+    gross = Decimal(str(ref.commission)) if ref.commission is not None else _commission(ref)
+    return gross - Decimal(str(ref.team_cut or 0))
+
+
+async def team_size(db: AsyncSession, partner_id) -> int:
+    """Approved marketers who joined through this marketer's number."""
+    return int((await db.execute(select(func.count()).select_from(Partner).where(
+        Partner.sponsor_id == partner_id, Partner.status == "approved"))).scalar() or 0)
+
+
+async def _team_split(db: AsyncSession, ref: PartnerReferral, member: Optional[Partner]) -> Optional[Partner]:
+    """Move the leader's share of a just-credited commission from the member
+    to his team leader. Returns the leader when something moved."""
+    if member is None or not member.sponsor_id or not ref.commission or ref.commission <= 0:
+        return None
+    leader = await db.get(Partner, member.sponsor_id)
+    if leader is None or leader.status != "approved" or leader.id == member.id:
+        return None
+    keep = keep_of(member, ref.product)
+    cut = config.money(Decimal(str(ref.commission)) * (Decimal(100) - keep) / 100, ref.currency)
+    if cut <= 0:
+        return None
+    if not await _ledger(db, partner_id=member.id, entry_type="team_cut", amount=-cut, currency=ref.currency,
+                         idem_key=f"teamcut:{ref.id}", referral_id=ref.id, note=ref.ref_no):
+        return None
+    await _ledger(db, partner_id=leader.id, entry_type="team_share", amount=cut, currency=ref.currency,
+                  idem_key=f"teamshare:{ref.id}", referral_id=ref.id, note=ref.ref_no)
+    ref.team_leader_id, ref.team_keep_percent, ref.team_cut = leader.id, keep, cut
+    await ensure_wallet(db, leader.id, ref.currency)
+    return leader
+
+
+async def _team_unsplit(db: AsyncSession, ref: PartnerReferral, *, refunded: bool) -> None:
+    """A commission taken back: the leader's share returns the same way."""
+    if not ref.team_leader_id or not ref.team_cut or ref.team_cut <= 0:
+        return
+    cut = Decimal(str(ref.team_cut))
+    await _ledger(db, partner_id=ref.partner_id, entry_type="team_cut_back", amount=cut, currency=ref.currency,
+                  idem_key=f"teamcutback:{ref.id}", referral_id=ref.id, note=ref.ref_no)
+    if not await _ledger(db, partner_id=ref.team_leader_id, entry_type="team_share_back", amount=-cut,
+                         currency=ref.currency, idem_key=f"teamshareback:{ref.id}", referral_id=ref.id,
+                         note=ref.ref_no):
+        return
+    member = await db.get(Partner, ref.partner_id)
+    name = member.full_name if member else ""
+    what_ar = "استرد العميل مبلغ الاشتراك" if refunded else "رفضت الإدارة العملية"
+    what_en = "the customer was refunded" if refunded else "the operation was refused"
+    await notify.add(db, ref.team_leader_id, "team_share_back",
+                     ar=(f"↩️ خُصمت عمولة الفريق للعملية {ref.ref_no}",
+                         f"{what_ar} للعضو {name}، وخُصمت حصتك {_fmt(cut, ref.currency)} من رصيدك."),
+                     en=(f"↩️ Team commission of {ref.ref_no} taken back",
+                         f"For your member {name}, {what_en}; your share {_fmt(cut, ref.currency)} was taken back."),
+                     data={"ref_no": ref.ref_no, "referral_id": str(ref.id), "team": "1"})
 
 
 async def reject(db: AsyncSession, ref: PartnerReferral, *, reason: Optional[str] = None,
@@ -267,6 +360,7 @@ async def reject(db: AsyncSession, ref: PartnerReferral, *, reason: Optional[str
         await _ledger(db, partner_id=ref.partner_id, entry_type="reversal", amount=-ref.commission,
                       currency=ref.currency, idem_key=f"reversal:{ref.id}", referral_id=ref.id,
                       note=("refund " if refunded else "rejected ") + ref.ref_no)
+        await _team_unsplit(db, ref, refunded=refunded)
     hidden = ref.status == "awaiting_payment"
     ref.status, ref.decided_at, ref.decided_by = target, now(), actor
     if reason:
@@ -279,9 +373,9 @@ async def reject(db: AsyncSession, ref: PartnerReferral, *, reason: Optional[str
     if refunded:
         await notify.add(db, partner, "referral_refunded",
                          ar=(f"↩️ تم استرداد مبلغ العملية {ref.ref_no}",
-                             f"استرد العميل مبلغ الاشتراك، وخُصمت العمولة {_fmt(ref.commission, ref.currency)} من رصيدك.{why_ar}"),
+                             f"استرد العميل مبلغ الاشتراك، وخُصمت العمولة {_fmt(net_commission(ref), ref.currency)} من رصيدك.{why_ar}"),
                          en=(f"↩️ Operation {ref.ref_no} refunded",
-                             f"The customer was refunded; the commission {_fmt(ref.commission, ref.currency)} was taken back.{why_en}"),
+                             f"The customer was refunded; the commission {_fmt(net_commission(ref), ref.currency)} was taken back.{why_en}"),
                          data={"ref_no": ref.ref_no, "referral_id": str(ref.id)})
     else:
         await notify.add(db, partner, "referral_rejected",
@@ -357,13 +451,25 @@ async def wallet_currencies(db: AsyncSession, partner_id) -> list[str]:
         PartnerWallet.partner_id == partner_id).order_by(PartnerWallet.created_at))).all()]
 
 
-def rate_of(cfg: dict, partner: Optional[Partner], product: str, plan_key: str) -> Decimal:
+def rate_of(cfg: dict, partner: Optional[Partner], product: str, plan_key: str, team: int = 0) -> Decimal:
     """Commission percent for this marketer: his own phone / computer rate
-    when the administration set one, else the programme's rate."""
+    when the administration set one, else the programme's rate — raised to
+    his team level's rate when his team (`team` approved members) reached one."""
     own = getattr(partner, "rate_desktop" if product == "desktop" else "rate_mobile", None) if partner else None
     if own is not None and Decimal(0) <= Decimal(str(own)) <= Decimal(100):
-        return Decimal(str(own))
-    return config.rate_for(cfg, product, plan_key)
+        base = Decimal(str(own))
+    else:
+        base = config.rate_for(cfg, product, plan_key)
+    tier = config.tier_for(cfg, team) if team else None
+    if tier is not None:
+        base = max(base, Decimal(str(tier["rate_desktop" if product == "desktop" else "rate_mobile"])))
+    return base
+
+
+async def rate_for(db: AsyncSession, cfg: dict, partner: Optional[Partner], product: str, plan_key: str) -> Decimal:
+    """`rate_of` with the marketer's team counted now."""
+    team = await team_size(db, partner.id) if partner is not None and cfg.get("team_tiers") else 0
+    return rate_of(cfg, partner, product, plan_key, team)
 
 
 def effective_min_usd(cfg: dict, partner: Optional[Partner]) -> Decimal:
@@ -390,13 +496,18 @@ async def balances(db: AsyncSession, partner_id) -> dict:
         s = slot(c)
         total = Decimal(str(total or 0))
         s["available"] += total
-        if kind in ("commission", "reversal", "gift"):
+        if kind in EARNED_KINDS:
             s["earned"] += total
     pend = (await db.execute(select(PartnerReferral).where(
         PartnerReferral.partner_id == partner_id, PartnerReferral.status == "pending_review"))).scalars().all()
+    partner = await db.get(Partner, partner_id)
+    led = await db.get(Partner, partner.sponsor_id) if pend and partner is not None and partner.sponsor_id else None
+    in_team = led is not None and led.status == "approved"
     for r in pend:
         if r.currency:
-            slot(r.currency)["pending"] += _commission(r)
+            # What he will really receive: his leader's share is not his.
+            keep = keep_of(partner, r.product) if in_team else Decimal(100)
+            slot(r.currency)["pending"] += _commission(r) * keep / 100
     for p in (await db.execute(select(PartnerPayout).where(
             PartnerPayout.partner_id == partner_id,
             PartnerPayout.status.in_(OPEN_PAYOUT + ("paid",))))).scalars().all():
@@ -405,7 +516,6 @@ async def balances(db: AsyncSession, partner_id) -> dict:
             slot(line["currency"])[key] += Decimal(str(line["amount"]))
     for c in await wallet_currencies(db, partner_id):
         slot(c)
-    partner = await db.get(Partner, partner_id)
     usd = {k: Decimal(0) for k in ("available", "pending", "held", "earned", "paid")}
     missing: list[str] = []
     out = []
@@ -627,14 +737,25 @@ async def mark_paid(db: AsyncSession, payout_id, *, receipt_path: str, note: Opt
 
 # ── views ──
 
-def referral_view(r: PartnerReferral, *, admin: bool = False) -> dict:
+def referral_view(r: PartnerReferral, *, admin: bool = False, viewer=None) -> dict:
+    """`viewer` = the marketer reading it: his own operation shows what he
+    received (after his leader's share); a team member's operation shows the
+    leader's share as the commission (`kind` = team)."""
+    gross = r.commission if r.commission is not None else _commission(r)
+    cut = Decimal(str(r.team_cut or 0))
+    team_row = viewer is not None and r.partner_id != viewer and r.team_leader_id == viewer
+    shown = gross if admin else (cut if team_row else Decimal(str(gross)) - cut)
     out = {
+        "kind": "team" if team_row else "own",
+        "gross_commission": str(config.money(gross, r.currency)),
+        "team_cut": str(config.money(cut, r.currency)) if cut > 0 else None,
+        "team_percent": _pct(Decimal(100) - Decimal(str(r.team_keep_percent))) if cut > 0 and r.team_keep_percent is not None else None,
         "id": str(r.id), "ref_no": r.ref_no, "status": r.status, "product": r.product,
         "plan": r.plan_key, "period": r.period, "source": r.source,
         "amount": str(config.money(r.amount, r.currency)) if r.amount is not None else None,
         "currency": r.currency,
         "rate_percent": format(r.rate_percent.normalize(), "f") if r.rate_percent is not None else None,
-        "commission": str(config.money(r.commission if r.commission is not None else _commission(r), r.currency)),
+        "commission": str(config.money(shown, r.currency)),
         "customer_name": r.customer_name, "customer_phone": r.customer_phone,
         "reject_reason": r.reject_reason,
         "created_at": r.created_at.isoformat() if r.created_at else None,
@@ -642,6 +763,7 @@ def referral_view(r: PartnerReferral, *, admin: bool = False) -> dict:
     }
     if admin:
         out.update(partner_id=str(r.partner_id), source_ref=r.source_ref,
+                   team_leader_id=str(r.team_leader_id) if r.team_leader_id else None,
                    organization_id=str(r.organization_id) if r.organization_id else None,
                    decided_by=r.decided_by)
     return out
@@ -797,6 +919,8 @@ def partner_view(p: Partner) -> dict:
         "rate_mobile": format(p.rate_mobile.normalize(), "f") if p.rate_mobile is not None else None,
         "rate_desktop": format(p.rate_desktop.normalize(), "f") if p.rate_desktop is not None else None,
         "agreement_expires_on": p.agreement_expires_on.isoformat() if p.agreement_expires_on else None,
+        "sponsor_id": str(p.sponsor_id) if p.sponsor_id else None,
+        "team_keep_mobile": _pct(keep_of(p, "mobile")), "team_keep_desktop": _pct(keep_of(p, "desktop")),
         "created_at": p.created_at.isoformat() if p.created_at else None,
         "approved_at": p.approved_at.isoformat() if p.approved_at else None,
     }

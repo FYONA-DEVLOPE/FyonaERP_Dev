@@ -39,7 +39,7 @@ from app.domain.services import auth2_service as a2
 from app.domain.services.auth2_service import AuthError
 from app.domain.services.otp import engine
 from app.domain.services.otp.engine import OtpError
-from app.domain.services.partners import config, core, notify
+from app.domain.services.partners import config, core, notify, team
 
 logger = get_logger("partners_api")
 router = APIRouter(prefix="/partners", tags=["FYONA Partners"])
@@ -416,11 +416,16 @@ async def me(p: Partner = Depends(current_partner), db: AsyncSession = Depends(g
         PartnerNotification.partner_id == p.id, PartnerNotification.read_at.is_(None)))).scalar() or 0
     cfg = await config.load(db)
     docs = (await db.execute(select(func.count()).where(PartnerDocument.partner_id == p.id))).scalar() or 0
+    size = await core.team_size(db, p.id) if p.status == "approved" else 0
+    sponsor = await db.get(Partner, p.sponsor_id) if p.sponsor_id else None
     out = {"partner": core.partner_view(p), "unread": int(unread), "documents": int(docs),
            "settings": _public_cfg(cfg),
-           # His own commission percent (phone / computer).
-           "rates": {"mobile": format(core.rate_of(cfg, p, "mobile", "business").normalize(), "f"),
-                     "desktop": format(core.rate_of(cfg, p, "desktop", "desktop").normalize(), "f")}}
+           # The marketer he joined through (typed while signing up) and his own team.
+           "sponsor": {"full_name": sponsor.full_name, "code": sponsor.code} if sponsor is not None else None,
+           "team": {"size": size, "levels": len(cfg.get("team_tiers") or [])},
+           # His own commission percent (phone / computer), his team level included.
+           "rates": {"mobile": format(core.rate_of(cfg, p, "mobile", "business", size).normalize(), "f"),
+                     "desktop": format(core.rate_of(cfg, p, "desktop", "desktop", size).normalize(), "f")}}
     if p.status == "approved":
         out["balances"] = await core.balances(db, p.id)
         counts = dict((await db.execute(select(PartnerReferral.status, func.count()).where(
@@ -438,8 +443,12 @@ async def set_locale(body: LocaleIn, p: Partner = Depends(current_partner), db: 
     return ok({"locale": p.locale})
 
 
-def _ops_query(pid, status: Optional[str], product: Optional[str], d_from, d_to, q: Optional[str]):
-    conds = [PartnerReferral.partner_id == pid, PartnerReferral.status.in_(VISIBLE)]
+def _ops_query(pid, status: Optional[str], product: Optional[str], d_from, d_to, q: Optional[str],
+               kind: Optional[str] = None):
+    # His own operations + his team members' operations that paid him a share.
+    who = (PartnerReferral.partner_id == pid if kind == "own" else
+           and_(team.ops_of(pid), PartnerReferral.partner_id != pid) if kind == "team" else team.ops_of(pid))
+    conds = [who, PartnerReferral.status.in_(VISIBLE)]
     if status and status in VISIBLE:
         conds.append(PartnerReferral.status == status)
     if product in ("mobile", "desktop"):
@@ -459,13 +468,28 @@ def _ops_query(pid, status: Optional[str], product: Optional[str], d_from, d_to,
 async def operations(status: Optional[str] = None, product: Optional[str] = None,
                      date_from: Optional[date] = Query(None, alias="from"),
                      date_to: Optional[date] = Query(None, alias="to"), q: Optional[str] = None,
+                     kind: Optional[str] = Query(None, pattern="^(own|team)$"),
                      limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
                      p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
-    where = _ops_query(p.id, status, product, date_from, date_to, q)
+    where = _ops_query(p.id, status, product, date_from, date_to, q, kind)
     rows = (await db.execute(select(PartnerReferral).where(where).order_by(
         PartnerReferral.created_at.desc()).limit(limit).offset(offset))).scalars().all()
     total = (await db.execute(select(func.count()).select_from(PartnerReferral).where(where))).scalar() or 0
-    return ok({"items": [core.referral_view(r) for r in rows], "total": int(total)})
+    return ok({"items": await _op_views(db, p, rows), "total": int(total)})
+
+
+async def _op_views(db: AsyncSession, p: Partner, rows) -> list[dict]:
+    """Operations as this marketer reads them; a team member's operation
+    carries the member's name."""
+    ids = {r.partner_id for r in rows if r.partner_id != p.id}
+    names = dict((await db.execute(select(Partner.id, Partner.full_name).where(Partner.id.in_(ids)))).all()) if ids else {}
+    out = []
+    for r in rows:
+        v = core.referral_view(r, viewer=p.id)
+        if v["kind"] == "team":
+            v["member_name"] = names.get(r.partner_id)
+        out.append(v)
+    return out
 
 
 @router.get("/operations/{op_id}")
@@ -475,11 +499,11 @@ async def operation(op_id: str, p: Partner = Depends(approved_partner), db: Asyn
         cond = or_(cond, PartnerReferral.id == UUID(op_id))
     except ValueError:
         pass
-    r = (await db.execute(select(PartnerReferral).where(cond, PartnerReferral.partner_id == p.id,
+    r = (await db.execute(select(PartnerReferral).where(cond, team.ops_of(p.id),
                                                        PartnerReferral.status.in_(VISIBLE)))).scalar_one_or_none()
     if r is None:
         raise HTTPException(404, detail="العملية غير موجودة")
-    return ok(core.referral_view(r))
+    return ok((await _op_views(db, p, [r]))[0])
 
 
 @router.get("/customers")
@@ -502,7 +526,7 @@ async def customers(product: str = Query("mobile", pattern="^(mobile|desktop)$")
             c["approved"] += 1
             if r.commission is not None and r.currency:
                 cur = c["commission"].get(r.currency, Decimal(0))
-                c["commission"][r.currency] = cur + Decimal(str(r.commission))
+                c["commission"][r.currency] = cur + core.net_commission(r)
     items = []
     for c in by.values():
         c["commission"] = [{"currency": k, "amount": str(config.money(v, k))} for k, v in c["commission"].items()]
@@ -523,15 +547,77 @@ async def report(date_from: Optional[date] = Query(None, alias="from"),
         t = totals.setdefault(r.status, {"count": 0, "by_currency": {}})
         t["count"] += 1
         if r.currency:
-            amt = Decimal(str(r.commission)) if r.commission is not None else core._commission(r)
+            # What he received: his own operation after his leader's share,
+            # or his share of a team member's operation.
+            amt = Decimal(str(r.team_cut or 0)) if r.partner_id != p.id else core.net_commission(r)
             t["by_currency"][r.currency] = t["by_currency"].get(r.currency, Decimal(0)) + amt
     for t in totals.values():
         t["by_currency"] = [{"currency": k, "amount": str(config.money(v, k))} for k, v in t["by_currency"].items()]
     return ok({"from": date_from.isoformat() if date_from else None,
                "to": date_to.isoformat() if date_to else None,
                "partner": {"name": p.full_name, "code": p.code},
-               "totals": totals, "items": [core.referral_view(r) for r in rows],
+               "totals": totals, "items": await _op_views(db, p, rows),
                "generated_at": datetime.now(timezone.utc).isoformat()})
+
+
+# ── the marketer's team (owner 21-12) ──
+
+class SponsorIn(BaseModel):
+    ref: Optional[str] = Field(None, max_length=40)   # the leader's marketing code or phone number
+
+
+@router.put("/me/sponsor")
+async def set_sponsor(body: SponsorIn, p: Partner = Depends(current_partner), db: AsyncSession = Depends(get_db)):
+    """While the sign-up waits: the number of the marketer he joined through.
+    He joins that marketer's team once the administration approves him."""
+    if p.status != "pending":
+        raise HTTPException(409, detail={"code": "sponsor_locked",
+                                         "message_ar": "لا يمكن تغيير رقم المسوق بعد مراجعة الطلب",
+                                         "message_en": "The marketer number cannot be changed after review"})
+    try:
+        leader = await team.set_sponsor(db, p, body.ref)
+    except core.PartnerError as exc:
+        await db.rollback()
+        _fail(exc)
+    await db.commit()
+    return ok({"sponsor": {"full_name": leader.full_name, "code": leader.code} if leader is not None else None})
+
+
+@router.get("/team")
+async def my_team(p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
+    return ok(await team.overview(db, p))
+
+
+class KeepIn(BaseModel):
+    # Percent of his own commission the member keeps (100 = all of it).
+    keep_mobile: Optional[Decimal] = Field(None, ge=0, le=100, max_digits=6, decimal_places=3)
+    keep_desktop: Optional[Decimal] = Field(None, ge=0, le=100, max_digits=6, decimal_places=3)
+
+
+async def _keep(db: AsyncSession, p: Partner, member_id: Optional[str], body: KeepIn):
+    if body.keep_mobile is None and body.keep_desktop is None:
+        raise HTTPException(422, detail="لا يوجد تغيير")
+    try:
+        await team.set_keep(db, p, member_id=member_id, keep_mobile=body.keep_mobile, keep_desktop=body.keep_desktop)
+        await db.commit()
+    except core.PartnerError as exc:
+        await db.rollback()
+        notify.discard(db)
+        _fail(exc)
+    await notify.dispatch(db)
+    return ok(await team.overview(db, p))
+
+
+@router.put("/team/share")
+async def team_share_all(body: KeepIn, p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
+    """One figure for every member of his team at once."""
+    return await _keep(db, p, None, body)
+
+
+@router.put("/team/members/{member_id}")
+async def team_share_one(member_id: str, body: KeepIn, p: Partner = Depends(approved_partner),
+                         db: AsyncSession = Depends(get_db)):
+    return await _keep(db, p, member_id, body)
 
 
 # ── the marketer's bank and its currencies ──

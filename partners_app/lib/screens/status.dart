@@ -14,6 +14,7 @@ import '../core/session.dart';
 import '../core/theme.dart';
 import '../widgets/fyona_refresh.dart';
 import '../widgets/ui.dart';
+import '../widgets/sponsor_field.dart';
 import 'online_agreement.dart';
 
 /// After sign-up (owner 17-12d): first one picture of the agreement — no
@@ -116,6 +117,7 @@ class _AgreementUploadScreenState extends ConsumerState<AgreementUploadScreen> {
   final _pics = <int, Uint8List>{};
   final _names = <int, String>{};
   final _sent = <int>{};
+  final _sponsor = GlobalKey<SponsorFieldState>();
   int? _sending;
   String? _error;
 
@@ -230,12 +232,20 @@ class _AgreementUploadScreenState extends ConsumerState<AgreementUploadScreen> {
               onPressed: _sending != null
                   ? null
                   : () async {
+                      if (!(await _sponsor.currentState?.flush() ?? true) || !context.mounted) return;
                       if (!await openOnlineAgreement(context) || !mounted) return;
                       setState(() => _sent.add(1));
                       await widget.onDone();
                     }),
+          const SizedBox(height: 18),
+          // Owner 21-12: the number of the marketer he joined through.
+          SponsorField(key: _sponsor),
           const SizedBox(height: 14),
-          Btn(ref.tr('sendForReview'), icon: HugeIcons.strokeRoundedSent, onPressed: done ? widget.onDone : null),
+          Btn(ref.tr('sendForReview'), icon: HugeIcons.strokeRoundedSent, onPressed: done
+              ? () async {
+                  if (await _sponsor.currentState?.flush() ?? true) await widget.onDone();
+                }
+              : null),
           const SizedBox(height: 10),
           Btn(ref.tr('logout'), kind: BtnKind.ghost, onPressed: () => ref.read(sessionProvider.notifier).signOut()),
         ]),
@@ -384,6 +394,8 @@ class _WaitingRoomState extends ConsumerState<_WaitingRoom> with SingleTickerPro
                 KV(ref.tr('phone'), str(s['phone']), ltr: true),
               ]),
             ),
+            const SizedBox(height: 12),
+            const SponsorField(),
             const SizedBox(height: 22),
             Btn(ref.tr('checkAgain'), icon: HugeIcons.strokeRoundedRefresh, busy: widget.busy, onPressed: widget.onRefresh),
             const SizedBox(height: 10),

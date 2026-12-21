@@ -72,6 +72,15 @@ class Partner(Base):
     bank_name = Column(String(120))
     agreement_expires_on = Column(Date)
     contract_alerts = Column(Text)
+    # Teams (owner 21-12): the marketer whose number this one typed when he
+    # signed up. Once approved he counts in that marketer's team. The team
+    # leader decides how much of each commission the member keeps (percent,
+    # None = all of it), one figure for phone and one for computer; the rest
+    # goes to the leader with every approved operation.
+    sponsor_id = Column(PG_UUID(as_uuid=True), index=True)
+    team_keep_mobile = Column(Numeric(7, 3))
+    team_keep_desktop = Column(Numeric(7, 3))
+    team_joined_at = Column(DateTime(timezone=True))
 
 
 class PartnerDocument(Base):
@@ -133,6 +142,11 @@ class PartnerReferral(Base):
     # approved | rejected | refunded
     status = Column(String(20), nullable=False, default="pending_review")
     reject_reason = Column(Text)
+    # Teams: what the member's leader received from this commission (kept
+    # with the operation so a refund takes back exactly the same).
+    team_leader_id = Column(PG_UUID(as_uuid=True), index=True)
+    team_keep_percent = Column(Numeric(7, 3))
+    team_cut = Column(MONEY)
     decided_by = Column(String(120))
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     decided_at = Column(DateTime(timezone=True))
@@ -146,7 +160,8 @@ class PartnerLedger(Base):
     id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     partner_id = Column(PG_UUID(as_uuid=True), ForeignKey("partners.id", ondelete="RESTRICT"),
                         nullable=False)
-    entry_type = Column(String(20), nullable=False)  # commission|reversal|payout_hold|payout_release|gift
+    # commission|reversal|payout_hold|payout_release|gift|team_cut|team_cut_back|team_share|team_share_back
+    entry_type = Column(String(20), nullable=False)
     amount = Column(MONEY, nullable=False)           # signed
     currency = Column(String(10), nullable=False)
     referral_id = Column(PG_UUID(as_uuid=True), nullable=True)
@@ -251,4 +266,17 @@ PARTNER_COLUMNS = (
     ("bank_name", "VARCHAR(120)"),
     ("agreement_expires_on", "DATE"),
     ("contract_alerts", "TEXT"),
+    ("sponsor_id", "UUID"),
+    ("team_keep_mobile", "NUMERIC(7, 3)"),
+    ("team_keep_desktop", "NUMERIC(7, 3)"),
+    ("team_joined_at", "TIMESTAMPTZ"),
+)
+REFERRAL_COLUMNS = (
+    ("team_leader_id", "UUID"),
+    ("team_keep_percent", "NUMERIC(7, 3)"),
+    ("team_cut", "NUMERIC(20, 4)"),
+)
+INDEXES = (
+    "CREATE INDEX IF NOT EXISTS ix_partners_sponsor_id ON partners (sponsor_id)",
+    "CREATE INDEX IF NOT EXISTS ix_partner_referrals_team_leader_id ON partner_referrals (team_leader_id)",
 )

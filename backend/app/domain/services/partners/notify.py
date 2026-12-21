@@ -40,6 +40,8 @@ SOUND_OF = {
     "broadcast": "broadcast", "contract_expiring": "contract",
     "payout_requested": "payout", "payout_approved": "payout",
     "account_approved": "welcome",
+    # Teams (owner 21-12): the leader's share is money; the rest stays calm.
+    "team_share": "money", "team_share_back": "reject", "team_joined": "welcome", "team_level": "welcome",
 }
 CHANNEL = {"money": "partners_money", "reject": "partners_reject_v2", "review": "partners_review_v2",
            "general": "partners_general_v2", "broadcast": "partners_broadcast",

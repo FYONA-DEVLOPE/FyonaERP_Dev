@@ -13,6 +13,7 @@ import '../widgets/gift.dart';
 import '../widgets/ui.dart';
 import 'operations.dart';
 import 'payouts.dart';
+import 'team.dart';
 
 final notificationsProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
   final d = map(await ref.watch(apiProvider).get('/partners/notifications', query: {'limit': 100}));
@@ -126,7 +127,7 @@ Future<void> openNotice(BuildContext context, WidgetRef ref, Map<String, dynamic
     return;
   }
   final opId = str(data['referral_id'], str(data['ref_no']));
-  if (kind.startsWith('referral') && opId.isNotEmpty) {
+  if ((kind.startsWith('referral') || kind.startsWith('team_share')) && opId.isNotEmpty) {
     try {
       final o = map(await ref.read(apiProvider).get('/partners/operations/$opId'));
       if (!context.mounted) return;
@@ -138,6 +139,12 @@ Future<void> openNotice(BuildContext context, WidgetRef ref, Map<String, dynamic
       // no connection, or the operation is no longer listed: the text below
     }
     if (!context.mounted) return;
+  }
+  if (kind.startsWith('team')) {
+    // Owner 21-12: a new member, a new level, a changed share → his team page.
+    ref.invalidate(teamProvider);
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TeamScreen()));
+    return;
   }
   if (kind.startsWith('payout')) {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => const PayoutsScreen()));

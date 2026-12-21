@@ -27,7 +27,7 @@ from app.core.database import get_db
 from app.core.logging import get_logger
 from app.domain.entities.partner_entities import (Partner, PartnerDocument, PartnerLedger, PartnerPayout,
                                                   PartnerReferral)
-from app.domain.services.partners import config, core, hooks, notify
+from app.domain.services.partners import config, core, hooks, notify, team
 
 from .partners import (_day_range, agreement_file, document_view, documents_of, receipt_file,
                        receipts_dir)
@@ -107,6 +107,12 @@ async def list_partners(status: Optional[str] = None, q: Optional[str] = None,
                                       .group_by(PartnerDocument.partner_id))).all())
         for v in items:
             v["documents"] = int(docs.get(UUID(v["id"]), 0))
+        sizes = await team._sizes(db, ids)
+        lead_ids = {p.sponsor_id for p in rows if p.sponsor_id}
+        leads = dict((await db.execute(select(Partner.id, Partner.full_name).where(Partner.id.in_(lead_ids)))).all()) if lead_ids else {}
+        for v, p in zip(items, rows):
+            v["team_size"] = sizes.get(p.id, 0)
+            v["sponsor_name"] = leads.get(p.sponsor_id) if p.sponsor_id else None
     soon = core.now().date() + timedelta(days=30)
     expiring = (await db.execute(select(func.count()).where(
         Partner.status == "approved", Partner.agreement_expires_on.isnot(None),
@@ -128,6 +134,8 @@ class SettingsIn(BaseModel):
     min_payout_usd: Optional[float] = Field(None, gt=0, le=1_000_000)
     payout_methods: Optional[list[dict]] = None
     registration_open: Optional[bool] = None
+    # Team levels: [{members, rate_mobile, rate_desktop}] — the whole list.
+    team_tiers: Optional[list[dict]] = None
     actor: Optional[str] = None
 
 
@@ -143,6 +151,12 @@ async def put_settings(body: SettingsIn, db: AsyncSession = Depends(get_db), _=D
                 raise HTTPException(422, detail="نسبة العمولة غير صالحة")
             if not 0 <= fv <= 100:
                 raise HTTPException(422, detail="نسبة العمولة بين 0 و 100")
+    if "team_tiers" in change:
+        if len(change["team_tiers"]) > config.MAX_TEAM_TIERS:
+            raise HTTPException(422, detail=f"أقصى عدد لمستويات الفريق {config.MAX_TEAM_TIERS}")
+        clean = config.clean_tiers(change["team_tiers"])
+        if len(clean) != len(change["team_tiers"]):
+            raise HTTPException(422, detail="مستوى فريق غير صالح: عدد الأعضاء 1 فأكثر بلا تكرار، والنسب بين 0 و 100")
     saved = await config.save(db, change, actor=actor)
     await db.commit()
     return ok(saved, "تم الحفظ")
@@ -196,6 +210,35 @@ async def reconcile(db: AsyncSession = Depends(get_db), _=Depends(WRITE)):
         notify.discard(db)
         logger.warning("partner_contract_tick_failed", error=str(exc))
     return ok(out)
+
+
+# ── teams (owner 21-12) ──
+
+@router.get("/teams")
+async def teams(db: AsyncSession = Depends(get_db), _=Depends(READ)):
+    return ok(await team.all_teams(db))
+
+
+class SponsorIn(BaseModel):
+    ref: Optional[str] = Field(None, max_length=40)   # leader's code or phone; empty = out of any team
+    actor: Optional[str] = None
+
+
+@router.put("/{partner_id}/sponsor")
+async def set_sponsor(partner_id: str, body: SponsorIn, db: AsyncSession = Depends(get_db), _=Depends(WRITE)):
+    """The administration puts a marketer in a team (or takes him out)."""
+    p = await _partner(db, partner_id, lock=True)
+    before = p.sponsor_id
+    try:
+        leader = await team.set_sponsor(db, p, body.ref)
+        if leader is not None and leader.id != before and p.status == "approved":
+            await team.joined(db, p)
+    except core.PartnerError as exc:
+        await db.rollback()
+        notify.discard(db)
+        _err(exc)
+    await _commit(db)
+    return ok({"partner": core.partner_view(p), "team": await team.of_partner(db, p)})
 
 
 # ── lookup by number, rewards ──
@@ -348,11 +391,13 @@ async def _referral(db: AsyncSession, op_id: str, lock: bool = False) -> Partner
 async def operation(op_id: str, db: AsyncSession = Depends(get_db), _=Depends(READ)):
     r = await _referral(db, op_id)
     p = await db.get(Partner, r.partner_id)
+    lead = await db.get(Partner, r.team_leader_id) if r.team_leader_id else None
     out = {**core.referral_view(r, admin=True), "partner_name": p.full_name if p else None,
-           "partner_code": p.code if p else None}
+           "partner_code": p.code if p else None, "team_leader_name": lead.full_name if lead else None}
     entries = (await db.execute(select(PartnerLedger).where(PartnerLedger.referral_id == r.id)
                                 .order_by(PartnerLedger.created_at))).scalars().all()
     out["ledger"] = [{"type": e.entry_type, "amount": str(e.amount), "currency": e.currency,
+                      "partner_id": str(e.partner_id),
                       "at": e.created_at.isoformat() if e.created_at else None} for e in entries]
     return ok(out)
 
@@ -507,7 +552,7 @@ async def get_partner(partner_id: str, db: AsyncSession = Depends(get_db), _=Dep
                "documents": [document_view(d) for d in await documents_of(db, p.id)],
                "currencies": await core.wallet_currencies(db, p.id), "gifts": int(gifts),
                "operations": {k: int(counts.get(k, 0)) for k in ("pending_review", "approved", "rejected", "refunded")},
-               "customers": customers, "decided_by": p.decided_by,
+               "customers": customers, "decided_by": p.decided_by, "team": await team.of_partner(db, p),
                "decided_at": p.decided_at.isoformat() if p.decided_at else None,
                "last_seen_at": p.last_seen_at.isoformat() if p.last_seen_at else None})
 
@@ -593,8 +638,9 @@ async def partner_settings(partner_id: str, body: PartnerSettingsIn, db: AsyncSe
                              ar=("تم تحديث حد طلب الصرف", f"يمكنك طلب صرف مستحقاتك عند وصول رصيدك إلى {lim} دولار."),
                              en=("Payout limit updated", f"You can request a payout once your balance reaches {lim} USD."))
         if "rate" in changed:
-            rm = rate_of_view(cfg, p, "mobile")
-            rd = rate_of_view(cfg, p, "desktop")
+            size = await core.team_size(db, p.id)
+            rm = team._f(core.rate_of(cfg, p, "mobile", "business", size))
+            rd = team._f(core.rate_of(cfg, p, "desktop", "desktop", size))
             await notify.add(db, p, "settings_changed",
                              ar=("تم تحديث نسبة عمولتك", f"اشتراك الجوال: {rm}% — اشتراك الكمبيوتر: {rd}%"),
                              en=("Your commission rate was updated", f"Phone subscription: {rm}% — Computer subscription: {rd}%"))
@@ -657,6 +703,9 @@ async def approve_partner(partner_id: str, body: ApproveIn, db: AsyncSession = D
                      en=("🎉 You are now a FYONA partner" if first else "Your account is active again",
                          f"Your code: {p.code} — share it with customers when they subscribe."),
                      data={"code": p.code})
+    if first:
+        await db.flush()
+        await team.joined(db, p)    # he typed a marketer's number: that marketer's team grows
     await _commit(db)
     return ok(core.partner_view(p))
 

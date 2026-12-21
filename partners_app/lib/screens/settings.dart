@@ -9,6 +9,7 @@ import '../core/theme.dart';
 import '../widgets/switchers.dart';
 import '../widgets/ui.dart';
 import 'shell.dart';
+import 'team.dart';
 
 class SettingsTab extends ConsumerWidget {
   const SettingsTab({super.key});
@@ -60,6 +61,26 @@ class SettingsTab extends ConsumerWidget {
             const SizedBox(height: 14),
             Box(padding: const EdgeInsets.all(12), child: const LanguageThemeRow()),
             const SizedBox(height: 14),
+            // Owner 21-12: his team, its levels and what each member keeps.
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Box(
+                key: const ValueKey('open-team'),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TeamScreen())),
+                child: Row(children: [
+                  const Ic(HugeIcons.strokeRoundedUserGroup, color: Fy.primary),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(ref.tr('team'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                      Text(ref.tr('teamCount', {'n': '${num0(map(s.me['team'])['size']).toInt()}'}), style: TextStyle(color: context.fy.text2, fontSize: 12)),
+                    ]),
+                  ),
+                  Icon(lang == 'en' ? Icons.chevron_right : Icons.chevron_left, color: context.fy.text3),
+                ]),
+              ),
+            ),
             item(HugeIcons.strokeRoundedLogout03, ref.tr('logout'), () async {
               if (await ask(context, ref.tr('logout'), ref.tr('logoutQ'), ok: ref.tr('logout'), cancel: ref.tr('cancel'), danger: true)) {
                 ref.read(tabProvider.notifier).state = 0;
