@@ -146,7 +146,11 @@ def main() -> int:
         cand = data(c.get(f"{USERS}/partners/leads/{lid}/candidates", headers=PH))["items"]
         cid_ = [x["id"] for x in cand]
         check("reject: the marketers of the same area, then of the governorate — never another governorate",
-              cid_[0] == bid and cand[0]["same_area"] is True and gid in cid_ and fid not in cid_ and pid not in cid_, json.dumps(cid_))
+              # Marketers left by earlier runs share the area: the same-area
+              # ones come first as a group, ours among them.
+              cand[0]["same_area"] is True and bid in [x["id"] for x in cand if x["same_area"]]
+              and all(x["same_area"] for x in cand[:cid_.index(bid) + 1])
+              and gid in cid_ and fid not in cid_ and pid not in cid_, json.dumps(cid_))
         r = c.post(f"{USERS}/partners/leads/{lid}/transfer", headers=PH, json={"to": fid})
         check("reject: cannot be passed outside the area", r.status_code == 422, r.text[:200])
         r = c.post(f"{USERS}/partners/leads/{lid}/return", headers=PH, json={})
