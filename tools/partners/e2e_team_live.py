@@ -53,8 +53,9 @@ def new_marketer(c, run: str, label: str):
 
 
 def approve(c, H, pid, PH):
-    up = c.post(f"{USERS}/partners/me/documents", headers=PH, data={"slot": "1"}, files={"file": ("a.jpg", JPG, "image/jpeg")})
-    assert up.status_code == 200, up.text
+    for slot in ("1", "2"):          # the agreement is two pictures (owner 21-12b)
+        up = c.post(f"{USERS}/partners/me/documents", headers=PH, data={"slot": slot}, files={"file": ("a.jpg", JPG, "image/jpeg")})
+        assert up.status_code == 200, up.text
     r = c.post(f"{CONTROL}/partners/{pid}/approve", headers=H, json=APPROVE)
     assert r.status_code == 200, r.text
     return data(r)["code"]
