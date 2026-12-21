@@ -198,20 +198,71 @@ class AuthNotifier extends StateNotifier<AuthState> {
     } catch (_) {}
   }
 
+  /// The saved sign-in could not be READ (iPhone: the app was started by the
+  /// system in the background while the phone is locked, so the keychain is
+  /// closed). That is not "signed out" (owner 21-12b): nothing is erased, the
+  /// state is left as it is and the read is tried again until it answers —
+  /// so the user who opens the app later finds his account, not the login.
+  bool _sessionUnread = false;
+  Timer? _sessionRetry;
+  int _sessionRetries = 0;
+
+  void _retrySessionLater() {
+    _sessionUnread = true;
+    _sessionRetry?.cancel();
+    if (!mounted) return;
+    final wait = Duration(seconds: _sessionRetries < 10 ? 2 : 6);
+    _sessionRetries++;
+    _sessionRetry = Timer(wait, () {
+      if (!mounted) return;
+      if (state.isAuthenticated) {
+        _sessionUnread = false;
+        return;
+      }
+      unawaited(_checkSession());
+    });
+  }
+
+  /// Called when the app comes to the front: a sign-in that could not be read
+  /// while the phone was locked is read now.
+  void retryUnreadSession() {
+    if (!_sessionUnread || state.isAuthenticated) return;
+    _sessionRetry?.cancel();
+    unawaited(_checkSession());
+  }
+
+  @override
+  void dispose() {
+    _sessionRetry?.cancel();
+    super.dispose();
+  }
+
   Future<void> _checkSession() async {
     try {
-      final hasSession = await _authService.hasSession();
+      final bool hasSession;
+      final String? token;
+      final String? savedMode;
+      final UserModel? cachedUser;
+      try {
+        hasSession = await _authService.hasSession();
+        token = hasSession ? await _localDataSource.getAccessToken() : null;
+        savedMode = hasSession ? await _localDataSource.getUsageMode() : null;
+        cachedUser = hasSession ? await _localDataSource.getUser() : null;
+      } catch (_) {
+        _retrySessionLater();
+        return;
+      }
+      _sessionUnread = false;
+      _sessionRetries = 0;
       if (!hasSession) {
         state = state.copyWith(status: AuthStatus.unauthenticated);
         return;
-      }      final token = await _localDataSource.getAccessToken();
+      }
       if (token == null) {
         await _authService.clearSession();
         await _enterExpiredOrLoggedOut();
         return;
       }
-      final savedMode = await _localDataSource.getUsageMode();
-      final cachedUser = await _localDataSource.getUser();
 
       if (_authService.isTokenExpired(token)) {
         // Access token expired but the user never logged out: try a silent
@@ -251,8 +302,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
           );
           return;
         }
-        await _authService.clearSession();
-        await _enterExpiredOrLoggedOut();
+        // No answer from the server and no saved profile: the sign-in is
+        // KEPT (only the server ending the session erases it — that arrives
+        // through the session notifier) and read again shortly.
+        state = state.copyWith(status: AuthStatus.unauthenticated);
+        _retrySessionLater();
         return;
       }
       if (cachedUser != null) {
@@ -292,10 +346,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
         return;
       }
     } catch (_) {}
-    await _authService.clearSession();
-    await _enterExpiredOrLoggedOut();
-    } catch (_) {
+      // The same rule: a profile that could not be fetched (slow or no
+      // network at start) never erases the sign-in.
       state = state.copyWith(status: AuthStatus.unauthenticated);
+      _retrySessionLater();
+    } catch (_) {
+      _retrySessionLater();
     }
   }
 

@@ -252,6 +252,7 @@ class _PersonalInvoiceDocumentPageState
       final res = await FileSaveService.savePdf(
           bytes, 'invoice-${_d!['number'] ?? 'debt'}.pdf');
       if (!mounted) return;
+      if (res['cancelled'] == true) return; // iPhone: he closed the save window
       showFyonaSnack(
           context,
           res['success'] == true

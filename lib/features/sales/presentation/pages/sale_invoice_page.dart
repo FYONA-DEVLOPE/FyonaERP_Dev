@@ -102,10 +102,14 @@ class _SaleInvoicePageState extends ConsumerState<SaleInvoicePage>
   /// each stays the same field, changed by tapping it. Debt invoices keep
   /// asking: they are about a named customer and an unpaid amount.
   Future<void> _applyDefaults() async {
-    if (_defaulting || !mounted || widget.debtMode) return;
+    if (_defaulting || !mounted) return;
+    // A debt invoice (owner 21-12b): the pencil's own choice for debts —
+    // the account, its currency, and partial payment or debt. Nothing
+    // chosen yet: it keeps asking, as before.
+    final debt = widget.debtMode;
     final first = ref.read(saleDraftProvider);
     if (first.issuing) return;
-    final needParty = first.customer == null && (widget.prefillCustomerId ?? '').isEmpty;
+    final needParty = !debt && first.customer == null && (widget.prefillCustomerId ?? '').isEmpty;
     if (!needParty && first.payMode != null) return;
     _defaulting = true;
     try {
@@ -115,10 +119,13 @@ class _SaleInvoicePageState extends ConsumerState<SaleInvoicePage>
       final place = _placeNow();
       // What the merchant chose with the pencil beside «الدفع» (16-12);
       // nothing chosen: paid in full into the Cash account.
-      final chosen = await loadInvoiceDefaults('sale', place);
+      final chosen = await loadInvoiceDefaults(debt ? 'sale_debt' : 'sale', place);
+      if (debt && chosen.mode == null && chosen.accountId == null) return;
       if (!mounted || place != _placeNow() || ref.read(saleDraftProvider).payMode != null) return;
-      final mode = chosen.mode ?? 0;
+      final mode = debt ? (chosen.mode == 1 ? 1 : 2) : (chosen.mode ?? 0);
       notifier.setPayMode(mode);
+      // A debt with no account chosen: only the method was set.
+      if (debt && mode == 2 && chosen.accountId == null) return;
       List<Map<String, String>> accounts = const [];
       try {
         accounts = await ref.read(saleAccountsProvider.future);
@@ -130,7 +137,7 @@ class _SaleInvoicePageState extends ConsumerState<SaleInvoicePage>
           now.payments.any((p) => p.accountId.isNotEmpty)) {
         return;
       }
-      final row = await defaultPaymentRow(accounts, place, 'sale', chosen);
+      final row = await defaultPaymentRow(accounts, place, debt ? 'sale_debt' : 'sale', chosen);
       if (!mounted || place != _placeNow()) return;
       final again = ref.read(saleDraftProvider);
       if (again.payMode != mode ||

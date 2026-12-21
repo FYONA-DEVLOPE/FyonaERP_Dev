@@ -88,4 +88,86 @@ void main() {
     expect((await loadInvoiceDefaults('purchase', 'org|branch')).mode, 0);
     expect((await loadInvoiceDefaults('sale', 'org|branch')).mode, isNull);
   });
+
+  // Owner 21-12b: the same pencil on a debt invoice (a new debt on a customer
+  // or a supplier) — the account, its currency, and partial payment or debt.
+  testWidgets('debt invoice: its own choice, never «paid in full», apart from the ordinary invoice', (tester) async {
+    InvoiceDefaults? saved;
+    SalePaymentRow? savedRow;
+    await saveInvoiceDefaults('sale', 'org|branch', const InvoiceDefaults(mode: 0, accountId: 'cash-sar'));
+    await tester.runAsync(() => AppLocalizations.preload('ar'));
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('ar'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      home: Scaffold(
+        body: Center(
+          child: InvoiceDefaultsPencil(
+            kind: 'sale',
+            debt: true,
+            accounts: () async => _accounts,
+            onSaved: (d, row) {
+              saved = d;
+              savedRow = row;
+            },
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('invoice-defaults-pencil-sale_debt')));
+    await tester.pumpAndSettle();
+    expect(find.text('الافتراضي لفاتورة دين العميل'), findsOneWidget);
+    expect(find.text('طريقة الدين'), findsOneWidget);
+    // starts as a debt; the choices are partial payment and debt only
+    await tester.tap(find.byKey(const Key('invoice-defaults-mode')));
+    await tester.pumpAndSettle();
+    final l10n = AppLocalizations.of(tester.element(find.byKey(const Key('invoice-defaults-save'))));
+    expect(find.text(l10n.translate('salePaidFull')), findsNothing);
+    expect(find.text(l10n.translate('salePaidCredit')), findsWidgets);
+    await tester.tap(find.text(l10n.translate('salePaidPartial')).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('invoice-defaults-save')));
+    await tester.pumpAndSettle();
+    expect(saved!.mode, 1);
+    expect(savedRow!.accountId, 'cash-sar', reason: 'partial payment goes into an account');
+    expect((await loadInvoiceDefaults('sale_debt', 'org|branch')).mode, 1);
+    // the ordinary sale invoice and the supplier's debt keep their own
+    expect((await loadInvoiceDefaults('sale', 'org|branch')).mode, 0);
+    expect((await loadInvoiceDefaults('purchase_debt', 'org|branch')).mode, isNull);
+  });
+
+  testWidgets('debt invoice: saved as «دين» with no account takes no account by itself', (tester) async {
+    InvoiceDefaults? saved;
+    SalePaymentRow? savedRow = const SalePaymentRow(accountId: 'x', accountName: 'x', amount: 0);
+    await tester.runAsync(() => AppLocalizations.preload('ar'));
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('ar'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      home: Scaffold(
+        body: Center(
+          child: InvoiceDefaultsPencil(
+            kind: 'purchase',
+            debt: true,
+            accounts: () async => _accounts,
+            onSaved: (d, row) {
+              saved = d;
+              savedRow = row;
+            },
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('invoice-defaults-pencil-purchase_debt')));
+    await tester.pumpAndSettle();
+    expect(find.text('الافتراضي لفاتورة دين المورد'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('invoice-defaults-save')));
+    await tester.pumpAndSettle();
+    expect(saved!.mode, 2);
+    expect(savedRow, isNull);
+    final d = await loadInvoiceDefaults('purchase_debt', 'org|branch');
+    expect((d.mode, d.accountId), (2, null));
+  });
 }

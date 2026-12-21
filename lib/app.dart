@@ -460,6 +460,11 @@ class _AppLockOverlayState extends ConsumerState<_AppLockOverlay>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
+    // A sign-in that could not be read while the phone was locked (the app
+    // was started in the background) is read now: the account, not the login.
+    try {
+      ref.read(authProvider.notifier).retryUnreadSession();
+    } catch (_) {}
     // Re-register the FCM token on every resume so pushes never silently
     // stop after a token rotation, reinstall or long background.
     try {

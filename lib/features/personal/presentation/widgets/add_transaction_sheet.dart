@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/shared/widgets/flag_text.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -919,7 +920,7 @@ class _AddTransactionSheetState extends ConsumerState<_AddTransactionSheet> {
       return TwoToneIcon(
           data: TwoToneIcons.coins, size: 20, outlineColor: AppColors.primary);
     }
-    return Text(flag, style: const TextStyle(fontSize: 22));
+    return FlagText(flag, style: const TextStyle(fontSize: 22));
   }
 
   Widget _buildAmountField(List<PersonalBankAccount> accounts) {

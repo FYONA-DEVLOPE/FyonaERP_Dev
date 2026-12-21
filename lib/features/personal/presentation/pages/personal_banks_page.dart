@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/shared/widgets/flag_text.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -1206,7 +1207,7 @@ class _AccountRow extends StatelessWidget {
         Container(width: 34, height: 34, alignment: Alignment.center, decoration: BoxDecoration(color: AppColors.primary.withAlpha(20), borderRadius: BorderRadius.circular(8)),
           // The currency's country flag (neutral icon when it has none).
           child: currencyFlagEmoji(account.currency).isNotEmpty
-              ? Text(currencyFlagEmoji(account.currency), style: const TextStyle(fontSize: 19))
+              ? FlagText(currencyFlagEmoji(account.currency), style: const TextStyle(fontSize: 19))
               : TwoToneIcon(data: TwoToneIcons.transfer, size: 16, outlineColor: AppColors.primary)),
         SizedBox(width: 10),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

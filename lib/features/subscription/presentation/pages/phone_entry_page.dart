@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/shared/widgets/flag_text.dart';
 import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'package:fyona_flutter/core/desktop/desk_flags.dart';
@@ -391,7 +392,7 @@ class _PhoneEntryPageState extends ConsumerState<PhoneEntryPage> {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(_flagOf(_selected.iso), style: flagTextStyle(20)),
+            FlagText(_flagOf(_selected.iso), style: flagTextStyle(20)),
             const SizedBox(width: 8),
             Text(
               _selected.cc,
@@ -695,7 +696,7 @@ class _CountryPickerSheetState extends State<_CountryPickerSheet> {
           child: Row(
             children: [
               // Flag
-              Text(_flagOf(c.iso), style: const TextStyle(fontSize: 24)),
+              FlagText(_flagOf(c.iso), style: const TextStyle(fontSize: 24)),
               const SizedBox(width: 14),
               // Country name
               Expanded(

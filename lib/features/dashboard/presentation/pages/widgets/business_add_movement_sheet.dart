@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/shared/widgets/flag_text.dart';
 import 'package:fyona_flutter/core/bank_logos/bank_logo_widgets.dart';
 import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
@@ -1125,7 +1126,7 @@ class _BusinessAddMovementSheetState
         outlineColor: AppColors.primary,
       );
     }
-    return Text(flag, style: const TextStyle(fontSize: 22));
+    return FlagText(flag, style: const TextStyle(fontSize: 22));
   }
 
   Widget _buildAmountField(List<PersonalBankAccount> accounts) {

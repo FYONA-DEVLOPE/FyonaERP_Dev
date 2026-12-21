@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/shared/widgets/flag_text.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -1501,7 +1502,7 @@ class _CountryPickerSheetState extends State<_CountryPickerSheet> {
                             color: selected ? AppColors.primary.withAlpha(15) : null,
                             child: Row(
                               children: [
-                                Text(_flagOf(c.iso), style: const TextStyle(fontSize: 24)),
+                                FlagText(_flagOf(c.iso), style: const TextStyle(fontSize: 24)),
                                 const SizedBox(width: 14),
                                 Expanded(
                                   child: Text(c.name,

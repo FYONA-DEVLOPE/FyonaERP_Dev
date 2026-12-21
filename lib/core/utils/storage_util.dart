@@ -1,13 +1,13 @@
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show MethodChannel;
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
 import '../theme/app_colors.dart';
 import '../localization/app_localizations.dart';
+import 'device_files.dart';
 export 'package:share_plus/share_plus.dart' show Share, XFile;
 
 class StorageUtil {
@@ -46,9 +46,6 @@ class StorageUtil {
     }
   }
 
-  static const MethodChannel _storageChannel =
-      MethodChannel('com.fyona.erp/backup_storage');
-
   /// Saves DIRECTLY into the device's Downloads/FYONA folder through the
   /// native MediaStore channel (Android 10+: no permission at all). On old
   /// Android (9-) the runtime storage permission is requested IN-APP (the
@@ -59,29 +56,28 @@ class StorageUtil {
     required File source,
     required String fileName,
   }) async {
-    Future<bool> attempt() async {
-      final bytes = await source.readAsBytes();
-      final res = await _storageChannel.invokeMethod('saveFileBytes', {
-        'fileName': fileName,
-        'bytes': bytes,
-        'mimeType': 'application/pdf',
-      });
-      final map = Map<String, dynamic>.from(res as Map);
-      return map['success'] == true;
-    }
+    Future<DeviceSaveResult> attempt() => DeviceFiles.saveFile(source, fileName);
 
     try {
-      var ok = await attempt();
-      if (!ok) {
+      var res = await attempt();
+      if (!res.ok && !res.cancelled && Platform.isAndroid) {
         // Old-Android only: request the system permission IN-APP.
         final status = await Permission.storage.request();
-        if (status.isGranted) ok = await attempt();
+        if (status.isGranted) res = await attempt();
       }
+      // iPhone: he closed the system's save window himself — nothing to say.
+      if (res.cancelled) return false;
+      final ok = res.ok;
       if (context.mounted) {
         final l10n = AppLocalizations.of(context);
         if (ok) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(l10n.translate('coreReportSavedDownloads'),
+            content: Text(
+                Platform.isIOS
+                    ? l10n.translate('coreFileSaved')
+                    : (Platform.isAndroid || res.path == null)
+                        ? l10n.translate('coreReportSavedDownloads')
+                        : '${l10n.translate('coreReportSavedDownloads')}\n${res.path}',
                 style: const TextStyle(fontFamily: 'Cairo')),
             backgroundColor: AppColors.success,
             duration: const Duration(seconds: 4),
@@ -94,7 +90,10 @@ class StorageUtil {
           ));
         } else {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(l10n.translate('coreStoragePermissionMsg'),
+            content: Text(
+                Platform.isAndroid
+                    ? l10n.translate('coreStoragePermissionMsg')
+                    : l10n.translate('coreSaveFailed', params: {'error': res.error ?? ''}),
                 style: const TextStyle(fontFamily: 'Cairo')),
             backgroundColor: AppColors.danger,
             duration: const Duration(seconds: 5),

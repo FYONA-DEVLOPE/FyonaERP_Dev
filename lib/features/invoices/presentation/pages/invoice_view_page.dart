@@ -137,7 +137,9 @@ class _InvoiceViewPageState extends ConsumerState<InvoiceViewPage> {
       final res = await FileSaveService.savePdf(
           bytes, 'invoice-${_inv!['invoice_number']}.pdf');
       if (!mounted) return;
-      if (res['success'] == true) {
+      if (res['cancelled'] == true) {
+        // iPhone: he closed the save window himself.
+      } else if (res['success'] == true) {
         _snack(
             AppLocalizations.of(context).translate('invoiceSavedToDevice'),
             AppColors.success);

@@ -230,6 +230,11 @@ class _ReturnViewPageState extends ConsumerState<ReturnViewPage> {
         'return-${_ret!['return_number']}.pdf',
       );
       if (!mounted) return;
+      if (res['cancelled'] == true) {
+        // iPhone: he closed the save window himself.
+        setState(() => _busy = false);
+        return;
+      }
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(

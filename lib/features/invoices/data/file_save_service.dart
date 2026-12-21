@@ -1,25 +1,17 @@
 import 'dart:typed_data';
 
-import 'package:flutter/services.dart';
+import '../../../core/utils/device_files.dart';
 
-/// Saves files (PDF invoices) directly into the device's Downloads/FYONA ERP
-/// folder via the native bridge (no share sheet), returning the saved path.
+/// Saves files (PDF invoices) on the device with no extra step where the
+/// system allows it — see [DeviceFiles] for what each system does. The map
+/// keeps the shape its callers read: `success`, `message`, `path`, and
+/// `cancelled` when the user closed the iPhone's save window himself.
 class FileSaveService {
-  static const MethodChannel _ch =
-      MethodChannel('com.fyona.erp/backup_storage');
-
   static Future<Map<String, dynamic>> savePdf(
       Uint8List bytes, String fileName) async {
-    try {
-      final res = await _ch.invokeMethod<dynamic>('saveFileBytes', {
-        'fileName': fileName,
-        'bytes': bytes,
-        'mimeType': 'application/pdf',
-      });
-      if (res is Map) return Map<String, dynamic>.from(res);
-      return {'success': false, 'message': 'تعذّر الحفظ'};
-    } catch (e) {
-      return {'success': false, 'message': '$e'};
-    }
+    final r = await DeviceFiles.saveBytes(bytes, fileName);
+    if (r.ok) return {'success': true, 'path': r.path};
+    if (r.cancelled) return {'success': false, 'cancelled': true, 'message': ''};
+    return {'success': false, 'message': r.error ?? 'تعذّر الحفظ'};
   }
 }

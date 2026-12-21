@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/shared/widgets/flag_text.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:math' as math;
 
@@ -1003,7 +1004,7 @@ class PrCurrencyChip extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (flag.isNotEmpty)
-                      Text(flag, style: const TextStyle(fontSize: 11.5))
+                      FlagText(flag, style: const TextStyle(fontSize: 11.5))
                     else
                       const Icon(
                         Icons.currency_exchange_rounded,

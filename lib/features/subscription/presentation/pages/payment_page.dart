@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/shared/widgets/flag_text.dart';
 import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
@@ -1240,7 +1241,7 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
               padding: EdgeInsets.symmetric(horizontal: R.spacing(context, 14), vertical: 12),
               child: Row(
                 children: [
-                  Text(flag, style: const TextStyle(fontSize: 18)),
+                  FlagText(flag, style: const TextStyle(fontSize: 18)),
                   SizedBox(width: R.spacing(context, AppSpacing.sm)),
                   Expanded(
                     child: Text(

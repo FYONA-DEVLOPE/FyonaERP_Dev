@@ -96,16 +96,21 @@ class PurchasePaymentSection extends ConsumerWidget {
       titleKey: 'salePayment',
       // The pencil (owner 16-12): what every new purchase invoice starts
       // with — its own choice, apart from the sale invoice's.
-      trailing: !allowedModes.contains('full')
-          ? null
-          : InvoiceDefaultsPencil(
+      // A debt invoice has the pencil too (owner 21-12b), with its own choice.
+      trailing: InvoiceDefaultsPencil(
               kind: 'purchase',
+              debt: !allowedModes.contains('full'),
               accounts: () => ref.refresh(purchaseAccountsProvider.future),
               onSaved: (chosen, row) {
                 final notifier = ref.read(purchaseDraftProvider.notifier);
-                final mode = chosen.mode ?? 0;
+                final mode = allowedModes.contains('full')
+                    ? (chosen.mode ?? 0)
+                    : (chosen.mode == 1 ? 1 : 2);
                 notifier.setPayMode(mode);
-                if (row == null) return;
+                if (row == null) {
+                  if (mode == 2) notifier.setPayments(const []);
+                  return;
+                }
                 notifier.setCurrencyAndPayments(row.currency, mode == 2 ? const [] : [row]);
                 applyPurchaseInvoiceCurrency(ref, row.currency);
               },

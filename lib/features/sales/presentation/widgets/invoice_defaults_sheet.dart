@@ -20,6 +20,10 @@ String invoicePlaceNow() =>
 class InvoiceDefaultsPencil extends StatelessWidget {
   /// `sale` or `purchase`.
   final String kind;
+
+  /// The invoice is a debt on a customer / supplier (owner 21-12b): its own
+  /// choice, kept apart — the account, its currency, and «دفع جزئي» or «دين».
+  final bool debt;
   final Future<List<Map<String, String>>> Function() accounts;
 
   /// Saved: the invoice on the screen takes the new choice too.
@@ -30,23 +34,29 @@ class InvoiceDefaultsPencil extends StatelessWidget {
     required this.kind,
     required this.accounts,
     required this.onSaved,
+    this.debt = false,
   });
+
+  String get _store => debt ? '${kind}_debt' : kind;
 
   Future<void> _open(BuildContext context) async {
     final place = invoicePlaceNow();
     final list = await accounts().catchError((_) => const <Map<String, String>>[]);
-    final current = await loadInvoiceDefaults(kind, place);
+    final current = await loadInvoiceDefaults(_store, place);
     if (!context.mounted) return;
     final chosen = await showFySheet<InvoiceDefaults>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppColors.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (_) => _DefaultsSheet(kind: kind, accounts: list, current: current),
+      builder: (_) => _DefaultsSheet(kind: kind, accounts: list, current: current, debt: debt),
     );
     if (chosen == null || place != invoicePlaceNow()) return;
-    await saveInvoiceDefaults(kind, place, chosen);
-    final row = await defaultPaymentRow(list, place, kind, chosen);
+    await saveInvoiceDefaults(_store, place, chosen);
+    // A debt with no account chosen takes no account by itself.
+    final row = debt && chosen.accountId == null && chosen.mode != 1
+        ? null
+        : await defaultPaymentRow(list, place, _store, chosen);
     if (!context.mounted) return;
     onSaved(chosen, row);
   }
@@ -56,7 +66,7 @@ class InvoiceDefaultsPencil extends StatelessWidget {
     return Tooltip(
       message: AppLocalizations.of(context).translate('invDefaultsTitle'),
       child: InkWell(
-        key: Key('invoice-defaults-pencil-$kind'),
+        key: Key('invoice-defaults-pencil-$_store'),
         borderRadius: BorderRadius.circular(8),
         onTap: () => _open(context),
         child: Padding(
@@ -72,7 +82,8 @@ class _DefaultsSheet extends StatefulWidget {
   final String kind;
   final List<Map<String, String>> accounts;
   final InvoiceDefaults current;
-  const _DefaultsSheet({required this.kind, required this.accounts, required this.current});
+  final bool debt;
+  const _DefaultsSheet({required this.kind, required this.accounts, required this.current, this.debt = false});
 
   @override
   State<_DefaultsSheet> createState() => _DefaultsSheetState();
@@ -80,7 +91,8 @@ class _DefaultsSheet extends StatefulWidget {
 
 class _DefaultsSheetState extends State<_DefaultsSheet> {
   static const _modes = ['salePaidFull', 'salePaidPartial', 'salePaidCredit'];
-  late int _mode = widget.current.mode ?? 0;
+  // A debt is never «paid in full»: partial payment or debt only.
+  late int _mode = widget.debt ? (widget.current.mode == 1 ? 1 : 2) : (widget.current.mode ?? 0);
   late Map<String, String>? _account = _find(widget.current.accountId);
 
   Map<String, String>? _find(String? id) {
@@ -106,7 +118,7 @@ class _DefaultsSheetState extends State<_DefaultsSheet> {
       title: l10n.translate('saleChoosePayMode'),
       selected: _mode,
       items: [
-        for (var i = 0; i < _modes.length; i++)
+        for (var i = widget.debt ? 1 : 0; i < _modes.length; i++)
           BizSheetItem(
             value: i,
             title: l10n.translate(_modes[i]),
@@ -140,14 +152,16 @@ class _DefaultsSheetState extends State<_DefaultsSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              l10n.translate(widget.kind == 'sale' ? 'invDefaultsSale' : 'invDefaultsPurchase'),
+              l10n.translate(widget.debt
+                  ? (widget.kind == 'sale' ? 'invDefaultsDebtSale' : 'invDefaultsDebtPurchase')
+                  : (widget.kind == 'sale' ? 'invDefaultsSale' : 'invDefaultsPurchase')),
               style: TextStyle(fontFamily: 'Cairo', fontSize: 16, fontWeight: FontWeight.w700, color: AppColors.textPrimary),
             ),
             const SizedBox(height: 4),
-            Text(l10n.translate('invDefaultsHint'),
+            Text(l10n.translate(widget.debt ? 'invDefaultsDebtHint' : 'invDefaultsHint'),
                 style: TextStyle(fontFamily: 'Cairo', fontSize: 12.5, color: AppColors.textSecondary)),
             const SizedBox(height: 16),
-            label('salePayMode'),
+            label(widget.debt ? 'invDefaultsDebtMode' : 'salePayMode'),
             SaleField(
               key: const Key('invoice-defaults-mode'),
               value: l10n.translate(_modes[_mode]),
