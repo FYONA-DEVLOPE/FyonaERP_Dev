@@ -117,9 +117,14 @@ def main() -> int:
     check("marketer: status pending, no code yet", me["partner"]["status"] == "pending" and not me["partner"].get("code"))
 
     # ── control: list + approve ──
-    r = c.get(f"{CONTROL}/partners", headers=H, params={"status": "pending", "q": phone[-7:]})
+    # Owner 22-12b: until his place and the agreement are sent he is «لم يكمل
+    # التسجيل» — not a request waiting for approval (e2e_leads_live.py follows
+    # the whole path to «قيد الانتظار» and the administration's notice).
+    r = c.get(f"{CONTROL}/partners", headers=H, params={"status": "incomplete", "q": phone[-7:]})
     items = (data(r) or {}).get("items") or []
-    check("control: pending marketer listed", any(i["id"] == pid for i in items), r.text[:300])
+    check("control: the new sign-up is listed as unfinished", any(i["id"] == pid for i in items), r.text[:300])
+    r = c.get(f"{CONTROL}/partners", headers=H, params={"status": "pending", "q": phone[-7:]})
+    check("control: and not among the requests to approve", not any(i["id"] == pid for i in (data(r) or {}).get("items") or []), r.text[:300])
     check("control: read-only staff cannot approve",
           c.post(f"{CONTROL}/partners/{pid}/approve", headers=HV, json={}).status_code == 403)
     # Owner 17-12d: one picture of the signed agreement before any approval (it was two).

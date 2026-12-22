@@ -30,6 +30,7 @@ import '../../data/local_directory/directory_pilot.dart';
 import '../../data/local_directory/directory_scope.dart';
 import '../../data/local_ledger/business_relay_identity.dart';
 import 'business_ledger_session.dart';
+import 'business_cloud_join.dart';
 import 'business_relay_http_provider.dart';
 
 /// Bumped whenever operations from other devices were stored here, so open
@@ -62,6 +63,11 @@ const _restoreAnnounce = 'biz_restore_announce_';
 /// another device (owner 13-12: a new computer showed only what was done on
 /// it, with nothing saying that the earlier data was still on its way).
 final businessSyncWaitingCopyProvider = StateProvider<bool>((ref) => false);
+
+/// While this device works on the store's last copy from FYONA SERVER and
+/// the live copy of the merchant's devices has not arrived yet (owner
+/// 22-12): when that server copy was made. Null: not the case.
+final businessSyncCloudCopyProvider = StateProvider<DateTime?>((ref) => null);
 
 /// Owner 19-12: two devices did the same thing with no internet (the same
 /// balance, the same last pieces of a product); when the internet came back
@@ -354,6 +360,52 @@ final _businessSyncRuntimeProvider = Provider.autoDispose<void>((ref) {
     return replica!;
   }
 
+  // Owner 22-12: a new device (or a new employee) no longer sits in front of
+  // an empty store until one of the merchant's devices is online. When the
+  // live copy has not come within a few seconds, the store's last copy on
+  // FYONA SERVER is opened; the live copy still replaces it when it comes.
+  Timer? cloudTimer;
+  var cloudTries = 0, cloudBusy = false, cloudNever = false;
+  void cloudJoinSoon() {
+    final load = businessCloudCopyLoader;
+    if (load == null || cloudNever || cloudBusy || cloudTimer != null || cloudTries >= 4) return;
+    cloudTimer = Timer(cloudTries == 0 ? businessCloudJoinGrace : const Duration(minutes: 2), () async {
+      cloudTimer = null;
+      if (!awake() || cloudBusy) return;
+      cloudBusy = true;
+      cloudTries++;
+      try {
+        if (!await local((db) => db.syncResyncPending())) return;
+        if (await local((db) => db.syncProvisionalCopy()) != null) return;
+        // A device that already holds the store (away for long) keeps what
+        // it has: only an empty one starts from the server copy.
+        if ((await local((db) => db.branchesWithData())).isNotEmpty ||
+            (await local((db) => db.syncOutbox(limit: 1))).isNotEmpty) {
+          cloudNever = true;
+          return;
+        }
+        final copy = await load(ref.read, scope);
+        if (copy == null) {
+          cloudNever = true; // no copy there, or not this account's to read
+          return;
+        }
+        if (!current() || !await local((db) => db.syncResyncPending())) return;
+        await local((db) => db.syncApplySnapshot(copy.snapshot, provisional: copy.at));
+        ClientDiagnostics.record('biz_cloud_join', 'ok');
+        if (!current()) return;
+        ref.read(businessSyncCloudCopyProvider.notifier).state = copy.at;
+        ref.invalidate(branchesProvider);
+        DocumentSerials.put(const {});
+        changed();
+      } catch (error) {
+        // Offline, a busy server: tried again (a few times) while waiting.
+        ClientDiagnostics.record('biz_cloud_join', 'failed ${error.runtimeType}');
+      } finally {
+        cloudBusy = false;
+      }
+    });
+  }
+
   /// Everything saved here leaves the device; nothing made here is lost even
   /// before a resync.
   Future<void> push() async {
@@ -422,13 +474,25 @@ final _businessSyncRuntimeProvider = Provider.autoDispose<void>((ref) {
         }),
       );
     }
-    final waiting = await local((db) => db.syncResyncPending());
-    if (current() && ref.read(businessSyncWaitingCopyProvider) != waiting) {
-      ref.read(businessSyncWaitingCopyProvider.notifier).state = waiting;
-    }
+    var waiting = await local((db) => db.syncResyncPending());
     if (waiting) {
-      await send('/snapshot/request', {'replica_id': id});
+      final asked = await send('/snapshot/request', {'replica_id': id});
+      if (asked['resync_required'] == false) {
+        // No other device holds the store: nothing to wait for.
+        await local((db) => db.syncMarkResync(false));
+        waiting = false;
+      }
     }
+    final cloudCopy = waiting ? await local((db) => db.syncProvisionalCopy()) : null;
+    if (current()) {
+      if (ref.read(businessSyncWaitingCopyProvider) != waiting) {
+        ref.read(businessSyncWaitingCopyProvider.notifier).state = waiting;
+      }
+      if (ref.read(businessSyncCloudCopyProvider) != cloudCopy) {
+        ref.read(businessSyncCloudCopyProvider.notifier).state = cloudCopy;
+      }
+    }
+    if (waiting && cloudCopy == null) cloudJoinSoon();
   }
 
   void pushSoon() {
@@ -539,6 +603,7 @@ final _businessSyncRuntimeProvider = Provider.autoDispose<void>((ref) {
           stored = true;
           if (current()) {
             ref.read(businessSyncWaitingCopyProvider.notifier).state = false;
+            ref.read(businessSyncCloudCopyProvider.notifier).state = null;
             // A copy after a restore brings branches back: the list is
             // read again and the numbering starts from the new records.
             ref.invalidate(branchesProvider);
@@ -675,6 +740,7 @@ final _businessSyncRuntimeProvider = Provider.autoDispose<void>((ref) {
     subscription.cancel();
     lifecycle.dispose();
     timer.cancel();
+    cloudTimer?.cancel();
     tellLater?.cancel();
   });
 });

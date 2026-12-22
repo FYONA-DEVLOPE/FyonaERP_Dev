@@ -143,8 +143,30 @@ void main() {
     await tester.pump();
     expect(find.byKey(const ValueKey('store-copy-waiting')), findsOneWidget);
     expect(find.text('بيانات المتجر في طريقها إليك'), findsOneWidget);
-    expect(find.textContaining('جهاز التاجر غير متصل الآن'), findsOneWidget);
+    expect(find.textContaining('فور اتصال جهاز التاجر بالإنترنت'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    // Owner 22-12b: «كبير جداً» — it is a slim card now, with a faint moving
+    // line on its top edge instead of a large box.
+    final card = tester.getSize(find.byKey(const ValueKey('store-copy-waiting')));
+    expect(card.height, lessThan(96), reason: 'slim (one title line, two small lines at most, margin included): $card');
+    final line = tester.widget<LinearProgressIndicator>(find.byKey(const ValueKey('store-copy-line')));
+    expect(line.value, isNull, reason: 'it moves while waiting');
+    expect(tester.getSize(find.byKey(const ValueKey('store-copy-line'))).height, lessThanOrEqualTo(2));
+    expect(line.color!.a, lessThan(.35), reason: 'barely seen');
+    expect(tester.getTopLeft(find.byKey(const ValueKey('store-copy-line'))).dy,
+        closeTo(tester.getTopLeft(find.byKey(const ValueKey('store-copy-waiting'))).dy, 1.5), reason: 'on the top edge');
+    // The store was opened from its last copy on FYONA SERVER: the card says
+    // so, with the copy's date — work goes on, the live copy is still awaited.
+    box.read(businessSyncCloudCopyProvider.notifier).state = DateTime(2026, 12, 22, 9, 30);
+    await tester.pump();
+    expect(find.text('تعمل على آخر نسخة محفوظة للمتجر'), findsOneWidget);
+    expect(find.textContaining('22/12/2026'), findsOneWidget);
+    expect(find.textContaining('9:30'), findsOneWidget);
+    expect(find.text('بيانات المتجر في طريقها إليك'), findsNothing);
+    expect(tester.getSize(find.byKey(const ValueKey('store-copy-waiting'))).height, lessThan(96));
+    expect(tester.takeException(), isNull);
+    box.read(businessSyncCloudCopyProvider.notifier).state = null;
+    await tester.pump();
     // The copy landed (the sync engine clears the flag).
     box.read(businessSyncWaitingCopyProvider.notifier).state = false;
     await tester.pump();

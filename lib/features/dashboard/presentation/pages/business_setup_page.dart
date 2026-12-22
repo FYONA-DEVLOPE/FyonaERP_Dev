@@ -535,17 +535,26 @@ class _BusinessSetupPageState extends ConsumerState<BusinessSetupPage> {
                 Icon(wsFeatureIcon(f),
                     size: 38, color: on ? AppColors.primary : AppColors.textSecondary),
                 const SizedBox(height: 12),
+                // One line on the computer too (owner 22-12b): a long choice
+                // shrinks a little, it never wraps and is never cut.
                 Expanded(
-                  child: Text(ws(context, 'o_${f.name}'),
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontFamily: 'Cairo',
-                          fontSize: 15,
-                          height: 1.3,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary)),
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(ws(context, 'o_${f.name}'),
+                          key: Key('ws-opt-label-${f.name}'),
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          softWrap: false,
+                          style: TextStyle(
+                              fontFamily: 'Cairo',
+                              fontSize: 15,
+                              height: 1.3,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.textPrimary)),
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -576,12 +585,21 @@ class _BusinessSetupPageState extends ConsumerState<BusinessSetupPage> {
               Icon(wsFeatureIcon(f), color: on ? AppColors.primary : AppColors.textTertiary, size: 22),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(ws(context, 'o_${f.name}'),
-                    style: TextStyle(
-                        fontFamily: 'Cairo',
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: on ? AppColors.textPrimary : AppColors.textSecondary)),
+                // Always one line (owner 22-12): a long choice shrinks a
+                // little instead of wrapping to a second line.
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(ws(context, 'o_${f.name}'),
+                      key: Key('ws-opt-label-${f.name}'),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: TextStyle(
+                          fontFamily: 'Cairo',
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: on ? AppColors.textPrimary : AppColors.textSecondary)),
+                ),
               ),
               AnimatedSwitcher(
                 duration: const Duration(milliseconds: 160),

@@ -9,12 +9,19 @@ class Auth2Exception implements Exception {
   final int? retryAfter;
   final int? statusCode;
 
+  /// `device_limit`: the names of the devices that hold the account's places
+  /// and how many places there are.
+  final List<String> devices;
+  final int? limit;
+
   const Auth2Exception({
     required this.code,
     this.messageAr,
     this.messageEn,
     this.retryAfter,
     this.statusCode,
+    this.devices = const [],
+    this.limit,
   });
 
   bool get isNetwork => code == 'network';
@@ -29,6 +36,12 @@ class Auth2Exception implements Exception {
           messageEn: detail['message_en']?.toString(),
           retryAfter: _int(detail['retry_after']),
           statusCode: status,
+          devices: [
+            if (detail['devices'] is List)
+              for (final d in detail['devices'] as List)
+                if ('$d'.trim().isNotEmpty) '$d'.trim(),
+          ],
+          limit: _int(detail['limit']),
         );
       }
       if (detail is String) {

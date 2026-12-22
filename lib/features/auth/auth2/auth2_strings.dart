@@ -346,6 +346,17 @@ bool _isEn() => AppLocalizations.currentLanguage == 'en';
 /// message first, then a local fallback per code.
 String auth2ErrorText(Auth2Exception e, {String? lang}) {
   final en = lang != null ? lang == 'en' : _isEn();
+  if (e.code == 'device_limit' && e.devices.isNotEmpty) {
+    // One fact a line and one device a line (owner 22-12: the names ran
+    // together with the Arabic sentence and read as noise). [Auth2ErrorBox]
+    // draws the «• » lines as a list.
+    final n = e.limit ?? e.devices.length;
+    return [
+      en ? 'This account is already on $n devices.' : 'هذا الحساب مسجّل على $n أجهزة بالفعل.',
+      en ? 'Sign out of one of them, then sign in here:' : 'سجّل الخروج من أحدها ثم ادخل من هنا:',
+      for (final d in e.devices) '• $d',
+    ].join('\n');
+  }
   final server = en ? e.messageEn : e.messageAr;
   if (server != null && server.trim().isNotEmpty) return server.trim();
   final other = en ? e.messageAr : e.messageEn;

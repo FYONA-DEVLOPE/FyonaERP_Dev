@@ -18,6 +18,7 @@ import 'package:fyona_partners/core/settings_state.dart';
 import 'package:fyona_partners/core/theme.dart';
 import 'package:fyona_partners/screens/leads.dart';
 import 'package:fyona_partners/screens/location.dart';
+import 'package:fyona_partners/screens/status.dart';
 import 'package:fyona_partners/widgets/glass.dart';
 import 'package:fyona_partners/widgets/switchers.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -164,6 +165,32 @@ void main() {
       expect(star.r > .6 && star.g < .3, true, reason: 'a red star in the centre');
     });
   });
+
+  // Owner 22-12b: «مناطق التسويق» was cut under step 2 on his phone.
+  for (final w in [320.0, 360.0, 412.0]) {
+    testWidgets('joining steps: every step shows its whole name on a ${w.toInt()} phone', (t) async {
+      t.view.physicalSize = Size(w * 3, 800 * 3);
+      t.view.devicePixelRatio = 3;
+      addTearDown(t.view.reset);
+      await t.pumpWidget(_app(
+          Consumer(builder: (c, ref, _) => Scaffold(body: Padding(padding: const EdgeInsets.all(20), child: JoinSteps(active: 1, labels: joinStepLabels(ref))))),
+          _FakeApi(), 'ar', false));
+      await t.pumpAndSettle();
+      final texts = ['الحساب', 'مناطق التسويق', 'الاتفاقية', 'مراجعة الإدارة'];
+      for (var i = 0; i < 4; i++) {
+        final f = find.byKey(Key('join-step-$i'));
+        expect(t.widget<Text>(f).data, texts[i]);
+        final para = t.renderObject<RenderParagraph>(f);
+        expect(para.didExceedMaxLines, isFalse, reason: texts[i]);
+        // drawn inside its own step, whole (scaled down when the phone is narrow)
+        final step = t.getRect(find.ancestor(of: f, matching: find.byType(FittedBox)).first);
+        final drawn = t.getRect(f);
+        expect(drawn.left >= step.left - .5 && drawn.right <= step.right + .5, isTrue, reason: '${texts[i]} $drawn in $step');
+        expect(para.getMaxIntrinsicWidth(double.infinity) <= para.size.width + .5, isTrue, reason: 'laid out at its full width');
+      }
+      expect(t.takeException(), isNull);
+    });
+  }
 
   for (final lang in ['ar', 'en']) {
     for (final dark in [true, false]) {

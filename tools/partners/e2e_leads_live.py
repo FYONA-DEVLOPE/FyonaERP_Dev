@@ -62,7 +62,19 @@ def main() -> int:
         a1, a2, a3 = (x["id"] for x in taiz["areas"][:3])
 
         # ── a new marketer: the location step, then two pictures ──
+        # Owner 22-12b: one who only verified his number, and never goes on.
+        nid, _nphone, _NH = new_marketer(c, run, "ناقص")
         pid, _phone, PH = new_marketer(c, run, "مناطق أ")
+
+        def waiting():
+            got = data(c.get(f"{CONTROL}/partners", headers=H, params={"status": "pending", "limit": 500}))
+            return {x["id"] for x in got["items"]}
+
+        def unfinished():
+            got = data(c.get(f"{CONTROL}/partners", headers=H, params={"status": "incomplete", "limit": 500}))
+            return {x["id"]: x for x in got["items"]}
+        check("sign-up: the number alone is not a request to approve — «لم يكمل التسجيل»",
+              pid not in waiting() and nid not in waiting() and unfinished().get(pid, {}).get("incomplete") is True and nid in unfinished())
         me = data(c.get(f"{USERS}/partners/me", headers=PH))
         check("sign-up: no location yet, no agreement page yet", not me.get("location") and me.get("agreement_pages") == 0, json.dumps(me, ensure_ascii=False)[:300])
         r = c.put(f"{USERS}/partners/me/location", headers=PH, json={"country": "YE", "region": "YE.25", "areas": []})
@@ -75,12 +87,25 @@ def main() -> int:
               r.status_code == 200 and loc["country"]["code"] == "YE" and loc["region"]["ar"] == "تعز" and len(loc["areas"]) == 3, r.text[:300])
         up = c.post(f"{USERS}/partners/me/documents", headers=PH, data={"slot": "1"}, files={"file": ("a.jpg", JPG, "image/jpeg")})
         check("agreement: first picture uploaded", up.status_code == 200, up.text[:200])
+        check("sign-up: his place and one page of two — still not a request", pid not in waiting() and pid in unfinished())
         sql(f"UPDATE partners SET created_at = '2026-12-22 00:00:01+00' WHERE id = '{pid}'")     # a sign-up under the two-picture rule
         r = c.post(f"{CONTROL}/partners/{pid}/approve", headers=H, json=APPROVE)
         check("control: one picture is not enough for a new sign-up", r.status_code in (400, 409, 422), r.text[:200])
         up = c.post(f"{USERS}/partners/me/documents", headers=PH, data={"slot": "2"}, files={"file": ("b.jpg", JPG, "image/jpeg")})
         me = data(c.get(f"{USERS}/partners/me", headers=PH))
         check("agreement: second picture uploaded → two pages", up.status_code == 200 and me.get("agreement_pages") == 2, str(me.get("agreement_pages")))
+        check("sign-up: «قيد الانتظار» on his screen → now it waits at the administration",
+              pid in waiting() and pid not in unfinished() and nid not in waiting())
+        t_end, ready = time.time() + 150, None
+        while time.time() < t_end and not ready:
+            time.sleep(6)
+            ready = sqlite3.connect(E.CONTROL_DB).execute(
+                "SELECT title, body, sound FROM alerts WHERE link=? AND kind='partner'", (f"partner:{pid}",)).fetchone()
+        check("sign-up: the administration is told then — once, with the marketers' own sound",
+              bool(ready) and "بانتظار الموافقة" in ready[0] and "رفع الاتفاقية" in ready[1] and ready[2] == "partner_new", str(ready))
+        early = sqlite3.connect(E.CONTROL_DB).execute(
+            "SELECT COUNT(*) FROM alerts WHERE link=? AND kind='partner'", (f"partner:{nid}",)).fetchone()[0]
+        check("sign-up: no notice for the one who only verified his number", early == 0, str(early))
         r = c.post(f"{CONTROL}/partners/{pid}/approve", headers=H, json=APPROVE)
         check("control: approved with two pictures", r.status_code == 200 and data(r)["code"], r.text[:200])
 
@@ -113,6 +138,17 @@ def main() -> int:
         check("filter: by typing the governorate's name", ids(place="عدن") & mine == {fid})
         row = next(x for x in data(c.get(f"{CONTROL}/partners", headers=H, params={"area": a2, "limit": 200}))["items"] if x["id"] == pid)
         check("filter: each row carries the marketer's place", row["location"]["country"]["code"] == "YE" and len(row["location"]["areas"]) == 3)
+
+        # ── «طلب جديد» from the requests section: the closest marketers by themselves (owner 22-12b) ──
+        near = data(c.get(f"{CONTROL}/partners/leads/nearest", headers=H, params={"country": "YE", "region": "YE.25", "area": a1}))["items"]
+        where = {x["id"]: (i, x["near"]) for i, x in enumerate(near)}
+        check("nearest: who covers the merchant's area, then his governorate, then his country — never the unfinished",
+              where[pid][1] == "area" and where[bid][1] == "area" and where[gid][1] == "region" and where[fid][1] == "country"
+              and max(where[pid][0], where[bid][0]) < where[gid][0] < where[fid][0] and nid not in where
+              and all(x["rank"] <= y["rank"] for x, y in zip(near, near[1:])), json.dumps({k: where.get(k) for k in (pid, bid, gid, fid)}))
+        check("nearest: each one comes with his place and the requests in his hand",
+              near[0]["location"]["region"]["id"] == "YE.25" and isinstance(near[0]["open_leads"], int))
+        check("nearest: read-only staff may look", c.get(f"{CONTROL}/partners/leads/nearest", headers=HV, params={"country": "YE"}).status_code == 200)
 
         # ── «طلب تفعيل نظام جديد» ──
         lead_body = {"merchant_name": f"محل النور {run}", "merchant_phone": "+967771234567", "country": "YE", "region": "YE.25",
@@ -187,11 +223,30 @@ def main() -> int:
         one = data(c.get(f"{CONTROL}/partners/leads/{lid}", headers=H))
         acts = [e["action"] for e in (one.get("events") or [])]
         check("control: the request's history is kept", acts[:1] == ["sent"] and {"transferred", "accepted", "failed"} <= set(acts), str(acts))
-        t_end, alert = time.time() + 150, None
-        while time.time() < t_end and not alert:
+
+        def tab(name=None, **q):
+            got = data(c.get(f"{CONTROL}/partners/leads", headers=H, params={**({"status": name} if name else {}), "limit": 300, **q}))
+            return {x["id"] for x in got["items"]}, got.get("counts") or {}
+        check("section: «لم تُنفّذ» and «المنقولة» list it, «الجارية» and «نُفّذت» do not",
+              lid in tab("failed")[0] and lid in tab("transferred")[0] and lid not in tab("open")[0] and lid not in tab("done")[0])
+        everything, n = tab()
+        check("section: «الكل» lists it, and every filter carries its count",
+              lid in everything and {"open", "new", "in_progress", "done", "failed", "returned", "transferred", "all"} <= set(n)
+              and n["failed"] >= 1 and n["transferred"] >= 1 and n["all"] >= n["failed"], json.dumps(n))
+        check("section: found by the merchant's name, hamza or not", tab(q=f"محل النور {run}")[0] == {lid} and tab(q=lead_body["merchant_phone"][-7:])[0] >= {lid})
+        t_end, alert, steps = time.time() + 150, None, {}
+        while time.time() < t_end and not (alert and len(steps) >= 2):
             time.sleep(6)
-            alert = sqlite3.connect(E.CONTROL_DB).execute(
+            db_ = sqlite3.connect(E.CONTROL_DB)
+            alert = db_.execute(
                 "SELECT title, sound FROM alerts WHERE ref=? AND kind='partner_lead'", (f"partner_lead:{lid}",)).fetchone()
+            steps = {r_[0].split(":")[-1]: (r_[1], r_[2]) for r_ in db_.execute(
+                "SELECT ref, title, body FROM alerts WHERE link=? AND kind='partner_lead' AND ref LIKE ?",
+                (f"partner_lead:{lid}", f"partner_lead:{lid}:%"))}
+            db_.close()
+        check("section: the administration hears of each step — «نُقل» (from whom, to whom) and «وافق»",
+              set(steps) >= {"transferred", "accepted"} and "نُقل" in steps["transferred"][0] and "وافق" in steps["accepted"][0]
+              and "إلى" in steps["transferred"][1], json.dumps(steps, ensure_ascii=False)[:400])
         check("control: the failure alerts the administration at once, with its own sound",
               bool(alert) and "فشل" in alert[0] and alert[1] == "lead_note", str(alert))
         r = c.post(f"{CONTROL}/partners/leads/notes/seen", headers=H)

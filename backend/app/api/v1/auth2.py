@@ -370,19 +370,30 @@ async def _issue(db: AsyncSession, request: Request, user: User, dev) -> dict:
 
     info = _client_info(request)
     svc = _svc(db)
-    try:
-        resp = await svc._generate_auth_response(
+
+    async def make():
+        return await svc._generate_auth_response(
             user, device_name=dev.custom_name or dev.name or info["device_name"],
             ip_address=info["ip_address"], user_agent=info["user_agent"],
             device_model=dev.model or info["device_model"],
             os_version=" ".join(x for x in (dev.os, dev.os_version) if x) or info["os_version"],
             fingerprint=dev.device_id,
         )
+    try:
+        try:
+            resp = await make()
+        except SessionLimitReached:
+            # Full — and this verified device is one of the account's own
+            # under an earlier install: that record gives its place to it.
+            if not (a2.device_is_trusted(dev) and await a2.fold_same_named(db, user.id, dev)):
+                raise
+            resp = await make()
     except SessionLimitReached as exc:
         raise await _device_limit(db, user, exc.limit)
     now = a2.utcnow()
     user.last_login_at = now
     dev.last_seen = now
+    dev.last_ip = _ip(request) or dev.last_ip
     await _note_machine(db, request, user.id, dev)
     await a2.sync_session_primary(db, user.id)
     out = resp.model_dump()
@@ -474,7 +485,8 @@ async def _needs_verification(db: AsyncSession, user: User, dev_payload: dict,
     })
 
 
-async def _ensure_slot(db: AsyncSession, user: User, device_id: str) -> None:
+async def _ensure_slot(db: AsyncSession, user: User, device_id: str,
+                       payload: Optional[dict] = None) -> None:
     # The account's primary trusted device always gets in (owner, 01-12).
     dev = await a2.get_device(db, user.id, device_id)
     owner = bool(dev is not None and dev.is_primary and a2.device_is_trusted(dev))
@@ -483,6 +495,10 @@ async def _ensure_slot(db: AsyncSession, user: User, device_id: str) -> None:
     try:
         await _svc(db).ensure_session_slot(user.id, device_id, owner_device=owner)
     except SessionLimitReached as exc:
+        # One of the account's own devices under a new install (owner 22-12):
+        # it is not «one more device» — it takes its own place when it is in.
+        if payload and await a2.same_named_devices(db, user.id, payload):
+            return
         raise await _device_limit(db, user, exc.limit)
 
 
@@ -643,14 +659,14 @@ async def login(body: LoginIn, request: Request, db: AsyncSession = Depends(get_
         # This very machine under an earlier install (owner 13-12): the
         # password and the new key are proved, the machine is known — it
         # carries on as the device it already was. No code, no new place.
-        earlier = await a2.same_machine_device(db, user.id, dev)
+        earlier = await a2.same_machine_device(db, user.id, dev, _ip(request))
         if (earlier is not None and body.signature and await device_proof.check_proof(
                 db, public_key_b64=dev["public_key"], device_id=dev["id"], purpose="login",
                 nonce=body.nonce, signature=body.signature)):
             device = await a2.adopt_reinstall(db, user.id, earlier, dev, ip=_ip(request))
-            await _ensure_slot(db, user, dev["id"])
+            await _ensure_slot(db, user, dev["id"], dev)
             return await _issue(db, request, user, device)
-        await _ensure_slot(db, user, dev["id"])
+        await _ensure_slot(db, user, dev["id"], dev)
         existing = await a2.get_device(db, user.id, dev["id"])
         if (a2.device_is_trusted(existing) and existing.key_fingerprint == dev["key_fp"]
                 and body.signature and await device_proof.check_proof(
@@ -727,7 +743,7 @@ async def login_verify(body: VerifyIn, request: Request, db: AsyncSession = Depe
         user = await db.get(User, UUID(payload["user_id"]))
         if user is None or user.status != "active":
             raise AuthError("account_inactive", 403)
-        await _ensure_slot(db, user, dev["id"])
+        await _ensure_slot(db, user, dev["id"], dev)
         device = await a2.trust_device(db, user.id, dev, ip=_ip(request))
         await _link_after_verification(db, user, payload.get("link"))
         result = await _issue(db, request, user, device)
@@ -813,13 +829,13 @@ async def social(body: SocialIn, request: Request, db: AsyncSession = Depends(ge
                 rt = await social_auth.apple_exchange_code(body.authorization_code)
                 if rt:
                     row.refresh_token_enc = encrypt(rt)
-            earlier = await a2.same_machine_device(db, user.id, dev)
+            earlier = await a2.same_machine_device(db, user.id, dev, _ip(request))
             if (earlier is not None and body.signature and device_proof.verify_signature(
                     dev["public_key"], body.nonce or "", dev["id"], "social", body.signature)):
                 device = await a2.adopt_reinstall(db, user.id, earlier, dev, ip=_ip(request))
-                await _ensure_slot(db, user, dev["id"])
+                await _ensure_slot(db, user, dev["id"], dev)
                 return await _issue(db, request, user, device)
-            await _ensure_slot(db, user, dev["id"])
+            await _ensure_slot(db, user, dev["id"], dev)
             existing = await a2.get_device(db, user.id, dev["id"])
             if (a2.device_is_trusted(existing) and existing.key_fingerprint == dev["key_fp"]
                     and body.signature and device_proof.verify_signature(
@@ -839,7 +855,7 @@ async def social(body: SocialIn, request: Request, db: AsyncSession = Depends(ge
             return await _needs_verification(db, user, dev, ident.provider)
         known = await _account_by_verified_email(db, ident)
         if known is not None:
-            await _ensure_slot(db, known, dev["id"])
+            await _ensure_slot(db, known, dev["id"], dev)
             return await _needs_verification(db, known, dev, ident.provider, link={
                 "provider": ident.provider, "subject": ident.subject, "email": ident.email})
         name = " ".join((body.full_name or ident.name or "").split())[:200] or None
@@ -1705,7 +1721,7 @@ async def password_reset(body: ResetIn, request: Request, db: AsyncSession = Dep
         if signs_in:
             # The code reached this account's phone and this device asked for
             # it: that is the new-device check already. It signs in now.
-            await _ensure_slot(db, user, dev["id"])
+            await _ensure_slot(db, user, dev["id"], dev)
             device = await a2.trust_device(db, user.id, dev, ip=_ip(request))
             out.update(await _issue(db, request, user, device))
             out["signed_in"] = True

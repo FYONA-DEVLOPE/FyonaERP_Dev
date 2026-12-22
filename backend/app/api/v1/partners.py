@@ -675,6 +675,7 @@ async def set_location(body: LocationIn, p: Partner = Depends(current_partner), 
     except core.PartnerError as exc:
         await db.rollback()
         _fail(exc)
+    await core.mark_submitted(db, p)
     await db.commit()
     return ok({"location": await leads.location_of(db, p), "request": request,
                "pending": request is not None})
@@ -936,6 +937,7 @@ async def upload_document(slot: int = Form(..., ge=1, le=3), file: UploadFile = 
     else:
         stale = None
         db.add(PartnerDocument(partner_id=p.id, slot=slot, file_name=name, mime=mime, size=len(data)))
+    await core.mark_submitted(db, p)
     await db.commit()
     if stale:
         try:

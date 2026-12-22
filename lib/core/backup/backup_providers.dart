@@ -161,9 +161,25 @@ final backupSchedulerProvider = Provider<void>((ref) {
   final c = ref.read(backupCoordinatorProvider);
   c.start(() async => [
         for (final k in BackupKind.values)
-          if (await resolveBackupSpace(ref.read, k) case final s?) s,
+          if (k != BackupKind.business || !await businessWaitsForStoreCopy(ref.read))
+            if (await resolveBackupSpace(ref.read, k) case final s?) s,
       ]);
 });
+
+/// This device has not received the store's live copy yet (a new device, or
+/// one working on the last copy from FYONA SERVER — owner 22-12): what it
+/// holds is not the account, so it is never written as the account's
+/// newest backup. The automatic backup starts when the live copy is in.
+Future<bool> businessWaitsForStoreCopy(BackupRead read) async {
+  try {
+    final scope = backupBusinessScope(read);
+    if (scope == null) return false;
+    return await read(directoryPilotStoreProvider)
+        .withSync(scope, (db) => db.syncResyncPending(), write: false);
+  } catch (_) {
+    return false;
+  }
+}
 
 /// Business data kept outside the ledger, saved with every backup run.
 Future<Map<String, dynamic>> businessBackupExtras(BackupRead read) async {

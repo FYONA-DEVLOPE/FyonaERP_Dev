@@ -95,6 +95,10 @@ class Partner(Base):
     # (status "deleted", hidden from every list), his phone is freed so he
     # can only come back by signing up from the start, and is kept here.
     deleted_at = Column(DateTime(timezone=True))
+    # Owner 22-12b: the sign-up reaches the administration only when the
+    # marketer has chosen his place and sent the agreement's two pages —
+    # the moment his own screen says «قيد الانتظار».
+    submitted_at = Column(DateTime(timezone=True))
     deleted_phone = Column(String(20))
     deleted_by = Column(String(120))
 
@@ -390,6 +394,15 @@ PARTNER_COLUMNS = (
     ("deleted_at", "TIMESTAMPTZ"),
     ("deleted_phone", "VARCHAR(20)"),
     ("deleted_by", "VARCHAR(120)"),
+    ("submitted_at", "TIMESTAMPTZ"),
+)
+# Sign-ups from before `submitted_at`: decided ones, and waiting ones that
+# had already sent everything, count as submitted when they were made.
+BACKFILLS = (
+    """UPDATE partners SET submitted_at = created_at WHERE submitted_at IS NULL AND (
+         status <> 'pending' OR (geo_country IS NOT NULL AND id IN (
+           SELECT partner_id FROM partner_documents WHERE slot IN (1, 2)
+           GROUP BY partner_id HAVING count(*) >= 2)))""",
 )
 REFERRAL_COLUMNS = (
     ("team_leader_id", "UUID"),

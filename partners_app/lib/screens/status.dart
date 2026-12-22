@@ -508,13 +508,21 @@ class JoinSteps extends StatelessWidget {
                   : Text('${i + 1}', style: TextStyle(fontWeight: FontWeight.w900, color: i == active ? Colors.white : p.text2)),
             ),
             const SizedBox(height: 6),
-            Text(labels[i], textAlign: TextAlign.center,
-                maxLines: 1, overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: i <= active ? p.text : p.text3)),
+            // Owner 22-12b: «مناطق التسويق» was cut on a phone. A step's name
+            // is never cut: it shrinks a little until it shows whole.
+            SizedBox(
+              height: 18,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(labels[i], key: Key('join-step-$i'), textAlign: TextAlign.center,
+                    maxLines: 1, softWrap: false,
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: i <= active ? p.text : p.text3)),
+              ),
+            ),
           ]),
         ),
         if (i < labels.length - 1)
-          Container(width: 14, height: 2.5, margin: const EdgeInsets.only(bottom: 20), color: i < active ? Fy.success : p.border),
+          Container(width: 10, height: 2.5, margin: const EdgeInsets.only(bottom: 20), color: i < active ? Fy.success : p.border),
       ],
     ]);
   }

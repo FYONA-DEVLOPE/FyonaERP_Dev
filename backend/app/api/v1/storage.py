@@ -259,12 +259,35 @@ async def personal_delete_parts(body: DeletePartsIn, user_id: UUID = Depends(get
 
 # ── Business (/business-storage — behind the business path guard) ─────────
 
-async def _business_tenant(db: AsyncSession, user_id: UUID, org_id: str, area: str) -> str:
+async def _business_tenant(db: AsyncSession, user_id: UUID, org_id: str, area: str,
+                           *, read: bool = False) -> str:
     if area == "b":
-        # A Business backup holds every branch: the owner only.
+        # A Business backup holds every branch: the owner only writes it.
+        # Reading it (owner 22-12 — a new device or a new employee opens the
+        # store from its last copy on FYONA SERVER while the merchant's
+        # devices are offline) is also for an employee whose membership
+        # covers EVERY branch: the copy holds nothing a full copy from the
+        # merchant's device would not hand them. An employee of some branches
+        # only never reads it — their copy comes from the merchant's device,
+        # which leaves the other branches out.
         from ...domain.services.branch_service import require_owner
-        await require_owner(db, user_id, org_id)
+        try:
+            await require_owner(db, user_id, org_id)
+        except HTTPException:
+            if not (read and await _reads_every_branch(db, user_id, org_id)):
+                raise
     return f"o_{UUID(str(org_id)).hex}"
+
+
+async def _reads_every_branch(db: AsyncSession, user_id: UUID, org_id: str) -> bool:
+    from sqlalchemy import select
+    from ...domain.entities.auth_entities import User
+    from ...domain.entities.branch_entities import BranchMember
+    row = (await db.execute(
+        select(BranchMember.all_branches).join(User, User.id == BranchMember.user_id).where(
+            BranchMember.user_id == user_id, BranchMember.organization_id == UUID(str(org_id)),
+            BranchMember.status == "active", User.status == "active"))).first()
+    return bool(row is not None and row[0])
 
 
 @router.post("/business-storage/upload-url")
@@ -285,7 +308,7 @@ async def business_commit(body: UploadIn, org_id: str = Depends(get_current_org_
 async def business_download(body: DownloadIn, org_id: str = Depends(get_current_org_id),
                             user_id: UUID = Depends(get_current_user_uuid),
                             db: AsyncSession = Depends(get_db)):
-    return await _download(await _business_tenant(db, user_id, org_id, body.area), body)
+    return await _download(await _business_tenant(db, user_id, org_id, body.area, read=True), body)
 
 
 class BatchUploadIn(BaseModel):
@@ -318,7 +341,7 @@ async def business_upload_many(body: BatchUploadIn, org_id: str = Depends(get_cu
 async def business_download_many(body: BatchDownloadIn, org_id: str = Depends(get_current_org_id),
                                  user_id: UUID = Depends(get_current_user_uuid),
                                  db: AsyncSession = Depends(get_db)):
-    return await _batch(await _business_tenant(db, user_id, org_id, "b"), body.items, _download)
+    return await _batch(await _business_tenant(db, user_id, org_id, "b", read=True), body.items, _download)
 
 
 class CopyPartsIn(BaseModel):
@@ -360,7 +383,7 @@ async def business_copy_parts(body: CopyPartsIn, org_id: str = Depends(get_curre
 async def business_backups(org_id: str = Depends(get_current_org_id),
                            user_id: UUID = Depends(get_current_user_uuid),
                            db: AsyncSession = Depends(get_db)):
-    return await _list_backups(await _business_tenant(db, user_id, org_id, "b"))
+    return await _list_backups(await _business_tenant(db, user_id, org_id, "b", read=True))
 
 
 @router.delete("/business-storage/backups/{backup_id}")
@@ -381,11 +404,11 @@ async def business_delete_parts(body: DeletePartsIn, org_id: str = Depends(get_c
 async def business_account_key(org_id: str = Depends(get_current_org_id),
                                user_id: UUID = Depends(get_current_user_uuid),
                                db: AsyncSession = Depends(get_db)):
-    """The organisation's backup encryption key — the owner only (a branch
-    backup holds the business's money). See core/backup_keys.py."""
-    from ...domain.services.branch_service import require_owner
+    """The organisation's backup encryption key — the owner, and an employee
+    of every branch for reading the last copy (see _business_tenant). A
+    branch backup holds the business's money. See core/backup_keys.py."""
     from ...core.backup_keys import account_key
-    await require_owner(db, user_id, org_id)
+    await _business_tenant(db, user_id, org_id, "b", read=True)
     return {"success": True, "data": {"key": account_key("o", UUID(str(org_id))), "v": 1}}
 
 

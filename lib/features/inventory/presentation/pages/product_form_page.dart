@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:io';
@@ -20,6 +21,7 @@ import '../../../../core/utils/amount_input_formatter.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../shared/widgets/business_selection_sheet.dart';
 import '../../../../shared/widgets/styled_snack.dart';
+import '../../../../shared/services/scan_sfx.dart';
 import '../../../branches/data/branch_scope.dart';
 import '../../../core_business/data/local_commerce/local_commerce_api.dart';
 import '../../../core_business/data/local_directory/directory_pilot.dart';
@@ -575,6 +577,23 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
       return Scaffold(body: Center(child: Text(l10n.translate('unauthorized'))));
     }
     final ws = ref.watch(inventoryWarehouseSettingsProvider);
+    // A barcode scanner writes the product's barcode here too (owner 22-12:
+    // it read in invoices, returns and the inventory but not in this form).
+    return DeskScanTarget(
+      onScan: _onScannedBarcode,
+      child: _page(context, l10n, ws),
+    );
+  }
+
+  void _onScannedBarcode(String code) {
+    final value = code.trim();
+    if (value.isEmpty || !mounted) return;
+    setState(() => _barcode.text = value);
+    unawaited(ScanSfx.success());
+    showFyonaSnack(context, '${AppLocalizations.of(context).translate('invBarcode')}: $value', success: true);
+  }
+
+  Widget _page(BuildContext context, AppLocalizations l10n, dynamic ws) {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
@@ -1141,7 +1160,13 @@ class _UnitsSectionState extends ConsumerState<_UnitsSection> {
                               .replaceAll('{b}', widget.baseUnit)),
                   style: const TextStyle(fontFamily: 'Cairo')),
               const SizedBox(height: 8),
-              FyonaTextField(
+              DeskScanTarget(
+                onScan: (code) {
+                  if (code.trim().isEmpty) return;
+                  setSt(() => bc.text = code.trim());
+                  unawaited(ScanSfx.success());
+                },
+                child: FyonaTextField(
                   controller: bc,
                   decoration: InputDecoration(
                     labelText: l10n.translate('invBarcode'),
@@ -1159,6 +1184,7 @@ class _UnitsSectionState extends ConsumerState<_UnitsSection> {
                     ),
                   ),
                   style: const TextStyle(fontFamily: 'Cairo')),
+              ),
               const SizedBox(height: 8),
               Row(children: [
                 Expanded(

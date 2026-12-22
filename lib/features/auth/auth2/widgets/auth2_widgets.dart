@@ -179,30 +179,94 @@ class Auth2ErrorBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A line that starts with «• » is an item (a device's name): its own row,
+    // its own direction — a Latin name never tangles the Arabic sentence.
+    final lines = [for (final l in message.split('\n')) if (l.trim().isNotEmpty) l.trim()];
+    final items = [for (final l in lines) if (l.startsWith('• ')) l.substring(2).trim()];
+    final text = [for (final l in lines) if (!l.startsWith('• ')) l];
+    const style = TextStyle(
+      fontFamily: 'Cairo',
+      fontSize: 12.5,
+      height: 1.5,
+      fontWeight: FontWeight.w600,
+      color: AppColors.danger,
+    );
     return Container(
       key: const Key('auth2_error'),
       margin: const EdgeInsets.only(top: 10),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
         color: AppColors.danger.withAlpha(22),
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: AppColors.danger.withAlpha(70), width: 0.6),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.error_outline, size: 16, color: AppColors.danger),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              message,
-              style: const TextStyle(
-                fontFamily: 'Cairo',
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: AppColors.danger,
+          Row(
+            crossAxisAlignment: items.isEmpty ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: EdgeInsets.only(top: items.isEmpty ? 0 : 2),
+                child: const Icon(Icons.error_outline, size: 16, color: AppColors.danger),
               ),
-            ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < text.length; i++)
+                      Text(
+                        text[i],
+                        style: i == 0 || items.isEmpty
+                            ? style
+                            : style.copyWith(fontWeight: FontWeight.w500, fontSize: 12),
+                      ),
+                  ],
+                ),
+              ),
+            ],
           ),
+          if (items.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            for (var i = 0; i < items.length; i++)
+              Container(
+                key: Key('auth2_error_item_$i'),
+                margin: const EdgeInsets.only(top: 5),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                decoration: BoxDecoration(
+                  color: AppColors.danger.withAlpha(16),
+                  borderRadius: BorderRadius.circular(9),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      RegExp(r'^(DESKTOP|LAPTOP|PC)[-_ ]|Windows|Mac', caseSensitive: false).hasMatch(items[i])
+                          ? Icons.desktop_windows_outlined
+                          : Icons.smartphone_outlined,
+                      size: 15,
+                      color: AppColors.danger,
+                    ),
+                    const SizedBox(width: 8),
+                    // A long name shrinks a little; it is never cut.
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
+                          '\u2068${items[i]}\u2069',
+                          maxLines: 1,
+                          softWrap: false,
+                          style: style.copyWith(fontSize: 12.5, height: 1.2, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
         ],
       ),
     );

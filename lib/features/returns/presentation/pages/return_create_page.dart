@@ -35,10 +35,10 @@ import '../../data/returns_api.dart';
 import 'return_success_dialog.dart';
 import 'package:fyona_flutter/shared/widgets/fyona_text_field.dart';
 import '../../../../core/desktop/desk_barcode.dart';
+import '../return_scan.dart';
 import '../../../../core/desktop/desktop_edition.dart';
 import '../../../../core/desktop/desktop_sessions.dart';
 import '../providers/return_draft.dart';
-import '../../../invoices/presentation/widgets/invoice_qr_scan.dart';
 import '../../../inventory/presentation/providers/inventory_providers.dart';
 import '../../../../shared/services/scan_sfx.dart';
 
@@ -574,29 +574,30 @@ class _ReturnCreatePageState extends ConsumerState<ReturnCreatePage> {
       });
       return;
     }
-    List<Map<String, dynamic>> found = const [];
-    try {
-      final raw = await _source.searchInvoices(_invoiceType, invoiceNumberFromQr(code));
-      found = [for (final m in raw.whereType<Map>()) Map<String, dynamic>.from(m)];
-    } catch (_) {}
+    // No invoice chosen yet: the scan is an invoice, on either side — the
+    // kind of return follows the invoice (owner 22-12), nobody is asked.
+    final hit = await findScannedReturnDocument(_source, code, preferType: _invoiceType);
     if (!_current) return;
-    if (found.isEmpty) {
+    if (hit == null || hit.id.isEmpty) {
       unawaited(ScanSfx.error());
-      _msg(l10n.translate('saleBarcodeNotFound'));
-      return;
-    }
-    if (found.length > 1) {
-      await _pickInvoice();
+      _msg(l10n.translate('retScanNoInvoice'));
       return;
     }
     unawaited(ScanSfx.success());
-    final chosen = found.single;
-    final chosenType = (chosen['invoice_type'] ?? '').toString();
-    if (chosenType.isNotEmpty && chosenType != _invoiceType) {
-      await _showWrongTypeDialog(chosen);
+    if (hit.madeReturn != null) {
+      await openCommerceRecord(context, RouteNames.returnsView, hit.id, kind: hit.kind);
       return;
     }
-    await _loadInvoiceById((chosen['id'] ?? '').toString());
+    if (hit.kind != _kind) {
+      if (_session) {
+        ref.read(desktopSessionsProvider.notifier).changeReturnKind(hit.kind);
+        setState(() => _kind = hit.kind);
+      } else {
+        openCommerceRecord(context, RouteNames.returnsAdd, hit.id, kind: hit.kind, replace: true);
+        return;
+      }
+    }
+    await _loadInvoiceById(hit.id);
   }
 
   /// The line a scanned piece belongs to: the one that holds the batch its

@@ -27,7 +27,7 @@ class _Returns extends ReturnsApi {
 
   @override
   Future<List<dynamic>> searchInvoices(String type, String q) async => [
-    if (q.startsWith('INV-')) {'id': q, 'invoice_type': type},
+    if (q.startsWith('INV-')) {'id': q, 'invoice_number': q, 'invoice_type': type},
   ];
 
   @override

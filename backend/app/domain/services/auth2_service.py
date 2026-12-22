@@ -8,6 +8,7 @@ mirrors the device primary.
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -454,24 +455,88 @@ async def trust_device(db: AsyncSession, user_id: UUID, dev_payload: dict, *,
     return dev
 
 
-async def same_machine_device(db: AsyncSession, user_id: UUID,
-                              dev_payload: dict) -> Optional[AuthDevice]:
+def near_ip(a: Optional[str], b: Optional[str]) -> bool:
+    """The same network: the same address, or the same /24 (IPv4) or /64
+    (IPv6) — a home line or a mobile carrier hands out neighbours."""
+    try:
+        x, y = ipaddress.ip_address((a or "").strip()), ipaddress.ip_address((b or "").strip())
+    except ValueError:
+        return False
+    if x.version != y.version or x.is_loopback or x.is_unspecified:
+        return False
+    bits = 24 if x.version == 4 else 64
+    return (ipaddress.ip_network(f"{x}/{bits}", strict=False)
+            == ipaddress.ip_network(f"{y}/{bits}", strict=False))
+
+
+async def same_named_devices(db: AsyncSession, user_id: UUID, dev_payload: dict) -> list:
+    """The account's trusted devices that carry this device's own name, model
+    and system under another install key. The default phone name of iOS says
+    nothing («iPhone» on every iPhone), so it never matches there."""
+    name, model, family = (_same(dev_payload.get(k)) for k in ("name", "model", "os"))
+    if not name or not model or family in ("ios", "ipados") or name in ("iphone", "ipad"):
+        return []
+    rows = (await db.execute(select(AuthDevice).where(
+        AuthDevice.user_id == user_id,
+        AuthDevice.device_id != dev_payload["id"]))).scalars().all()
+    return [d for d in rows if device_is_trusted(d) and _same(d.name) == name
+            and _same(d.model) == model and _same(d.os) == family]
+
+
+async def fold_same_named(db: AsyncSession, user_id: UUID, dev: AuthDevice) -> int:
+    """[dev] has just been verified and the account has no free place: the
+    records of the same device under its earlier installs give their place
+    to it (their sign-ins end, «main device» passes on)."""
+    payload = {"id": dev.device_id, "name": dev.name, "model": dev.model, "os": dev.os}
+    folded = 0
+    for other in await same_named_devices(db, user_id, payload):
+        await db.execute(update(UserSession).where(
+            UserSession.user_id == user_id, UserSession.fingerprint == other.device_id,
+            UserSession.is_active.is_(True)).values(is_active=False))
+        was_primary = bool(other.is_primary)
+        await db.delete(other)
+        await db.flush()
+        if was_primary:
+            await set_primary(db, user_id, dev)
+        folded += 1
+    if folded:
+        logger.info("auth2_same_named_folded", user_id=str(user_id), count=folded)
+    return folded
+
+
+async def same_machine_device(db: AsyncSession, user_id: UUID, dev_payload: dict,
+                              ip: Optional[str] = None) -> Optional[AuthDevice]:
     """The account's trusted device that is this very machine under an
     earlier install of the app (owner 13-12: the main phone, after the app
     was installed again, was asked to verify and listed as one more device)."""
     hardware = dev_payload.get("hardware_id")
-    if not hardware:
-        return None
-    rows = (await db.execute(select(AuthDevice).where(
-        AuthDevice.user_id == user_id, AuthDevice.hardware_id == hardware,
-        AuthDevice.device_id != dev_payload["id"]))).scalars().all()
-    trusted = [d for d in rows if device_is_trusted(d)]
+    trusted = []
+    if hardware:
+        rows = (await db.execute(select(AuthDevice).where(
+            AuthDevice.user_id == user_id, AuthDevice.hardware_id == hardware,
+            AuthDevice.device_id != dev_payload["id"]))).scalars().all()
+        trusted = [d for d in rows if device_is_trusted(d)]
+    if not trusted and ip:
+        # Owner 22-12: his own phone was refused as «a fourth device» while it
+        # was one of the three. The system's machine id is not the same for
+        # every copy of the app (Android gives one per signing key: the store
+        # copy and a copy installed from a file differ; a phone or a computer
+        # set up again gets a new one). The same device name, model and system
+        # on the network that device was last seen on: it is that device.
+        trusted = [d for d in await same_named_devices(db, user_id, dev_payload)
+                   if near_ip(ip, d.last_ip)]
+        if len(trusted) != 1:
+            trusted = []
     if not trusted:
         return None
     # The main device first, then the one used last.
     far = datetime.min.replace(tzinfo=timezone.utc)
     trusted.sort(key=lambda d: (not d.is_primary, -(_aware(d.last_seen) or far).timestamp()))
     return trusted[0]
+
+
+def _same(text) -> str:
+    return " ".join(str(text or "").split()).lower()
 
 
 def _aware(dt: Optional[datetime]) -> Optional[datetime]:

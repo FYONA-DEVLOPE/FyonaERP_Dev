@@ -988,8 +988,26 @@ async def delete_partner(db: AsyncSession, p: Partner, *, actor: Optional[str] =
     await db.flush()
 
 
+async def mark_submitted(db: AsyncSession, p: Partner) -> bool:
+    """The sign-up is complete (his place + the agreement's two pages): from
+    now it waits at the administration. True the first time only."""
+    from app.domain.entities.partner_entities import PartnerDocument
+    if p.submitted_at is not None or p.status != "pending" or not p.geo_country:
+        return False
+    await db.flush()
+    pages = (await db.execute(select(func.count()).where(
+        PartnerDocument.partner_id == p.id, PartnerDocument.slot.in_((1, 2))))).scalar() or 0
+    if int(pages) < 2:
+        return False
+    p.submitted_at = now()
+    return True
+
+
 def partner_view(p: Partner) -> dict:
     return {
+        # Still filling the sign-up (no place or no agreement yet).
+        "incomplete": p.status == "pending" and p.submitted_at is None,
+        "submitted_at": p.submitted_at.isoformat() if p.submitted_at else None,
         "id": str(p.id), "full_name": p.full_name, "phone": p.phone_e164, "status": p.status,
         "code": p.code, "reject_reason": p.reject_reason, "suspend_reason": p.suspend_reason,
         "locale": p.locale,

@@ -506,6 +506,64 @@ void main() {
     expect(await differences(a, b), isEmpty);
   });
 
+  test('owner 22-12: a new device opens the store from its last copy on FYONA '
+      'SERVER while the merchant is offline, works on it, and is brought up to '
+      'date by itself when the merchant is back — nothing lost, nothing doubled', () async {
+    final a = await device('التاجر');
+    relay.retain = true;
+    final s = await shop(a);
+    await relay.push(a);
+    await sell(a, s, 5, paid: true);
+    await relay.push(a);
+    // The merchant sells once more with no internet, the copy on the server
+    // is made from the phone as it stands, and the phone goes off.
+    await sell(a, s, 3, paid: true);
+    expect(await a.db.syncSnapshot(), isNull, reason: 'a live copy is never served with unsent work');
+    final cloud = await a.db.syncSnapshot(ofBackupCopy: true);
+    expect(cloud, isNotNull);
+    final madeAt = DateTime.utc(2026, 12, 22, 9, 30);
+
+    // The newcomer: empty, waiting for a copy nobody online can serve.
+    final c = await device('الموظف الجديد');
+    await c.db.syncMarkResync(true);
+    expect(await c.db.branchesWithData(), isEmpty);
+    await c.db.syncApplySnapshot(
+        Map<String, Object?>.from(jsonDecode(jsonEncode(cloud)) as Map), provisional: madeAt);
+    // The store is there, as of the copy — and the live copy is still awaited.
+    expect(await stock(c, s.product), 1000 - 8);
+    expect(await c.db.syncResyncPending(), isTrue);
+    expect(await c.db.syncProvisionalCopy(), madeAt);
+    // It works on it at once.
+    await sell(c, s, 2, paid: true);
+    await relay.push(c);
+    expect(await stock(c, s.product), 1000 - 10);
+
+    // The merchant is back: his unsent sale leaves, the newcomer's sale
+    // reaches him, and he serves the live copy.
+    await relay.push(a);
+    await relay.pull(a);
+    await relay.pull(a);
+    expect(await stock(a, s.product), 1000 - 10);
+    await relay.pull(c); // what arrived meanwhile is stored on the copy it has
+    final live = await a.db.syncSnapshot();
+    expect(live, isNotNull);
+    await c.db.syncApplySnapshot(Map<String, Object?>.from(jsonDecode(jsonEncode(live)) as Map));
+    relay.inbox[c.replica]!.addAll(relay.ops.keys);
+    await relay.pull(c);
+    await relay.pull(c);
+    expect(await c.db.syncResyncPending(), isFalse);
+    expect(await c.db.syncProvisionalCopy(), isNull);
+    expect(await stock(c, s.product), 1000 - 10);
+    expect(await differences(a, c), isEmpty);
+    // And both go on like any two devices.
+    await sell(c, s, 1);
+    await sell(a, s, 4, paid: true);
+    await relay.sync([a, c]);
+    await relay.sync([a, c]);
+    expect(await stock(a, s.product), 1000 - 15);
+    expect(await differences(a, c), isEmpty);
+  });
+
   for (final seed in [for (var s = 1; s <= 12; s++) s]) {
     test('owner 09-12: merchant and employee work offline and in any order — '
         'both phones end with the same quantities, balances, invoices and '

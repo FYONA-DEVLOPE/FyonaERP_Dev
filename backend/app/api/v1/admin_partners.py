@@ -88,7 +88,13 @@ async def list_partners(status: Optional[str] = None, q: Optional[str] = None,
     # picked from the lists or searched by the place's name.
     conds = leads.in_area(country, region, area, place)
     conds.append(Partner.status != "deleted")
-    if status in ("pending", "approved", "rejected", "suspended"):
+    # Owner 22-12b: a sign-up waits here only once the marketer has sent his
+    # place and the agreement; before that he is «لم يكمل التسجيل».
+    if status == "pending":
+        conds += [Partner.status == "pending", Partner.submitted_at.isnot(None)]
+    elif status == "incomplete":
+        conds += [Partner.status == "pending", Partner.submitted_at.is_(None)]
+    elif status in ("approved", "rejected", "suspended"):
         conds.append(Partner.status == status)
     if q and q.strip():
         # Owner 22-12: one box — his name, phone or code, or the place he
@@ -107,6 +113,9 @@ async def list_partners(status: Optional[str] = None, q: Optional[str] = None,
                                             .group_by(PartnerReferral.partner_id, PartnerReferral.status))).all():
             counts.setdefault(pid, {})[st] = int(n)
     by_status = dict((await db.execute(select(Partner.status, func.count()).group_by(Partner.status))).all())
+    incomplete = (await db.execute(select(func.count()).where(
+        Partner.status == "pending", Partner.submitted_at.is_(None)))).scalar() or 0
+    by_status["pending"] = int(by_status.get("pending", 0)) - int(incomplete)
     items = []
     for p in rows:
         v = core.partner_view(p)
@@ -145,8 +154,12 @@ async def list_partners(status: Optional[str] = None, q: Optional[str] = None,
         PartnerLead.status.in_(("failed", "returned")), PartnerLead.note_seen_at.is_(None),
         PartnerLead.partner_id.notin_(GONE)))).scalar() or 0
     moves = (await db.execute(select(func.count()).where(PartnerLocationRequest.status == "pending"))).scalar() or 0
-    return ok({"items": items, "summary": {k: int(by_status.get(k, 0))
-                                           for k in ("pending", "approved", "rejected", "suspended")},
+    open_leads = (await db.execute(select(func.count()).where(
+        PartnerLead.status.in_(leads.OPEN), PartnerLead.partner_id.notin_(GONE)))).scalar() or 0
+    return ok({"items": items, "summary": {**{k: int(by_status.get(k, 0))
+                                              for k in ("pending", "approved", "rejected", "suspended")},
+                                           "incomplete": int(incomplete)},
+               "open_leads": int(open_leads),
                "open_payouts": int(open_payouts), "expiring": int(expiring), "failed_leads": int(failed),
                "location_requests": int(moves)})
 
@@ -195,8 +208,10 @@ async def put_settings(body: SettingsIn, db: AsyncSession = Depends(get_db), _=D
 async def feed(after: Optional[datetime] = None, db: AsyncSession = Depends(get_db), _=Depends(READ)):
     """New sign-ups and payout requests since `after` (FYONA Control alerts)."""
     after = after or datetime(1970, 1, 1, tzinfo=timezone.utc)
-    regs = (await db.execute(select(Partner).where(Partner.created_at > after, Partner.status != "deleted")
-                             .order_by(Partner.created_at).limit(200))).scalars().all()
+    # Owner 22-12b: a sign-up is news only when it is complete (place +
+    # agreement) — not when the phone number was verified.
+    regs = (await db.execute(select(Partner).where(Partner.submitted_at > after, Partner.status != "deleted")
+                             .order_by(Partner.submitted_at).limit(200))).scalars().all()
     pays = (await db.execute(select(PartnerPayout, Partner.full_name, Partner.phone_e164)
                              .join(Partner, Partner.id == PartnerPayout.partner_id)
                              .where(PartnerPayout.created_at > after)
@@ -224,6 +239,8 @@ async def feed(after: Optional[datetime] = None, db: AsyncSession = Depends(get_
             PartnerLead.status.in_(("failed", "returned")), PartnerLead.decided_at > after)
             .order_by(PartnerLead.decided_at).limit(100))).scalars().all(), admin=True),
         "registrations": [core.partner_view(p) for p in regs],
+        # Each step the marketers took on the activation requests.
+        "lead_events": await leads.events_since(db, after),
         # Marketers asking to change where they work (owner 22-12).
         "location_requests": await _move_views(db, (await db.execute(select(PartnerLocationRequest).where(
             PartnerLocationRequest.status == "pending", PartnerLocationRequest.created_at > after)
@@ -382,15 +399,22 @@ async def create_lead(partner_id: str, body: LeadIn, db: AsyncSession = Depends(
 
 @router.get("/leads")
 async def list_leads(status: Optional[str] = None, partner_id: Optional[str] = None,
-                     notes: bool = False, limit: int = Query(100, ge=1, le=300), offset: int = Query(0, ge=0),
+                     notes: bool = False, q: Optional[str] = Query(None, max_length=80),
+                     limit: int = Query(100, ge=1, le=300), offset: int = Query(0, ge=0),
                      db: AsyncSession = Depends(get_db), _=Depends(READ)):
     """Every activation request; `notes` = the failure notes (failed, or
-    returned because no marketer covers the area)."""
+    returned because no marketer covers the area). `status` is one of the
+    section's filters (owner 22-12b): open, new, in_progress, done, failed,
+    returned, transferred."""
     conds = [PartnerLead.partner_id.notin_(GONE)]
+    base = list(conds)
+    if q and q.strip():
+        base.append(leads.lead_like(q))
+        conds.append(leads.lead_like(q))
     if notes:
         conds.append(PartnerLead.status.in_(("failed", "returned")))
-    elif status in ("new", "in_progress", "done", "failed", "returned"):
-        conds.append(PartnerLead.status == status)
+    else:
+        conds += leads.admin_tab(status)
     if partner_id:
         try:
             conds.append(leads.visible_to(UUID(partner_id)))
@@ -401,7 +425,18 @@ async def list_leads(status: Optional[str] = None, partner_id: Optional[str] = N
     unseen = (await db.execute(select(func.count()).where(
         PartnerLead.status.in_(("failed", "returned")), PartnerLead.note_seen_at.is_(None),
         PartnerLead.partner_id.notin_(GONE)))).scalar() or 0
-    return ok({"items": await leads.views(db, rows, admin=True), "unseen_notes": int(unseen)})
+    return ok({"items": await leads.views(db, rows, admin=True), "unseen_notes": int(unseen),
+               "counts": await leads.admin_counts(db, *base)})
+
+
+@router.get("/leads/nearest")
+async def nearest_marketers(country: str = Query(..., min_length=2, max_length=2),
+                            region: Optional[str] = Query(None, max_length=24),
+                            area: Optional[str] = Query(None, max_length=24),
+                            db: AsyncSession = Depends(get_db), _=Depends(READ)):
+    """The marketers closest to a merchant's address (owner 22-12b): the
+    administration writes the merchant and his place, and picks one."""
+    return ok({"items": await leads.nearest(db, country, region, area)})
 
 
 @router.post("/leads/notes/seen")

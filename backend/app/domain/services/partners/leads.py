@@ -326,6 +326,91 @@ def visible_to(pid):
                    PartnerLeadEvent.partner_id == pid, PartnerLeadEvent.action == "transferred")))
 
 
+# ── the administration's «طلبات التفعيل» section (owner 22-12b) ──
+
+# The filters of the section, by what happened to the request.
+ADMIN_TABS = ("open", "new", "in_progress", "done", "failed", "returned", "transferred")
+
+
+def admin_tab(tab: Optional[str]) -> list:
+    if tab == "open":
+        return [PartnerLead.status.in_(OPEN)]
+    if tab == "transferred":
+        return [PartnerLead.transfers > 0]
+    if tab in ("new", "in_progress", "done", "failed", "returned"):
+        return [PartnerLead.status == tab]
+    return []
+
+
+def lead_like(text: str):
+    """The merchant's name or number, the request's number or its place."""
+    f = geo.fold(text)[:60]
+    like, raw = f"%{f}%", f"%{text.strip()[:60]}%"
+    return or_(folded(PartnerLead.merchant_name).like(like), PartnerLead.merchant_phone.ilike(raw),
+               PartnerLead.ref_no.ilike(raw), folded(PartnerLead.region_ar).like(like),
+               folded(PartnerLead.area_ar).like(like), folded(PartnerLead.country_ar).like(like),
+               folded(PartnerLead.region_en).like(like), folded(PartnerLead.area_en).like(like))
+
+
+async def admin_counts(db: AsyncSession, *conds) -> dict:
+    rows = dict((await db.execute(select(PartnerLead.status, func.count()).where(*conds)
+                                  .group_by(PartnerLead.status))).all())
+    moved = (await db.execute(select(func.count()).where(PartnerLead.transfers > 0, *conds))).scalar() or 0
+    out = {k: int(rows.get(k, 0)) for k in ("new", "in_progress", "done", "failed", "returned")}
+    out["open"] = out["new"] + out["in_progress"]
+    out["transferred"] = int(moved)
+    out["all"] = sum(int(n) for n in rows.values())
+    return out
+
+
+async def nearest(db: AsyncSession, country: str, region_id: Optional[str], area_id: Optional[str],
+                  limit: int = 40) -> list[dict]:
+    """The approved marketers closest to a merchant's address: those who
+    cover his area first, then the rest of his governorate, then the rest
+    of his country. Among equals, the one with fewer requests in hand."""
+    code = (country or "").strip().upper()
+    rows = (await db.execute(select(Partner).where(Partner.status == "approved", Partner.geo_country == code)
+                             .limit(2000))).scalars().all()
+    if not rows:
+        return []
+    ids = [p.id for p in rows]
+    places = await areas_of(db, ids)
+    busy = dict((await db.execute(select(PartnerLead.partner_id, func.count()).where(
+        PartnerLead.partner_id.in_(ids), PartnerLead.status.in_(OPEN)).group_by(PartnerLead.partner_id))).all())
+    done = dict((await db.execute(select(PartnerLead.partner_id, func.count()).where(
+        PartnerLead.partner_id.in_(ids), PartnerLead.status == "done").group_by(PartnerLead.partner_id))).all())
+    out = []
+    for p in rows:
+        mine = places.get(p.id) or []
+        same_region = bool(region_id) and p.geo_region == region_id
+        covers = same_region and bool(area_id) and any(a["id"] == area_id for a in mine)
+        rank = 0 if covers else 1 if same_region else 2
+        out.append({"id": str(p.id), "full_name": p.full_name, "phone": p.phone_e164, "code": p.code,
+                    "rank": rank, "near": ("area", "region", "country")[rank],
+                    "location": location_view(p, mine), "open_leads": int(busy.get(p.id, 0)),
+                    "done_leads": int(done.get(p.id, 0))})
+    out.sort(key=lambda x: (x["rank"], x["open_leads"], -x["done_leads"], x["full_name"] or ""))
+    return out[:limit]
+
+
+# What the marketers did with the requests — the administration hears of
+# each step (failed / returned are its «ملاحظات الفشل»).
+FEED_ACTIONS = ("accepted", "transferred", "done")
+
+
+async def events_since(db: AsyncSession, after, limit: int = 200) -> list[dict]:
+    rows = (await db.execute(select(PartnerLeadEvent, PartnerLead)
+                             .join(PartnerLead, PartnerLead.id == PartnerLeadEvent.lead_id)
+                             .where(PartnerLeadEvent.action.in_(FEED_ACTIONS), PartnerLeadEvent.created_at > after)
+                             .order_by(PartnerLeadEvent.created_at).limit(limit))).all()
+    names = await people(db, [x for e, _l in rows for x in (e.partner_id, e.to_partner_id)])
+    return [{"id": str(e.id), "action": e.action, "at": e.created_at.isoformat(),
+             "by": names.get(e.partner_id), "to": names.get(e.to_partner_id),
+             "lead": {"id": str(l.id), "ref_no": l.ref_no, "merchant_name": l.merchant_name,
+                      "merchant_phone": l.merchant_phone, "address_ar": _place(l), "status": l.status}}
+            for e, l in rows]
+
+
 async def accept(db: AsyncSession, p: Partner, lead: PartnerLead) -> None:
     if lead.status == "in_progress":
         return

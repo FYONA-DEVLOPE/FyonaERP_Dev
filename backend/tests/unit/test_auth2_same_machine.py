@@ -158,3 +158,82 @@ async def test_a_second_phone_of_the_same_model_still_in_use_keeps_its_place(env
     assert {d.device_id for d in await _devices(env)} == {old.id, new.id}
     r = await env.client.get("/auth/sessions", headers=auth_headers(old_tokens, old))
     assert r.status_code == 200
+
+
+# ── Owner 22-12: «my own S22 was refused as a fourth device» ──
+# The store copy and a copy installed from a file get different machine ids
+# from Android; the device's name, model and system are the same.
+
+HOME = {"X-Forwarded-For": "188.209.20.7"}
+SAME_LINE = {"X-Forwarded-For": "188.209.20.93"}
+ELSEWHERE = {"X-Forwarded-For": "41.33.10.2"}
+
+
+async def _full_account(env):
+    """The owner's phone (seen at home) and two computers: three of three."""
+    phone = DeviceKey(name="S22 Ultra - AL-Qershi")
+    tokens = await register(env, phone)
+    r = await env.client.get("/auth/sessions", headers={
+        **auth_headers(tokens, phone), "X-Device-Hardware": HW})
+    assert r.status_code == 200
+    async with env.factory() as db:
+        first = (await db.execute(select(AuthDevice))).scalar_one()
+        first.last_ip = "188.209.20.7"
+        for name in ("DESKTOP-0S358GE", "DESKTOP-USPRN2R"):
+            pc = DeviceKey(name=name)
+            await a2.trust_device(db, first.user_id, a2.parse_device(pc.payload()), ip=None,
+                                  make_primary_if_none=False)
+            db.add(UserSession(user_id=first.user_id, refresh_token=f"t-{name}", fingerprint=pc.id,
+                               device_name=name, is_active=True,
+                               expires_at=a2.utcnow() + timedelta(days=30)))
+        await db.commit()
+    assert len(await _live_sessions(env)) == 3
+    return phone
+
+
+async def test_my_own_phone_from_another_copy_of_the_app_is_not_a_fourth_device(env):
+    phone = await _full_account(env)
+    again = DeviceKey(name="S22 Ultra - AL-Qershi")
+    body = {"phone_e164": PHONE, "password": PASSWORD, "device": _with_hw(again, OTHER_HW),
+            **(await proof(env, again, "login"))}
+    r = await env.client.post("/auth2/login", json=body, headers=SAME_LINE)
+    assert r.status_code == 200, r.text                      # straight in: no refusal, no code
+    assert r.json()["device"] == {"device_id": again.id, "is_primary": True, "trusted": True}
+    sessions = await _live_sessions(env)
+    assert len(sessions) == 3 and phone.id not in {s.fingerprint for s in sessions}
+    assert len(await _devices(env)) == 3
+
+
+async def test_the_same_phone_on_another_network_is_verified_but_never_refused(env):
+    phone = await _full_account(env)
+    again = DeviceKey(name="S22 Ultra - AL-Qershi")
+    body = {"phone_e164": PHONE, "password": PASSWORD, "device": _with_hw(again, OTHER_HW),
+            **(await proof(env, again, "login"))}
+    r = await env.client.post("/auth2/login", json=body, headers=ELSEWHERE)
+    assert r.status_code == 202 and r.json()["needs_verification"], r.text   # not 409 «device limit»
+    # Until it is verified the phone's earlier sign-in is untouched.
+    assert phone.id in {s.fingerprint for s in await _live_sessions(env)}
+    from tests.unit.auth2_support import drain
+    r = await env.client.post("/auth2/login/verify/start", headers=ELSEWHERE, json={
+        "verification_id": r.json()["verification_id"], "channel": "whatsapp"})
+    assert r.status_code == 200, r.text
+    await drain(env)
+    r = await env.client.post("/auth2/login/verify", json={
+        "challenge_id": r.json()["challenge_id"], "code": env.wa.last_code,
+        **(await proof(env, again, "login_verify"))}, headers=ELSEWHERE)
+    assert r.status_code == 200, r.text
+    sessions = await _live_sessions(env)
+    assert len(sessions) == 3 and again.id in {s.fingerprint for s in sessions}
+    assert phone.id not in {s.fingerprint for s in sessions}
+    devices = await _devices(env)
+    assert len(devices) == 3 and [d.device_id for d in devices if d.is_primary] == [again.id]
+
+
+async def test_a_device_that_is_none_of_mine_is_still_refused_when_full(env):
+    await _full_account(env)
+    stranger = DeviceKey(name="Redmi Note 12")
+    body = {"phone_e164": PHONE, "password": PASSWORD, "device": _with_hw(stranger, OTHER_HW),
+            **(await proof(env, stranger, "login"))}
+    r = await env.client.post("/auth2/login", json=body, headers=HOME)
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "device_limit"
+    assert r.json()["detail"]["devices"] == ["S22 Ultra - AL-Qershi", "DESKTOP-0S358GE", "DESKTOP-USPRN2R"]

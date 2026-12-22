@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:fyona_flutter/core/desktop/desk_keys.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +17,10 @@ import '../../../../shared/widgets/business_widgets.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../sales/domain/sale_totals.dart' show parseMoney;
 import '../providers/returns_providers.dart';
+import '../return_scan.dart';
+import '../../../../core/desktop/desk_barcode.dart';
+import '../../../../shared/services/scan_sfx.dart';
+import '../../../../shared/widgets/styled_snack.dart';
 import '../../../core_business/presentation/providers/local_commerce_navigation.dart';
 import '../../../core_business/data/local_directory/directory_pilot.dart';
 import '../../../core_business/presentation/widgets/business_operation_error.dart';
@@ -62,8 +67,41 @@ class _ReturnsPageState extends ConsumerState<ReturnsPage> {
     ));
   }
 
+  bool _scanBusy = false;
+
+  /// A barcode read in «المرتجعات» is an invoice, from the moment the page
+  /// opens and whichever side it is on (owner 22-12): the sale or purchase
+  /// invoice opens ready to return from, a return already made opens as it
+  /// is — or «الفاتورة غير موجودة». Never a product.
+  Future<void> _onScan(String code) async {
+    if (_scanBusy || !mounted) return;
+    _scanBusy = true;
+    try {
+      final hit = await findScannedReturnDocument(ref.read(returnsApiProvider), code);
+      if (!mounted) return;
+      if (hit == null || hit.id.isEmpty) {
+        unawaited(ScanSfx.error());
+        showFyonaSnack(context, AppLocalizations.of(context).translate('retScanNoInvoice'),
+            success: false);
+        return;
+      }
+      unawaited(ScanSfx.success());
+      await openCommerceRecord(
+        context,
+        hit.madeReturn != null ? RouteNames.returnsView : RouteNames.returnsAdd,
+        hit.id,
+        kind: hit.kind,
+      );
+    } finally {
+      _scanBusy = false;
+    }
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      DeskScanTarget(key: const Key('returns-scan'), onScan: _onScan, child: _page(context));
+
+  Widget _page(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final sourceScope = ref.watch(businessLocalLedgerScopeProvider);
     final listAsync = ref.watch(returnsListProvider(_kind));

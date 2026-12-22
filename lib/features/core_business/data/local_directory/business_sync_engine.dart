@@ -488,8 +488,20 @@ extension BusinessSyncEngine on DirectoryDatabase {
   Future<bool> syncResyncPending() =>
       _read((db) async => await _syncGet(db, 'resync_pending') == '1');
 
+  /// When the copy this device works on was made, while it is the one from
+  /// FYONA SERVER and the live copy has not arrived yet (null otherwise).
+  Future<DateTime?> syncProvisionalCopy() => _read((db) async {
+    final ms = int.tryParse(await _syncGet(db, 'provisional_copy') ?? '');
+    return ms == null || ms <= 0 ? null : DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+  });
+
   Future<void> syncMarkResync(bool pending) => _transactionRaw(
-    (txn) => _syncPut(txn, 'resync_pending', pending ? '1' : '0'),
+    (txn) async {
+      await _syncPut(txn, 'resync_pending', pending ? '1' : '0');
+      // Nobody will serve a live copy (this device holds the only one):
+      // the copy it works on is the account's copy from now on.
+      if (!pending) await _syncPut(txn, 'provisional_copy', '');
+    },
   );
 
   // ── capture (called by DirectoryDatabase._transaction) ────────────────────
@@ -2252,9 +2264,15 @@ extension BusinessSyncEngine on DirectoryDatabase {
   /// Everything this device holds, and which operations it contains. Only
   /// served with an empty outbox, so every contained operation is sequenced.
   /// With [branchIds], only those branches (an employee's copy).
-  Future<Map<String, Object?>?> syncSnapshot({Set<String>? branchIds}) =>
+  ///
+  /// [ofBackupCopy] (owner 22-12): this database is the account's last copy
+  /// from FYONA SERVER, opened to give a new device something to work on
+  /// while the merchant's devices are offline. It is taken as it stands —
+  /// what it had not sent yet is inside its rows; the full copy a live
+  /// device serves afterwards settles it.
+  Future<Map<String, Object?>?> syncSnapshot({Set<String>? branchIds, bool ofBackupCopy = false}) =>
       _read((db) async {
-    if ((await db.query(_syncOutbox, limit: 1)).isNotEmpty) return null;
+    if (!ofBackupCopy && (await db.query(_syncOutbox, limit: 1)).isNotEmpty) return null;
     final tables = <String, Object?>{};
     for (final table in _syncTables.keys) {
       final columns = await _syncColumns(db, table);
@@ -2284,7 +2302,11 @@ extension BusinessSyncEngine on DirectoryDatabase {
 
   /// Replaces this device's Business copy with a snapshot, then re-applies
   /// its own operations that the snapshot does not contain yet.
-  Future<void> syncApplySnapshot(Map<String, Object?> snapshot) =>
+  ///
+  /// [provisional]: the snapshot was made from the account's last copy on
+  /// FYONA SERVER, not served by a live device. The device works on it, and
+  /// still waits for the live copy, which replaces it the same way.
+  Future<void> syncApplySnapshot(Map<String, Object?> snapshot, {DateTime? provisional}) =>
       _transactionRaw((txn) async {
         await txn.execute('PRAGMA defer_foreign_keys = ON');
         final operations = [
@@ -2373,7 +2395,12 @@ extension BusinessSyncEngine on DirectoryDatabase {
             );
           }
         }
-        await _syncPut(txn, 'resync_pending', '0');
+        await _syncPut(txn, 'resync_pending', provisional == null ? '0' : '1');
+        await _syncPut(
+          txn,
+          'provisional_copy',
+          provisional == null ? '' : '${provisional.toUtc().millisecondsSinceEpoch}',
+        );
       }, exclusive: true);
 
   // ── helpers ───────────────────────────────────────────────────────────────

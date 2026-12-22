@@ -1,3 +1,4 @@
+import '../../features/core_business/presentation/widgets/store_copy_waiting.dart';
 import '../../features/subscription/presentation/pages/desktop_plan_page.dart' show DeskHiringPage;
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:async';
@@ -565,7 +566,7 @@ class _DesktopFrameState extends ConsumerState<DesktopFrame> {
                     children: [
                       widget.header,
                       if (ref.watch(businessSyncWaitingCopyProvider))
-                        const _WaitingCopyNotice(),
+                        const StoreCopyWaiting(desk: true),
                       Expanded(
                         child: KeyedSubtree(
                           // Each session is its own page (a fresh invoice form).
@@ -702,63 +703,6 @@ class DeskContentFrame extends StatelessWidget {
   }
 }
 
-/// Owner 13-12: a new computer showed only what was done on it. The store's
-/// data lives on the merchant's devices; until one of them hands the full
-/// copy over, the screen says so instead of looking like an empty store.
-class _WaitingCopyNotice extends StatelessWidget {
-  const _WaitingCopyNotice();
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    return Container(
-      key: const ValueKey('desk-waiting-copy'),
-      width: double.infinity,
-      margin: const EdgeInsets.fromLTRB(14, 2, 14, 6),
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFF4E0),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE2B45C)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Padding(
-            padding: EdgeInsets.only(top: 2),
-            child: Icon(Icons.sync_problem_rounded, size: 19, color: Color(0xFF8A5A00)),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  l10n.translate('deskSyncWaitingTitle'),
-                  style: const TextStyle(
-                    fontFamily: 'Cairo',
-                    fontSize: 13,
-                    fontWeight: FontWeight.w800,
-                    color: Color(0xFF5C3B00),
-                  ),
-                ),
-                Text(
-                  l10n.translate('deskSyncWaitingBody'),
-                  style: const TextStyle(
-                    fontFamily: 'Cairo',
-                    fontSize: 11.5,
-                    height: 1.5,
-                    color: Color(0xFF6B4A12),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 // ─────────────────────────── Side menu ───────────────────────────
 

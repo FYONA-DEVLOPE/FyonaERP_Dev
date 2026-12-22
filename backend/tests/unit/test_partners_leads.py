@@ -132,6 +132,121 @@ async def test_request_accept_transfer_fail_and_notes(pg):  # noqa: F811
         assert await leads.counts(s, far.id) == {"new": 0, "in_progress": 0}
 
 
+async def test_signup_reaches_the_administration_only_after_the_agreement(pg):  # noqa: F811
+    """Owner 22-12b: verifying the phone number is not a sign-up to review —
+    the place and the agreement's two pages are."""
+    from datetime import datetime, timezone
+    from app.api.v1 import admin_partners as api
+    from app.domain.entities.partner_entities import PartnerDocument
+    from app.domain.services.partners import core, geo, leads
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+
+    async def waiting(s):
+        import json
+        body = json.loads((await api.list_partners(status="pending", q=None, country=None, region=None, area=None,
+                                                   place=None, limit=100, offset=0, db=s)).body)["data"]
+        return {x["id"] for x in body["items"]}, body["summary"]
+
+    async def news(s):
+        import json
+        return {x["id"] for x in json.loads((await api.feed(after=epoch, db=s)).body)["data"]["registrations"]}
+
+    async with S(pg)() as s:
+        p = await _partner(s, approved=False)
+        pid = str(p.id)
+        assert not await core.mark_submitted(s, p)                       # number verified only
+        ids, summary = await waiting(s)
+        assert pid not in ids and summary["incomplete"] >= 1 and pid not in await news(s)
+        assert core.partner_view(p)["incomplete"] is True
+        r = geo.region_of("YE", "YE.25")
+        await leads.set_location(s, p, "YE", "YE.25", [r["areas"][0]["id"]])
+        assert not await core.mark_submitted(s, p)                       # the place, no agreement yet
+        s.add(PartnerDocument(partner_id=p.id, slot=1, file_name="a.jpg", mime="image/jpeg", size=1))
+        assert not await core.mark_submitted(s, p)                       # one page of two
+        s.add(PartnerDocument(partner_id=p.id, slot=3, file_name="c.jpg", mime="image/jpeg", size=1))
+        assert not await core.mark_submitted(s, p)                       # the identity picture is not a page
+        assert pid not in (await waiting(s))[0] and pid not in await news(s)
+        s.add(PartnerDocument(partner_id=p.id, slot=2, file_name="b.jpg", mime="image/jpeg", size=1))
+        assert await core.mark_submitted(s, p)                           # «قيد الانتظار» on his screen
+        first = p.submitted_at
+        assert not await core.mark_submitted(s, p) and p.submitted_at == first   # once
+        await s.flush()
+        ids, after = await waiting(s)
+        assert pid in ids and after["pending"] == summary["pending"] + 1
+        assert after["incomplete"] == summary["incomplete"] - 1
+        assert pid in await news(s) and core.partner_view(p)["incomplete"] is False
+        await s.rollback()
+
+
+async def test_requests_section_filters_nearest_marketers_and_steps(pg):  # noqa: F811
+    """Owner 22-12b: «طلبات التفعيل» — the filters by what happened, the
+    marketers closest to a merchant, and every step as news."""
+    from datetime import datetime, timezone
+    from app.domain.entities.partner_entities import PartnerLead
+    from app.domain.services.partners import leads
+    async with S(pg)() as s:
+        start = datetime.now(timezone.utc)
+        a, taiz = await _placed(s, n=2)                  # covers the merchant's area
+        b, _ = await _placed(s, n=1)                     # same governorate, covers the area too (first area)
+        c, _ = await _placed(s, region="YE.02", n=1)     # another governorate
+        d = await _partner(s, approved=False)            # not approved: never offered
+        await leads.set_location(s, d, "YE", "YE.25", [taiz["areas"][1]["id"]])
+        area = taiz["areas"][1]["id"]                    # a covers it, b does not
+        near = await leads.nearest(s, "ye", "YE.25", area)
+        mine = [x for x in near if x["id"] in {str(a.id), str(b.id), str(c.id), str(d.id)}]
+        assert [x["id"] for x in mine] == [str(a.id), str(b.id), str(c.id)]
+        assert [x["near"] for x in mine] == ["area", "region", "country"]
+        assert all(x["rank"] <= y["rank"] for x, y in zip(near, near[1:]))
+        assert all(x["near"] == "country" for x in await leads.nearest(s, "YE", None, None))
+        assert str(a.id) not in {x["id"] for x in await leads.nearest(s, "SA", None, None)}
+
+        kw = dict(merchant_name="بقالة الأمانة", merchant_phone="+967771234567", country="YE",
+                  region_id="YE.25", area_id=area, address_note=None, system="mobile", actor="المدير")
+        l1 = await leads.create(s, a, idem_key=f"s-{a.id}-1", **kw)            # stays new
+        l2 = await leads.create(s, a, idem_key=f"s-{a.id}-2", **{**kw, "merchant_name": "مخبز السعادة"})
+        await leads.accept(s, a, l2)                                           # in progress
+        l3 = await leads.create(s, a, idem_key=f"s-{a.id}-3", **kw)
+        await leads.accept(s, a, l3)
+        await leads.finish(s, a, l3, "done", None)                             # carried out
+        l4 = await leads.create(s, a, idem_key=f"s-{a.id}-4", **kw)
+        await leads.accept(s, a, l4)
+        await leads.finish(s, a, l4, "failed", "المحل مغلق")                    # not carried out
+        l5 = await leads.create(s, a, idem_key=f"s-{a.id}-5", **kw)
+        await leads.transfer(s, a, l5, str(b.id))                              # passed on
+        await s.flush()
+        # the one with a request in hand comes after an equal who has none
+        both = [x for x in await leads.nearest(s, "YE", "YE.25", taiz["areas"][0]["id"])
+                if x["id"] in {str(a.id), str(b.id)}]
+        assert [(x["id"], x["near"], x["open_leads"]) for x in both] == [(str(b.id), "area", 1), (str(a.id), "area", 2)]
+
+        ours = PartnerLead.id.in_([x.id for x in (l1, l2, l3, l4, l5)])
+
+        async def tab(name):
+            rows = (await s.execute(select(PartnerLead.id).where(ours, *leads.admin_tab(name)))).all()
+            return {x for (x,) in rows}
+        assert await tab("new") == {l1.id, l5.id}
+        assert await tab("in_progress") == {l2.id}
+        assert await tab("open") == {l1.id, l2.id, l5.id}
+        assert await tab("done") == {l3.id} and await tab("failed") == {l4.id}
+        assert await tab("transferred") == {l5.id} and await tab("returned") == set()
+        assert await tab(None) == {l1.id, l2.id, l3.id, l4.id, l5.id}
+        n = await leads.admin_counts(s, ours)
+        assert n == {"new": 2, "in_progress": 1, "done": 1, "failed": 1, "returned": 0, "open": 3,
+                     "transferred": 1, "all": 5}
+        found = (await s.execute(select(PartnerLead.id).where(ours, leads.lead_like("مخبز السعاده")))).all()
+        assert {x for (x,) in found} == {l2.id}
+        assert len((await s.execute(select(PartnerLead.id).where(ours, leads.lead_like(l4.ref_no.lower())))).all()) == 1
+
+        steps = [e for e in await leads.events_since(s, start) if e["lead"]["id"] in {str(x.id) for x in (l1, l2, l3, l4, l5)}]
+        got = sorted((e["action"], e["lead"]["ref_no"]) for e in steps)
+        assert got == sorted([("accepted", l2.ref_no), ("accepted", l3.ref_no), ("accepted", l4.ref_no),
+                              ("done", l3.ref_no), ("transferred", l5.ref_no)])
+        moved = next(e for e in steps if e["action"] == "transferred")
+        assert moved["by"]["id"] == str(a.id) and moved["to"]["id"] == str(b.id)
+        assert await leads.events_since(s, datetime.now(timezone.utc)) == []
+        await s.rollback()
+
+
 async def test_deduction_goes_below_zero_and_is_covered_first(pg):  # noqa: F811
     from app.domain.entities.partner_entities import PartnerNotification
     from app.domain.services.partners import core

@@ -20,3 +20,5 @@ async def install(engine) -> None:
             await conn.execute(text(f"ALTER TABLE partner_referrals ADD COLUMN IF NOT EXISTS {name} {ddl}"))
         for ddl in m.INDEXES:
             await conn.execute(text(ddl))
+        for sql in m.BACKFILLS:
+            await conn.execute(text(sql))
