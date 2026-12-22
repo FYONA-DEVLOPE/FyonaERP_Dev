@@ -87,7 +87,7 @@ def main() -> int:
                   and [p["t"] for p in vid["chapters"]] == [0, 130, 3723], str(vid)[:300])
             ids[audience] = (sec["id"], vid["id"], track, title)
         r = c.post(f"{CONTROL}/tutorials/sections/{ids['users'][0]}/videos", headers=H, json={"url": "https://example.com/video.mp4", "title_ar": "x"})
-        check("control: a link that is not YouTube is refused with a clear message", r.status_code == 400, r.text[:200])
+        check("control: a link that is not YouTube is refused with a clear message", r.status_code in (400, 422) and "يوتيوب" in r.text, r.text[:200])
 
         # hidden until switched on
         for audience, track in (("users", "business_mobile"), ("partners", "partners_app")):
