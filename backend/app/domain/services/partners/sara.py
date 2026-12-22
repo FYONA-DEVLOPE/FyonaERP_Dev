@@ -222,7 +222,7 @@ def _loose(raw: str) -> Optional[dict]:
     return data
 
 
-def clean_reply(raw: str) -> dict:
+def clean_reply(raw: str, *, tutorials: bool = True) -> dict:
     """The model's answer → {text, diagram, tips}. A broken answer is still shown as text."""
     data = _loose(raw)
     if data is None or not str(data.get("text") or "").strip():
@@ -230,7 +230,10 @@ def clean_reply(raw: str) -> dict:
         return {"text": text or "ما قدرت أجاوب الآن، جرّب مرة ثانية.", "diagram": None, "tips": []}
     text = str(data.get("text") or "").strip()[:900]
     tips = [_txt(t, 60) for t in (data.get("tips") if isinstance(data.get("tips"), list) else []) if _txt(t, 60)][:3]
-    return {"text": text, "diagram": clean_diagram(data.get("diagram")), "tips": tips}
+    diagram = clean_diagram(data.get("diagram"))
+    if diagram and diagram["kind"] == "screen" and not tutorials:
+        diagram["rows"] = [r for r in diagram["rows"] if r.get("label") != "الشروحات التعليمية"]
+    return {"text": text, "diagram": diagram, "tips": tips}
 
 
 # ── the marketer's own figures ──
@@ -289,6 +292,8 @@ async def facts(db: AsyncSession, p: Partner) -> dict:
         "min_payout_usd": str(bal.get("min_payout_usd") or cfg["min_payout_usd"]),
         "can_request_payout": bool(bal.get("can_request_payout")),
         "has_location": bool(p.geo_country),
+        # «الشروحات التعليمية» shows in his app only once there is something to watch.
+        "has_tutorials": bool(cfg.get("training_videos")),
         "notes": cfg.get("sara_notes") or "",
     }
 
@@ -403,8 +408,9 @@ STYLE = STYLE.replace("@@SCREENS@@", "، ".join(f"{k} ({v['title']})" for k, v i
 
 
 def system_prompt(f: dict, knowledge: str) -> str:
-    mine = json.dumps({k: v for k, v in f.items() if k != "notes"}, ensure_ascii=False)
-    parts = [STYLE, SYSTEM, RULES, LABELS, "بيانات هذا المسوق فقط (JSON):\n" + mine]
+    mine = json.dumps({k: v for k, v in f.items() if k not in ("notes", "has_tutorials")}, ensure_ascii=False)
+    labels = LABELS if f.get("has_tutorials") else LABELS.replace("«الشروحات التعليمية»، ", "")
+    parts = [STYLE, SYSTEM, RULES, labels, "بيانات هذا المسوق فقط (JSON):\n" + mine]
     if f.get("notes"):
         parts.append("ملاحظات الإدارة (حقائق معتمدة):\n" + f["notes"])
     if knowledge:
@@ -451,7 +457,7 @@ async def answer(db: AsyncSession, p: Partner, message: str, history: list[dict]
     except Exception as exc:  # noqa: BLE001
         logger.warning("partner_sara_model_failed", error=str(exc)[:300])
         raise SaraUnavailable() from exc
-    return clean_reply(raw)
+    return clean_reply(raw, tutorials=f["has_tutorials"])
 
 
 async def _ask_model(msgs: list[dict], question: str) -> str:

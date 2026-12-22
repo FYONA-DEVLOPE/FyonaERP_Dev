@@ -76,7 +76,11 @@ def test_an_answer_is_cleaned_and_a_broken_one_is_still_text():
 
 def test_the_prompt_carries_the_real_button_names_and_forbids_inventing():
     from app.domain.services.partners import sara
-    p = sara.system_prompt({"name": "أحمد", "notes": "سعر الكمبيوتر 89 دولار"}, "")
+    off = sara.system_prompt({"name": "أحمد", "notes": ""}, "")
+    assert "«الشروحات التعليمية»" not in off                                 # hidden in his app → not in her guide
+    hidden = sara.clean_reply(json.dumps({"text": "x", "diagram": {"kind": "screen", "screen": "account"}}), tutorials=False)
+    assert "الشروحات التعليمية" not in [r.get("label") for r in hidden["diagram"]["rows"]]
+    p = sara.system_prompt({"name": "أحمد", "notes": "سعر الكمبيوتر 89 دولار", "has_tutorials": True}, "")
     for label in ("«طلب الصرف»", "«طلبات التفعيل»", "«قبول الطلب»", "«رفض ونقل إلى مسوق آخر»", "«تم التنفيذ»",
                   "«إضافة عضو للفريق»", "«كود المسوق»", "«إرسال طلب الاشتراك»", "«إرسال الطلب للمراجعة»",
                   "«سارة»"):

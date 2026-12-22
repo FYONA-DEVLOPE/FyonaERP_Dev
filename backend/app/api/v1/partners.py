@@ -440,6 +440,8 @@ async def me(p: Partner = Depends(current_partner), db: AsyncSession = Depends(g
            "location_request": await leads.location_request_of(db, p.id),
            "leads": await leads.counts(db, p.id) if p.status == "approved" else {"new": 0, "in_progress": 0},
            "company_rep": cfg.get("company_rep") or "",
+           # «الشروحات التعليمية» shows only when there is something to watch.
+           "tutorials": bool(cfg.get("training_videos")),
            # His own commission percent (phone / computer), his team level included.
            "rates": {"mobile": format(core.rate_of(cfg, p, "mobile", "business", size).normalize(), "f"),
                      "desktop": format(core.rate_of(cfg, p, "desktop", "desktop", size).normalize(), "f")}}

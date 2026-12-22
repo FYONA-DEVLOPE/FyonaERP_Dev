@@ -98,6 +98,7 @@ final _videos = [
 Map<String, dynamic> _me(String id) => {
       'partner': {'id': id, 'full_name': 'أحمد المسوق', 'phone': '+967771234567', 'status': 'approved', 'code': 'FY7K2Q', 'approved_at': '2026-12-01T10:00:00Z'},
       'team': {'size': 2},
+      'tutorials': true,
     };
 
 class _FakeApi extends Api {

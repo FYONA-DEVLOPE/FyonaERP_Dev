@@ -84,6 +84,7 @@ class SettingsTab extends ConsumerWidget {
                 ]),
               ),
             ),
+            if (s.me['tutorials'] == true)
             Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Box(
