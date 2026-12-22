@@ -85,6 +85,10 @@ dependencies:
   pointycastle: ^4.0.0
   window_manager: 0.5.1
   webview_windows: 0.4.0
+  # The tutorials' player on phones (owner 22-12c): YouTube inside the app.
+  webview_flutter: ^4.13.0
+  webview_flutter_android: ^4.10.0
+  webview_flutter_wkwebview: ^3.23.0
   tray_manager: 0.5.1
   launch_at_startup: 0.5.1
 dev_dependencies:

@@ -207,6 +207,11 @@ class TwoToneIcons {
     outline: HugeIcons.strokeRoundedIdea01,
   );
 
+  /// «الشروحات التعليمية»: a video being played.
+  static const tutorials = TwoToneIconData(
+    outline: HugeIcons.strokeRoundedVideo01,
+  );
+
   /// App-feedback suggestions: chat bubble + sparkle accent.
   static const suggestions = TwoToneIconData(
     outline: HugeIcons.strokeRoundedBubbleChat,

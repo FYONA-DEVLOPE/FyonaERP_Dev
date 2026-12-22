@@ -30,6 +30,8 @@ import 'package:fyona_flutter/features/suggestions/di/suggestions_providers.dart
 import 'package:fyona_flutter/shared/models/user_model.dart';
 import 'package:fyona_flutter/shared/providers/platform_controls_provider.dart';
 import 'package:fyona_flutter/shared/widgets/app_drawer.dart';
+import 'package:fyona_flutter/features/tutorials/tutorials_page.dart';
+import 'package:fyona_flutter/shared/widgets/connectivity_widgets.dart';
 
 const _owner = UserModel(
   id: 'b722efef-8a1c-4830-885b-3ad90492e837',
@@ -175,6 +177,24 @@ class _Server implements HttpClientAdapter {
           );
         }
         return data({});
+      case '/tutorials':
+        return data({
+          'lists': [
+            {
+              'track': 'personal',
+              'sections': [
+                {
+                  'id': 's1',
+                  'title_ar': 'شرح الديون',
+                  'title_en': 'Debts',
+                  'videos': [
+                    {'id': 'v1', 'title_ar': 'تسجيل دين جديد', 'title_en': 'A new debt', 'youtube_id': 'dQw4w9WgXcQ', 'chapters': [], 'duration_sec': 95, 'thumb': ''},
+                  ],
+                },
+              ],
+            },
+          ],
+        });
       default:
         return data({});
     }
@@ -680,6 +700,44 @@ void main() {
       expect(BranchScope.branchId, _hadda);
     },
   );
+
+  // Owner 22-12c: «الشروحات التعليمية» sits just before support; without
+  // internet it shows the app's own notice, with internet it opens.
+  testWidgets('the tutorials item: before support, a notice offline, the page online', (tester) async {
+    tester.view.physicalSize = const Size(400, 1500);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final fx = _fixture();
+    await tester.runAsync(() => _seed(fx.container));
+    await _mountDrawer(tester, fx.container);
+    await _openDrawer(tester);
+    final item = find.text('الشروحات التعليمية');
+    await tester.scrollUntilVisible(item, 120, scrollable: find.descendant(of: find.byType(AppDrawer), matching: find.byType(Scrollable)).first);
+    expect(item, findsOneWidget);
+    expect(find.text('تعلّم النظام بالفيديو خطوة بخطوة'), findsOneWidget);
+    expect(tester.getTopLeft(item).dy, lessThan(tester.getTopLeft(find.text('تواصل معنا')).dy));
+
+    fx.connectivity.debugSetOnline(false);
+    await tester.tap(item);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(OfflineSignalArt), findsOneWidget);
+    expect(find.byType(TutorialsPage), findsNothing);
+    expect(find.byType(AppDrawer), findsOneWidget);           // the menu stays, nothing looks broken
+    Navigator.of(tester.element(find.byType(OfflineSignalArt)), rootNavigator: true).pop(false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    fx.connectivity.debugSetOnline(true);
+    await tester.tap(item);
+    await tester.pumpAndSettle();
+    expect(find.byType(TutorialsPage), findsOneWidget);
+    expect(find.byType(AppDrawer), findsNothing);
+    expect(find.text('شرح الديون'), findsOneWidget);
+    expect(find.text('تسجيل دين جديد'), findsOneWidget);
+    expect(fx.server.calls, contains('GET /tutorials'));
+    expect(tester.takeException(), isNull);
+  });
 
   test(
     'upgrading keeps the old signed selection but not an unscoped menu',

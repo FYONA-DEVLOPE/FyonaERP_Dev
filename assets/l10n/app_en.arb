@@ -4666,6 +4666,8 @@
   "invoiceSaveFailed": "Failed to save invoice",
   "contactSupportWhatsApp": "WhatsApp",
   "contactSupportCall": "Phone call",
+  "tutorialsTitle": "Tutorials",
+  "tutorialsHint": "Learn the system by video, step by step",
   "contactSupportTitle": "Contact us",
   "budgetCatHintExample": "e.g. Rent, Transport, Food, Bills...",
   "budgetCatExampleText": "Example:",

@@ -45,6 +45,8 @@ import '../../features/branches/data/branch_pictures.dart';
 import 'package:fyona_flutter/core/tour/fyona_tour.dart';
 import 'package:fyona_flutter/features/onboarding/fyona_tours.dart';
 import 'fyona_dev_credit.dart';
+import 'connectivity_widgets.dart' show showOfflineDialog;
+import '../../features/tutorials/tutorials_page.dart';
 
 class AppDrawer extends ConsumerStatefulWidget {
   final UserModel? user;
@@ -149,6 +151,8 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
                     TourAnchor(id: 'drawer.branches', child: _buildBranchManagementItem()),
                   if (!_isEmployeeWorkspace()) _buildSubscriptionItem(),
                   if (!_isEmployeeWorkspace()) _buildSuggestionsItem(),
+                  // Owner 22-12c: the system's tutorials, just before support.
+                  _buildTutorialsItem(),
                   _buildContactSupportItem(),
                 ],
               ),
@@ -1606,6 +1610,31 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
             );
           return;
         }
+      },
+    );
+  }
+
+  // ── Tutorials (videos written by the administration) ──
+  Widget _buildTutorialsItem() {
+    final l10n = AppLocalizations.of(context);
+    return _drawerItem(
+      icon: TwoToneIcons.tutorials,
+      label: l10n.translate('tutorialsTitle'),
+      subtitle: l10n.translate('tutorialsHint'),
+      accentColor: AppColors.primary,
+      active: false,
+      onTap: () async {
+        // Needs the server: without internet the app's own notice shows
+        // (and the menu stays open, so nothing looks broken).
+        final connectivity = ref.read(connectivityServiceProvider);
+        if (!connectivity.isOnline) {
+          final retry = await showOfflineDialog(context, connectivity: connectivity);
+          if (!retry || !connectivity.isOnline) return;
+        }
+        if (!mounted) return;
+        final root = Navigator.of(context, rootNavigator: true);
+        Navigator.pop(context);
+        await root.push(MaterialPageRoute<void>(builder: (_) => const TutorialsPage()));
       },
     );
   }

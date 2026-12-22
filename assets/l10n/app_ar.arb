@@ -4755,6 +4755,8 @@
   "invoiceSaveFailed": "فشل حفظ الفاتورة",
   "contactSupportWhatsApp": "واتساب",
   "contactSupportCall": "اتصال هاتفي",
+  "tutorialsTitle": "الشروحات التعليمية",
+  "tutorialsHint": "تعلّم النظام بالفيديو خطوة بخطوة",
   "contactSupportTitle": "تواصل معنا",
   "budgetCatHintExample": "مثال: الإيجار، النقل، الأكل، الفواتير...",
   "budgetCatExampleText": "مثال:",
