@@ -275,7 +275,11 @@ class TestRegisterAndLogin:
     async def test_device_limit_is_kept(self, env, monkeypatch):
         monkeypatch.setattr(env.settings, "MAX_ACTIVE_SESSIONS", 1)
         await register(env, DeviceKey())
-        r = await _login(env, DeviceKey(), signed=False)
+        # Another device (owner 22-12b: the SAME device under a new install
+        # key is asked for a code instead — test_auth2_same_machine.py).
+        other = DeviceKey()
+        other.name = "Another phone"
+        r = await _login(env, other, signed=False)
         assert r.status_code == 409 and r.json()["detail"]["code"] == "device_limit"
 
     async def test_device_places_are_counted_exactly(self, env, monkeypatch):
