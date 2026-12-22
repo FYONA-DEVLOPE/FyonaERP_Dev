@@ -90,11 +90,6 @@ final _payScreen = {
   ],
 };
 
-final _videos = [
-  {'id': 'v1', 'title_ar': 'مميزات نظام FYONA للتاجر', 'title_en': 'What FYONA gives a merchant', 'about_ar': 'الديون، المخزون، الفواتير والتقارير في دقائق', 'url': 'https://example.com/v1', 'minutes': 6},
-  {'id': 'v2', 'title_ar': 'كيف تتعامل مع التاجر من أول زيارة إلى الاشتراك وكتابة كودك', 'title_en': 'From the first visit to the subscription', 'about_ar': '', 'url': 'https://example.com/v2', 'minutes': 0},
-];
-
 Map<String, dynamic> _me(String id) => {
       'partner': {'id': id, 'full_name': 'أحمد المسوق', 'phone': '+967771234567', 'status': 'approved', 'code': 'FY7K2Q', 'approved_at': '2026-12-01T10:00:00Z'},
       'team': {'size': 2},
@@ -102,14 +97,12 @@ Map<String, dynamic> _me(String id) => {
     };
 
 class _FakeApi extends Api {
-  _FakeApi({this.videos = const []}) : super(() => 'ar');
-  final List<Map<String, dynamic>> videos;
+  _FakeApi() : super(() => 'ar');
   final posts = <Map<String, dynamic>>[];
   Object? next;      // the next answer, or an ApiError to throw
   @override
   Future<dynamic> get(String path, {Map<String, dynamic>? query}) async {
     if (path == '/partners/sara/brief') return _brief;
-    if (path == '/partners/training') return {'items': videos};
     return {'items': []};
   }
 
@@ -276,45 +269,6 @@ void main() {
     await t.pump();
     expect(t.takeException(), isNull);
     expect(find.byKey(const ValueKey('sara-diagram-video')), findsNothing);
-  });
-
-  for (final s in _sizes) {
-    for (final lang in ['ar', 'en']) {
-      final tag = '${s.width.toInt()}-$lang';
-      testWidgets('the training videos open outside the app ($tag)', (t) async {
-        _size(t, s);
-        final opened = <Uri>[];
-        final keep = openVideo;
-        openVideo = (u) async {
-          opened.add(u);
-          return true;
-        };
-        addTearDown(() => openVideo = keep);
-        await t.pumpWidget(_app(const TrainingScreen(), _FakeApi(videos: _videos), lang, lang == 'ar'));
-        await t.pump(const Duration(milliseconds: 300));
-        expect(t.takeException(), isNull);
-        expect(find.text(lang == 'ar' ? 'مميزات نظام FYONA للتاجر' : 'What FYONA gives a merchant'), findsOneWidget);
-        expect(find.text(trIn(lang, 'minutesN', {'n': '6'})), findsOneWidget);
-        await t.tap(find.byKey(const ValueKey('video-1')));
-        await t.pump(const Duration(milliseconds: 200));
-        expect(opened.single.toString(), 'https://example.com/v2');
-        await _shot(t, 'training-$tag');
-        await t.tap(find.byKey(const ValueKey('training-ask-sara')));
-        await _settle(t);
-        expect(find.byType(SaraScreen), findsOneWidget);
-        expect(t.takeException(), isNull);
-      });
-    }
-  }
-
-  testWidgets('no videos yet: said plainly, Sara still one tap away', (t) async {
-    _size(t, const Size(320, 568));
-    await t.pumpWidget(_app(const TrainingScreen(), _FakeApi(), 'ar', false));
-    await t.pump(const Duration(milliseconds: 300));
-    expect(find.text(trIn('ar', 'trainingEmpty')), findsOneWidget);
-    expect(find.byKey(const ValueKey('training-ask-sara')), findsOneWidget);
-    expect(t.takeException(), isNull);
-    await _shot(t, 'training-empty-320');
   });
 
   for (final s in _sizes) {

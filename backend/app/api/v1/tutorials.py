@@ -190,7 +190,7 @@ PLAYER = """<!doctype html><html><head><meta charset="utf-8">
 <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p,iframe{position:absolute;inset:0;width:100%;height:100%;border:0}</style>
 </head><body><div id="p"></div><script>
 var q=new URLSearchParams(location.search),player=null,ready=false,last='';
-function send(o){var s=JSON.stringify(o);
+function send(o){var s=JSON.stringify(o);if(o.t!=='time')document.documentElement.setAttribute('data-last',o.t+(o.s!==undefined?':'+o.s:'')+(o.code!==undefined?':'+o.code:''));
  try{if(window.Fyona&&Fyona.postMessage){Fyona.postMessage(s);return}}catch(e){}
  try{if(window.chrome&&chrome.webview){chrome.webview.postMessage(s);return}}catch(e){}}
 function tick(){if(!ready)return;var o={t:'time',pos:player.getCurrentTime()||0,dur:player.getDuration()||0,

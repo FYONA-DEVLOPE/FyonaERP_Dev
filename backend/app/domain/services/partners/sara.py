@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.logging import get_logger
 from app.domain.entities.partner_entities import Partner, PartnerLead, PartnerLeadEvent, PartnerReferral
 from app.domain.services.partners import config, core, notify
+from app.domain.services import tutorials
 
 logger = get_logger("partners_sara")
 
@@ -293,7 +294,7 @@ async def facts(db: AsyncSession, p: Partner) -> dict:
         "can_request_payout": bool(bal.get("can_request_payout")),
         "has_location": bool(p.geo_country),
         # «الشروحات التعليمية» shows in his app only once there is something to watch.
-        "has_tutorials": bool(cfg.get("training_videos")),
+        "has_tutorials": await tutorials.any_for(db, "partners"),
         "notes": cfg.get("sara_notes") or "",
     }
 

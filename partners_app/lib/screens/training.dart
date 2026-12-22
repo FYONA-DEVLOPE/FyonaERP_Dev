@@ -1,122 +1,197 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../core/api.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/theme.dart';
+import '../widgets/tutorial_player.dart';
 import '../widgets/ui.dart';
 import 'sara.dart';
 
-/// «الفيديوهات التعليمية» (owner 22-12c): what the administration wants a
-/// marketer to watch before he starts — the system's features, how to use
-/// it, how to deal with merchants. The list is written in FYONA Control.
-final trainingProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
-  final r = map(await ref.watch(apiProvider).get('/partners/training'));
-  return [if (r['items'] is List) for (final x in r['items'] as List) if (x is Map) map(x)];
+/// «الشروحات التعليمية» (owner 22-12c): the videos the administration put
+/// for marketers — the phone's system (personal and business), the
+/// computer's system (business) and this app itself. They are written in
+/// FYONA Control, in the marketers' own place, apart from the users' ones.
+final tutorialsProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
+  final r = map(await ref.watch(apiProvider).get('/partners/tutorials'));
+  return maps(r['lists']);
 });
 
-/// Opens a video outside the app (replaced in tests).
-Future<bool> Function(Uri) openVideo = (u) => launchUrl(u, mode: LaunchMode.externalApplication);
+/// Replaced in tests: what plays a video.
+EngineFactory? tutorialEngine;
 
-class TrainingScreen extends ConsumerWidget {
+/// The three doors of the page, each with the lists behind it.
+const kTutorialGroups = <(String, List<String>)>[
+  ('phone', ['personal', 'business_mobile']),
+  ('computer', ['business_desktop']),
+  ('app', ['partners_app']),
+];
+
+class TrainingScreen extends ConsumerStatefulWidget {
   const TrainingScreen({super.key});
+  @override
+  ConsumerState<TrainingScreen> createState() => _TrainingScreenState();
+}
+
+class _TrainingScreenState extends ConsumerState<TrainingScreen> {
+  String? _group, _track;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final p = context.fy;
     final lang = ref.watch(localeProvider);
-    final data = ref.watch(trainingProvider);
-    Widget askSara() => Box(
-          key: const ValueKey('training-ask-sara'),
-          padding: const EdgeInsets.all(12),
-          onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SaraScreen())),
-          child: Row(children: [
-            const SaraFace(size: 44),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(ref.tr('trainingAskSara'), style: const TextStyle(fontWeight: FontWeight.w900, height: 1.4)),
-                Text(ref.tr('saraEntrySub'), style: TextStyle(color: p.text2, fontSize: 12, height: 1.4)),
-              ]),
-            ),
-            Icon(lang == 'en' ? Icons.chevron_right : Icons.chevron_left, color: p.text3),
-          ]),
-        );
+    final data = ref.watch(tutorialsProvider);
     return Scaffold(
       appBar: AppBar(title: Text(ref.tr('training'))),
       body: SafeArea(
         child: RefreshIndicator(
           color: Fy.primary,
-          onRefresh: () async => ref.invalidate(trainingProvider),
-          child: ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
-            Text(ref.tr('trainingSub'), style: TextStyle(color: p.text2, fontWeight: FontWeight.w700, height: 1.5)),
-            const SizedBox(height: 12),
-            ...data.when(
-              loading: () => [const Loading()],
-              error: (e, _) => [ErrorView(e.toString(), retryLabel: ref.tr('retry'), onRetry: () => ref.invalidate(trainingProvider))],
-              data: (items) => [
-                if (items.isEmpty) Empty(ref.tr('trainingEmpty'), icon: HugeIcons.strokeRoundedVideo01),
-                for (var i = 0; i < items.length; i++)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Box(
-                      key: ValueKey('video-$i'),
-                      padding: const EdgeInsets.all(10),
-                      onTap: () async {
-                        final u = Uri.tryParse(str(items[i]['url']));
-                        var ok = false;
-                        try {
-                          ok = u != null && await openVideo(u);
-                        } catch (_) {}
-                        if (!ok && context.mounted) toast(context, ref.tr('trainingOpenFail'), error: true);
-                      },
-                      child: Row(children: [
-                        Container(
-                          width: 76,
-                          height: 58,
-                          decoration: BoxDecoration(color: const Color(0xFF131418), borderRadius: BorderRadius.circular(14)),
-                          child: Stack(alignment: Alignment.center, children: [
-                            Container(
-                              width: 34,
-                              height: 34,
-                              decoration: const BoxDecoration(color: Fy.primary, shape: BoxShape.circle),
-                              child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 24),
-                            ),
-                            PositionedDirectional(
-                              top: 5,
-                              start: 7,
-                              child: Text('${i + 1}', style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w900, fontSize: 12)),
-                            ),
-                          ]),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text(str(items[i][lang == 'en' ? 'title_en' : 'title_ar'], str(items[i]['title_ar'])),
-                                style: const TextStyle(fontWeight: FontWeight.w900, height: 1.4)),
-                            if (lang != 'en' && str(items[i]['about_ar']).isNotEmpty)
-                              Text(str(items[i]['about_ar']), style: TextStyle(color: p.text2, fontSize: 12, height: 1.45)),
-                            if (num0(items[i]['minutes']) > 0)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 3),
-                                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                                  Ic(HugeIcons.strokeRoundedClock01, size: 13, color: p.text3),
-                                  const SizedBox(width: 4),
-                                  Text(ref.tr('minutesN', {'n': '${num0(items[i]['minutes']).toInt()}'}), style: TextStyle(color: p.text3, fontSize: 12, fontWeight: FontWeight.w700)),
-                                ]),
-                              ),
-                          ]),
-                        ),
-                      ]),
+          onRefresh: () async => ref.invalidate(tutorialsProvider),
+          child: data.when(
+            loading: () => ListView(children: const [SizedBox(height: 120), Loading()]),
+            error: (e, _) => ListView(padding: const EdgeInsets.all(16), children: [ErrorView(e.toString(), retryLabel: ref.tr('retry'), onRetry: () => ref.invalidate(tutorialsProvider))]),
+            data: (lists) {
+              final by = {for (final l in lists) str(l['track']): maps(l['sections'])};
+              final groups = [for (final g in kTutorialGroups) if (g.$2.any(by.containsKey)) g];
+              if (groups.isEmpty) {
+                return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+                  Empty(ref.tr('trainingEmpty'), icon: HugeIcons.strokeRoundedVideo01),
+                  const SizedBox(height: 12),
+                  _askSara(context, lang),
+                ]);
+              }
+              final group = groups.firstWhere((g) => g.$1 == _group, orElse: () => groups.first);
+              final tracks = [for (final t in group.$2) if (by.containsKey(t)) t];
+              final track = tracks.contains(_track) ? _track! : tracks.first;
+              final sections = by[track]!;
+              return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
+                Text(ref.tr('trainingSub'), style: TextStyle(color: p.text2, fontWeight: FontWeight.w700, height: 1.5)),
+                const SizedBox(height: 12),
+                Row(children: [
+                  for (var i = 0; i < groups.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    Expanded(
+                      child: _Door(
+                        key: ValueKey('group-${groups[i].$1}'),
+                        icon: switch (groups[i].$1) { 'phone' => HugeIcons.strokeRoundedSmartPhone01, 'computer' => HugeIcons.strokeRoundedComputer, _ => HugeIcons.strokeRoundedUserGroup },
+                        label: ref.tr('tutGroup_${groups[i].$1}'),
+                        count: [for (final t in groups[i].$2) for (final s in by[t] ?? const <Map<String, dynamic>>[]) maps(s['videos']).length].fold<int>(0, (a, b) => a + b),
+                        on: groups[i].$1 == group.$1,
+                        onTap: () => setState(() {
+                          _group = groups[i].$1;
+                          _track = null;
+                        }),
+                      ),
                     ),
+                  ],
+                ]),
+                if (tracks.length > 1) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(14)),
+                    child: Row(children: [
+                      for (final t in tracks)
+                        Expanded(
+                          child: GestureDetector(
+                            key: ValueKey('track-$t'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setState(() => _track = t);
+                            },
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              padding: const EdgeInsets.symmetric(vertical: 9),
+                              decoration: BoxDecoration(color: t == track ? p.surface : Colors.transparent, borderRadius: BorderRadius.circular(11), border: Border.all(color: t == track ? p.border : Colors.transparent)),
+                              child: Text(ref.tr('tutTrack_$t'), textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: t == track ? Fy.primaryLight : p.text2)),
+                            ),
+                          ),
+                        ),
+                    ]),
                   ),
-              ],
-            ),
+                ],
+                const SizedBox(height: 6),
+                for (final s in sections) ...[
+                  Padding(
+                    padding: const EdgeInsets.only(top: 14, bottom: 8),
+                    child: Row(children: [
+                      Container(width: 4, height: 20, decoration: BoxDecoration(color: Fy.primary, borderRadius: BorderRadius.circular(2))),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(str(s[lang == 'en' ? 'title_en' : 'title_ar'], str(s['title_ar'])), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, height: 1.4))),
+                      Text('${maps(s['videos']).length}', style: TextStyle(color: p.text3, fontWeight: FontWeight.w800)),
+                    ]),
+                  ),
+                  for (final v in maps(s['videos']))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: TutorialTile(
+                        key: ValueKey('video-${v['id']}'),
+                        video: v,
+                        lang: lang,
+                        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => TutorialPlayerScreen(video: v, lang: lang, more: maps(s['videos']), engine: tutorialEngine))),
+                      ),
+                    ),
+                ],
+                const SizedBox(height: 14),
+                _askSara(context, lang),
+              ]);
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _askSara(BuildContext context, String lang) => Box(
+        key: const ValueKey('training-ask-sara'),
+        padding: const EdgeInsets.all(12),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SaraScreen())),
+        child: Row(children: [
+          const SaraFace(size: 44),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(ref.tr('trainingAskSara'), style: const TextStyle(fontWeight: FontWeight.w900, height: 1.4)),
+              Text(ref.tr('saraEntrySub'), style: TextStyle(color: context.fy.text2, fontSize: 12, height: 1.4)),
+            ]),
+          ),
+          Icon(lang == 'en' ? Icons.chevron_right : Icons.chevron_left, color: context.fy.text3),
+        ]),
+      );
+}
+
+class _Door extends StatelessWidget {
+  const _Door({super.key, required this.icon, required this.label, required this.count, required this.on, required this.onTap});
+  final List<List<dynamic>> icon;
+  final String label;
+  final int count;
+  final bool on;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.fy;
+    return Material(
+      color: on ? Fy.primary : p.surface,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: on ? Fy.primary : p.border)),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            HugeIcon(icon: icon, color: on ? Colors.white : Fy.primaryLight, size: 24),
             const SizedBox(height: 6),
-            askSara(),
+            FittedBox(fit: BoxFit.scaleDown, child: Text(label, maxLines: 1, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: on ? Colors.white : p.text))),
+            Text('$count', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 11.5, color: on ? Colors.white70 : p.text3)),
           ]),
         ),
       ),
