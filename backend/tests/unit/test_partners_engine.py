@@ -244,6 +244,8 @@ async def test_online_agreement_sets_bank_one_year_and_seventy_dollars(pg):
         assert p.min_payout_usd == Decimal("70") and p.agreement_expires_on == online_agreement_end(today)
         # the signed page arrives → the administration approves with nothing typed
         s.add(PartnerDocument(partner_id=p.id, slot=1, file_name="x.png", mime="image/png", size=10))
+        # (two pages since 22-12: a sign-up made from that day needs both pictures)
+        s.add(PartnerDocument(partner_id=p.id, slot=2, file_name="y.png", mime="image/png", size=10))
         await s.commit()
         view = json.loads((await adm.approve_partner(str(p.id), adm.ApproveIn(), db=s)).body)["data"]
         assert view["status"] == "approved" and view["code"]

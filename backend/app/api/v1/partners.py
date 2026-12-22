@@ -101,7 +101,7 @@ async def _load(db: AsyncSession, data: dict) -> Partner:
     except ValueError:
         raise HTTPException(401, detail="جلسة غير صالحة")
     p = await db.get(Partner, pid)
-    if p is None or int(data.get("tv") or 0) != int(p.token_version or 1):
+    if p is None or p.status == "deleted" or int(data.get("tv") or 0) != int(p.token_version or 1):
         raise HTTPException(401, detail={"code": "token_revoked", "message_ar": "سجّل الدخول من جديد",
                                          "message_en": "Please sign in again"})
     return p
@@ -428,6 +428,8 @@ async def me(p: Partner = Depends(current_partner), db: AsyncSession = Depends(g
            "team": {"size": size, "levels": len(cfg.get("team_tiers") or [])},
            # Where he works (country, governorate, areas) and the merchants sent to him.
            "location": await leads.location_of(db, p),
+           # His request to change it, while it waits (or was refused).
+           "location_request": await leads.location_request_of(db, p.id),
            "leads": await leads.counts(db, p.id) if p.status == "approved" else {"new": 0, "in_progress": 0},
            "company_rep": cfg.get("company_rep") or "",
            # His own commission percent (phone / computer), his team level included.
@@ -648,6 +650,15 @@ async def geo_country(code: str):
                         headers=_GEO_CACHE)
 
 
+@router.get("/geo/regions/{region_id}/areas")
+async def geo_areas(region_id: str, q: Optional[str] = Query(None, max_length=60),
+                    limit: int = Query(200, ge=1, le=500), offset: int = Query(0, ge=0)):
+    """Every place of a governorate (districts, quarters, towns, villages),
+    a page at a time, searched by name."""
+    items, total = geo.areas(region_id, q, limit, offset)
+    return ok({"items": items, "total": total})
+
+
 class LocationIn(BaseModel):
     country: str = Field(..., min_length=2, max_length=2)
     region: str = Field(..., min_length=1, max_length=24)
@@ -656,14 +667,17 @@ class LocationIn(BaseModel):
 
 @router.put("/me/location")
 async def set_location(body: LocationIn, p: Partner = Depends(current_partner), db: AsyncSession = Depends(get_db)):
-    """His country, his governorate and the areas he prefers to work in (one or more)."""
+    """His country, his governorate and the areas he prefers to work in (one
+    or more). The first time it is saved at once; a later change is sent to
+    the administration and waits for its approval (owner 22-12)."""
     try:
-        await leads.set_location(db, p, body.country, body.region, body.areas)
+        request = await leads.set_location(db, p, body.country, body.region, body.areas)
     except core.PartnerError as exc:
         await db.rollback()
         _fail(exc)
     await db.commit()
-    return ok({"location": await leads.location_of(db, p)})
+    return ok({"location": await leads.location_of(db, p), "request": request,
+               "pending": request is not None})
 
 
 # ── activation requests sent by the administration (owner 21-12b) ──

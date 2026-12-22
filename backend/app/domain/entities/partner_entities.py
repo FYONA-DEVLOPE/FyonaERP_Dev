@@ -91,6 +91,12 @@ class Partner(Base):
     # The government document written in the online agreement.
     id_type = Column(String(40))
     id_number = Column(String(40))
+    # Owner 22-12: «حذف المسوق نهائياً». The row stays for the money records
+    # (status "deleted", hidden from every list), his phone is freed so he
+    # can only come back by signing up from the start, and is kept here.
+    deleted_at = Column(DateTime(timezone=True))
+    deleted_phone = Column(String(20))
+    deleted_by = Column(String(120))
 
 
 class PartnerArea(Base):
@@ -107,6 +113,30 @@ class PartnerArea(Base):
     area_id = Column(String(24), nullable=False)
     name_ar = Column(String(160), nullable=False)
     name_en = Column(String(160), nullable=False)
+
+
+class PartnerLocationRequest(Base):
+    """A marketer asking to change where he works (owner 22-12).
+
+    The first choice is his own; any later change waits here for the
+    administration: pending → approved (applied) | rejected (with a note).
+    One open request per marketer: a new one replaces it."""
+    __tablename__ = "partner_location_requests"
+    __table_args__ = (Index("ix_partner_location_requests_status", "status", "created_at"),)
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    partner_id = Column(PG_UUID(as_uuid=True), ForeignKey("partners.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    country = Column(String(2), nullable=False)
+    region_id = Column(String(24), nullable=False)
+    region_ar = Column(String(160))
+    region_en = Column(String(160))
+    areas = Column(Text, nullable=False, default="[]")            # JSON [{id, ar, en}]
+    status = Column(String(16), nullable=False, default="pending")
+    note = Column(Text)
+    decided_by = Column(String(120))
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    decided_at = Column(DateTime(timezone=True))
 
 
 class PartnerLead(Base):
@@ -332,7 +362,7 @@ class PartnerWallet(Base):
 
 ALL_TABLES = (Partner, PartnerDevice, PartnerReferral, PartnerLedger, PartnerAccount,
               PartnerPayout, PartnerNotification, PartnerSetting, PartnerWallet, PartnerDocument,
-              PartnerArea, PartnerLead, PartnerLeadEvent)
+              PartnerArea, PartnerLead, PartnerLeadEvent, PartnerLocationRequest)
 
 # Columns added after the first test build (16-12b): ``ADD COLUMN IF NOT
 # EXISTS`` on servers whose tables already exist.
@@ -357,6 +387,9 @@ PARTNER_COLUMNS = (
     ("geo_region_en", "VARCHAR(160)"),
     ("id_type", "VARCHAR(40)"),
     ("id_number", "VARCHAR(40)"),
+    ("deleted_at", "TIMESTAMPTZ"),
+    ("deleted_phone", "VARCHAR(20)"),
+    ("deleted_by", "VARCHAR(120)"),
 )
 REFERRAL_COLUMNS = (
     ("team_leader_id", "UUID"),

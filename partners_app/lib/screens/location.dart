@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -43,7 +45,11 @@ bool geoMatch(Map<String, dynamic> x, String q) {
 
 /// Where the marketer works: his country → his governorate → the areas he
 /// prefers (one or MORE). [onboarding] shows it as a step of joining;
-/// otherwise it edits what he chose before.
+/// otherwise it edits what he chose before — and (owner 22-12) a change is
+/// then only a request: it waits for the administration's approval.
+///
+/// A governorate can hold thousands of places (every quarter and village),
+/// so its areas come from the server a page at a time and are searched there.
 class LocationScreen extends ConsumerStatefulWidget {
   const LocationScreen({super.key, this.onboarding = false, this.header, this.onSaved});
   final bool onboarding;
@@ -55,26 +61,94 @@ class LocationScreen extends ConsumerStatefulWidget {
 
 class _LocationScreenState extends ConsumerState<LocationScreen> {
   Map<String, dynamic>? _country, _region;
-  final _areas = <String>{};
+  /// The chosen areas (id → the row), kept while he searches other names.
+  final _areas = <String, Map<String, dynamic>>{};
   final _q = TextEditingController();
+  final _scroll = ScrollController();
   bool _busy = false;
   String? _error;
+  // The areas' page of the governorate he is in.
+  List<Map<String, dynamic>> _rows = const [];
+  int _total = 0, _all = -1, _seq = 0;
+  bool _loading = false;
+  Object? _loadError;
+  Timer? _typing;
+  late final bool _change;
 
   @override
   void initState() {
     super.initState();
     final loc = map(ref.read(sessionProvider).me['location']);
+    _change = loc.isNotEmpty;
     if (loc.isNotEmpty) {
       _country = map(loc['country']);
-      _region = {...map(loc['region']), 'areas': null};
-      _areas.addAll([for (final a in maps(loc['areas'])) str(a['id'])]);
+      _region = map(loc['region']);
+      for (final a in maps(loc['areas'])) {
+        _areas[str(a['id'])] = a;
+      }
+      Future.microtask(_loadAreas);
     }
+    _scroll.addListener(() {
+      if (_stage == 2 && !_loading && _rows.length < _total && _scroll.position.extentAfter < 600) _loadAreas(more: true);
+    });
   }
 
   @override
   void dispose() {
+    _typing?.cancel();
     _q.dispose();
+    _scroll.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadAreas({bool more = false}) async {
+    final region = _region;
+    if (region == null) return;
+    final seq = ++_seq;
+    final q = _q.text.trim();
+    setState(() {
+      _loading = true;
+      _loadError = null;
+    });
+    try {
+      final d = map(await ref.read(apiProvider).get('/partners/geo/regions/${str(region['id'])}/areas', query: {
+        'limit': 200,
+        'offset': more ? _rows.length : 0,
+        if (q.isNotEmpty) 'q': q,
+      }));
+      if (!mounted || seq != _seq) return;
+      setState(() {
+        _rows = more ? [..._rows, ...maps(d['items'])] : maps(d['items']);
+        _total = num0(d['total']).toInt();
+        if (q.isEmpty) _all = _total;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted || seq != _seq) return;
+      setState(() {
+        _loading = false;
+        _loadError = e;
+      });
+    }
+  }
+
+  void _openRegion(Map<String, dynamic> r) {
+    setState(() {
+      _region = r;
+      _areas.clear();
+      _q.clear();
+      _rows = const [];
+      _total = 0;
+      _all = -1;
+    });
+    _loadAreas();
+  }
+
+  void _typed() {
+    setState(() {});
+    if (_stage != 2) return;
+    _typing?.cancel();
+    _typing = Timer(const Duration(milliseconds: 260), _loadAreas);
   }
 
   int get _stage => _country == null ? 0 : (_region == null ? 1 : 2);
@@ -93,8 +167,8 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
     });
   }
 
-  Future<void> _save(List<Map<String, dynamic>> areas) async {
-    if (areas.isNotEmpty && _areas.isEmpty) {
+  Future<void> _save() async {
+    if (_all != 0 && _areas.isEmpty) {
       setState(() => _error = ref.tr('geoNeedArea'));
       return;
     }
@@ -103,16 +177,17 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
       _error = null;
     });
     try {
-      await ref.read(apiProvider).put('/partners/me/location', {
+      final d = map(await ref.read(apiProvider).put('/partners/me/location', {
         'country': str(_country!['code']),
         'region': str(_region!['id']),
-        'areas': _areas.toList(),
-      });
+        'areas': _areas.keys.toList(),
+      }));
       HapticFeedback.mediumImpact();
       await ref.read(sessionProvider.notifier).reload();
       await widget.onSaved?.call();
       if (mounted && !widget.onboarding) {
-        toast(context, ref.tr('saved'));
+        // A change is a request now: tell him it waits for the administration.
+        toast(context, ref.tr(d['pending'] == true ? 'geoChangeSent' : 'saved'));
         Navigator.of(context).maybePop();
       }
     } on ApiError catch (e) {
@@ -148,6 +223,20 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   if (widget.header != null) ...[widget.header!, const SizedBox(height: 18)],
+                  if (_change) ...[
+                    Glass(
+                      key: const ValueKey('geo-change-note'),
+                      tint: Fy.warning,
+                      radius: 16,
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                      child: Row(children: [
+                        const Ic(HugeIcons.strokeRoundedShieldUser, color: Fy.warning, size: 22),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(ref.tr('geoChangeNote'), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, height: 1.5))),
+                      ]),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
                   Row(children: [
                     GlassIcon(icon),
                     const SizedBox(width: 12),
@@ -182,6 +271,7 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
                           onTap: _busy
                               ? null
                               : () => setState(() {
+                                    _seq++;
                                     _region = null;
                                     _areas.clear();
                                     _q.clear();
@@ -196,7 +286,7 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
                     child: TextField(
                       key: const ValueKey('geo-search'),
                       controller: _q,
-                      onChanged: (_) => setState(() {}),
+                      onChanged: (_) => _typed(),
                       textInputAction: TextInputAction.search,
                       decoration: InputDecoration(
                         hintText: ref.tr('geoSearch'),
@@ -207,7 +297,12 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
                         prefixIcon: Padding(padding: const EdgeInsets.all(12), child: Ic(HugeIcons.strokeRoundedSearch01, size: 20, color: p.text2)),
                         suffixIcon: _q.text.isEmpty
                             ? null
-                            : IconButton(icon: Icon(Icons.close_rounded, size: 19, color: p.text2), onPressed: () => setState(_q.clear)),
+                            : IconButton(
+                                icon: Icon(Icons.close_rounded, size: 19, color: p.text2),
+                                onPressed: () {
+                                  _q.clear();
+                                  _typed();
+                                }),
                       ),
                     ),
                   ),
@@ -261,20 +356,22 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
               key: ValueKey('geo-region-${str(r['id'])}'),
               leading: const GlassIcon(HugeIcons.strokeRoundedMapsLocation01, size: 36),
               title: geoName(r, en),
-              trailing: maps(r['areas']).isEmpty ? null : ref.tr('geoAreasCount', {'n': '${maps(r['areas']).length}'}),
-              onTap: () => setState(() {
-                _region = r;
-                _areas.clear();
-                _q.clear();
-              }),
+              trailing: _places(r) == 0 ? null : ref.tr('geoAreasCount', {'n': '${_places(r)}'}),
+              onTap: () => _openRegion(r),
             ));
       }
-      final region = regions.firstWhere((r) => str(r['id']) == str(_region!['id']), orElse: () => const {});
-      final all = maps(region['areas'])..sort((a, b) => geoName(a, en).compareTo(geoName(b, en)));
-      final items = [for (final a in all) if (geoMatch(a, _q.text)) a];
+      return _areasBody(en);
+    }, () => ref.invalidate(geoRegionsProvider(code)));
+  }
+
+  int _places(Map<String, dynamic> r) => r['places'] == null ? maps(r['areas']).length : num0(r['places']).toInt();
+
+  Widget _areasBody(bool en) {
+      final none = _all == 0;
+      final picked = _areas.values.toList();
       return Column(children: [
         // Owner 21-12b: «أهم شيء وضّح للمسوق أنه يقدر يختار أكثر من منطقة».
-        if (all.isNotEmpty)
+        if (!none)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
             child: Glass(
@@ -289,11 +386,38 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
               ]),
             ),
           ),
+        // What he chose stays in sight while he searches other names.
+        if (picked.isNotEmpty)
+          SizedBox(
+            height: 38,
+            child: ListView.separated(
+              key: const ValueKey('geo-picked'),
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+              itemCount: picked.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 6),
+              itemBuilder: (_, i) => Glass(
+                radius: 99,
+                tint: Fy.primary,
+                padding: const EdgeInsetsDirectional.fromSTEB(11, 4, 6, 4),
+                onTap: () => setState(() => _areas.remove(str(picked[i]['id']))),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text(geoName(picked[i], en), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
+                  const SizedBox(width: 4),
+                  Icon(Icons.close_rounded, size: 15, color: context.fy.text2),
+                ]),
+              ),
+            ),
+          ),
         Expanded(
-          child: all.isEmpty
+          child: none
               ? ListView(children: [Empty(ref.tr('geoNoAreas'), icon: HugeIcons.strokeRoundedLocation05)])
-              : _list(items, (a) {
-                  final on = _areas.contains(str(a['id']));
+              : _loadError != null && _rows.isEmpty
+                  ? ListView(children: [ErrorView(_loadError is ApiError ? (_loadError as ApiError).message : '$_loadError', onRetry: _loadAreas, retryLabel: ref.tr('retry'))])
+                  : _rows.isEmpty && _loading
+                      ? const Loading()
+              : _list(_rows, controller: _scroll, more: _rows.length < _total, (a) {
+                  final on = _areas.containsKey(str(a['id']));
                   return _Row(
                     key: ValueKey('geo-area-${str(a['id'])}'),
                     selected: on,
@@ -310,7 +434,7 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
                     ),
                     title: geoName(a, en),
                     onTap: () => setState(() {
-                      on ? _areas.remove(str(a['id'])) : _areas.add(str(a['id']));
+                      on ? _areas.remove(str(a['id'])) : _areas[str(a['id'])] = a;
                       _error = null;
                     }),
                   );
@@ -320,22 +444,22 @@ class _LocationScreenState extends ConsumerState<LocationScreen> {
           count: _areas.length,
           error: _error,
           busy: _busy,
-          label: widget.onboarding ? ref.tr('geoNextAgreement') : ref.tr('save'),
-          countLabel: all.isEmpty ? '' : ref.tr('geoChosen', {'n': '${_areas.length}'}),
-          onSave: () => _save(all),
+          label: widget.onboarding ? ref.tr('geoNextAgreement') : ref.tr(_change ? 'geoChangeSend' : 'save'),
+          countLabel: none ? '' : ref.tr('geoChosen', {'n': '${_areas.length}'}),
+          onSave: _save,
         ),
       ]);
-    }, () => ref.invalidate(geoRegionsProvider(code)));
   }
 
-  Widget _list(List<Map<String, dynamic>> items, Widget Function(Map<String, dynamic>) row) => items.isEmpty
+  Widget _list(List<Map<String, dynamic>> items, Widget Function(Map<String, dynamic>) row, {ScrollController? controller, bool more = false}) => items.isEmpty
       ? ListView(children: [Empty(ref.tr('geoNothing'), icon: HugeIcons.strokeRoundedSearch01)])
       : ListView.separated(
+          controller: controller,
           padding: const EdgeInsets.fromLTRB(20, 2, 20, 20),
           keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          itemCount: items.length,
+          itemCount: items.length + (more ? 1 : 0),
           separatorBuilder: (_, _) => const SizedBox(height: 8),
-          itemBuilder: (_, i) => row(items[i]),
+          itemBuilder: (_, i) => i < items.length ? row(items[i]) : const Padding(padding: EdgeInsets.all(14), child: Loading()),
         );
 }
 
@@ -417,7 +541,10 @@ class LocationSummary extends ConsumerWidget {
     final en = ref.isEn;
     final country = map(location['country']);
     final areas = maps(location['areas']);
-    return Box(
+    // His request to change it (owner 22-12): waiting, or refused with a note.
+    final move = map(ref.watch(sessionProvider).me['location_request']);
+    final waiting = str(move['status']) == 'pending';
+    final card = Box(
       onTap: onTap,
       child: Row(children: [
         FlagBox(str(country['code']), size: 30),
@@ -433,5 +560,29 @@ class LocationSummary extends ConsumerWidget {
         if (onTap != null) Ic(HugeIcons.strokeRoundedEdit02, size: 18, color: context.fy.text3),
       ]),
     );
+    if (move.isEmpty) return card;
+    final where = '${geoName(map(move['country']), en)} · ${geoName(map(move['region']), en)}';
+    final color = waiting ? Fy.warning : Fy.danger;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      card,
+      const SizedBox(height: 6),
+      Container(
+        key: const ValueKey('geo-request-state'),
+        padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+        decoration: BoxDecoration(color: color.withValues(alpha: .1), borderRadius: BorderRadius.circular(14), border: Border.all(color: color.withValues(alpha: .35))),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Ic(waiting ? HugeIcons.strokeRoundedHourglass : HugeIcons.strokeRoundedCancelCircle, size: 18, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              waiting
+                  ? ref.tr('geoChangeWaiting', {'place': where})
+                  : ref.tr('geoChangeRejected', {'place': where}) + (str(move['note']).isEmpty ? '' : '\n${str(move['note'])}'),
+              style: TextStyle(color: color, fontWeight: FontWeight.w800, fontSize: 12.5, height: 1.5),
+            ),
+          ),
+        ]),
+      ),
+    ]);
   }
 }

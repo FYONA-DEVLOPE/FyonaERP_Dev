@@ -50,11 +50,26 @@ Map<String, dynamic> _lead(String status, {bool moved = false}) => {
 class _FakeApi extends Api {
   _FakeApi() : super(() => 'ar');
   final calls = <(String, String, Object?)>[];
+  final gets = <(String, Map<String, dynamic>?)>[];
+  bool pending = false;
   String status = 'new';
   @override
   Future<dynamic> get(String path, {Map<String, dynamic>? query}) async {
     if (path == '/partners/geo/countries') return {'items': _countries};
     if (path.startsWith('/partners/geo/countries/')) return {'regions': _regions};
+    if (path.startsWith('/partners/geo/regions/')) {
+      // The governorate's places come a page at a time and are searched on the server.
+      gets.add((path, query));
+      final all = <Map<String, dynamic>>[
+        ...((_regions[0]['areas']) as List).cast<Map<String, dynamic>>(),
+        for (var i = 0; i < 300; i++) {'id': 'q$i', 'ar': 'حي $i', 'en': 'Quarter $i'},
+        {'id': 'hd', 'ar': 'حدة', 'en': 'Haddah'},
+      ];
+      final q = '${query?['q'] ?? ''}'.replaceAll('ه', 'ة');
+      final hit = [for (final a in all) if (q.isEmpty || '${a['ar']}'.replaceAll('ه', 'ة').contains(q)) a];
+      final off = (query?['offset'] ?? 0) as int;
+      return {'items': hit.skip(off).take((query?['limit'] ?? 200) as int).toList(), 'total': hit.length};
+    }
     if (path == '/partners/leads') return {'items': [_lead('new', moved: true), {..._lead('in_progress'), 'id': 'l2', 'ref_no': 'AR-2'}, {..._lead('transferred'), 'id': 'l3', 'ref_no': 'AR-3', 'to_partner': {'full_name': 'سعيد'}}, {..._lead('failed'), 'id': 'l4', 'ref_no': 'AR-4'}, {..._lead('done'), 'id': 'l5', 'ref_no': 'AR-5'}]};
     if (path.endsWith('/candidates')) {
       return {'items': [
@@ -68,7 +83,7 @@ class _FakeApi extends Api {
   @override
   Future<dynamic> put(String path, [Object? body]) async {
     calls.add(('PUT', path, body));
-    return {'location': {}};
+    return {'location': {}, 'pending': pending};
   }
 
   @override
@@ -81,10 +96,10 @@ class _FakeApi extends Api {
   }
 }
 
-Widget _app(Widget home, _FakeApi api, String lang, bool dark) => ProviderScope(
+Widget _app(Widget home, _FakeApi api, String lang, bool dark, {Map<String, dynamic> me = const {}}) => ProviderScope(
       overrides: [
         apiProvider.overrideWith((ref) => api),
-        sessionProvider.overrideWith((ref) => Session.fixed(ref, const SessionState(Stage.approved, me: {'partner': {'id': 'p1', 'full_name': 'أحمد', 'status': 'approved'}}))),
+        sessionProvider.overrideWith((ref) => Session.fixed(ref, SessionState(Stage.approved, me: {'partner': {'id': 'p1', 'full_name': 'أحمد', 'status': 'approved'}, ...me}))),
         localeProvider.overrideWith((_) => lang),
         darkProvider.overrideWith((_) => dark),
       ],
@@ -184,6 +199,90 @@ void main() {
         expect(api.calls.single.$2, '/partners/me/location');
         expect(api.calls.single.$3, {'country': 'YE', 'region': 'YE.25', 'areas': ['1', '2', '4']});
         expect(saved, true);
+        expect(t.takeException(), isNull);
+      });
+
+      testWidgets('every quarter is listed: paged, searched from the first letters ($lang, ${dark ? 'dark' : 'light'})', (t) async {
+        _phone(t);
+        final api = _FakeApi();
+        await t.pumpWidget(_app(LocationScreen(onboarding: true, onSaved: () async {}), api, lang, dark));
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(const ValueKey('geo-country-YE')));
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(const ValueKey('geo-region-YE.25')));
+        await t.pumpAndSettle();
+        expect(api.gets.last.$2!['limit'], 200);
+        await t.tap(find.byKey(const ValueKey('geo-area-1')));
+        await t.pumpAndSettle();
+        // «حده» without the ة finds «حدة»; the chosen one stays in sight
+        await t.enterText(find.byKey(const ValueKey('geo-search')), 'حده');
+        await t.pump(const Duration(milliseconds: 400));
+        await t.pumpAndSettle();
+        expect(api.gets.last.$2!['q'], 'حده');
+        expect(find.byKey(const ValueKey('geo-area-hd')), findsOneWidget);
+        expect(find.byKey(const ValueKey('geo-area-2')), findsNothing);
+        await t.tap(find.byKey(const ValueKey('geo-area-hd')));
+        await t.pumpAndSettle();
+        expect(find.byKey(const ValueKey('geo-picked')), findsOneWidget);
+        expect(t.widget<Text>(find.byKey(const ValueKey('geo-count'))).data, contains('2'));
+        await _shot(t, 'location-search-$lang-${dark ? 'dark' : 'light'}');
+        // the next page comes when he scrolls down the whole list
+        await t.enterText(find.byKey(const ValueKey('geo-search')), '');
+        await t.pump(const Duration(milliseconds: 400));
+        await t.pumpAndSettle();
+        final before = api.gets.length;
+        await t.drag(find.byKey(const ValueKey('geo-area-2')), const Offset(0, -12000));
+        await t.pumpAndSettle();
+        expect(api.gets.length, greaterThan(before));
+        expect(api.gets.last.$2!['offset'], 200);
+        await t.tap(find.byKey(const ValueKey('geo-save')));
+        await t.pumpAndSettle();
+        expect((api.calls.single.$3 as Map)['areas'], ['1', 'hd']);
+        expect(t.takeException(), isNull);
+      });
+
+      testWidgets('changing the area later is only a request to the administration ($lang, ${dark ? 'dark' : 'light'})', (t) async {
+        _phone(t);
+        final api = _FakeApi()..pending = true;
+        const loc = {
+          'country': {'code': 'YE', 'ar': 'اليمن', 'en': 'Yemen'},
+          'region': {'id': 'YE.25', 'ar': 'تعز', 'en': 'Taiz'},
+          'areas': [{'id': '1', 'ar': 'القاهرة', 'en': 'Al Qahirah'}],
+        };
+        await t.pumpWidget(_app(const LocationScreen(), api, lang, dark, me: {'location': loc}));
+        await t.pumpAndSettle();
+        expect(find.byKey(const ValueKey('geo-change-note')), findsOneWidget);
+        if (lang == 'ar') expect(find.text('إرسال طلب التغيير للإدارة'), findsOneWidget);
+        await t.tap(find.byKey(const ValueKey('geo-area-2')));
+        await t.pumpAndSettle();
+        await _shot(t, 'location-change-$lang-${dark ? 'dark' : 'light'}');
+        await t.tap(find.byKey(const ValueKey('geo-save')));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 300));
+        expect((api.calls.single.$3 as Map)['areas'], ['1', '2']);
+        if (lang == 'ar') expect(find.textContaining('أُرسل طلبك للإدارة'), findsOneWidget);
+        await t.pumpAndSettle(const Duration(seconds: 4));
+        expect(t.takeException(), isNull);
+      });
+
+      testWidgets('his waiting or refused request shows under his area ($lang, ${dark ? 'dark' : 'light'})', (t) async {
+        _phone(t);
+        const loc = {
+          'country': {'code': 'YE', 'ar': 'اليمن', 'en': 'Yemen'},
+          'region': {'id': 'YE.25', 'ar': 'تعز', 'en': 'Taiz'},
+          'areas': [{'id': '1', 'ar': 'القاهرة', 'en': 'Al Qahirah'}],
+        };
+        for (final (status, note) in [('pending', null), ('rejected', 'المنطقة مغطاة')]) {
+          await t.pumpWidget(const SizedBox());      // a fresh session for each state
+          final move = {'id': 'r1', 'status': status, 'note': note, 'country': loc['country'], 'region': {'id': 'YE.02', 'ar': 'عدن', 'en': 'Aden'}, 'areas': const []};
+          await t.pumpWidget(_app(Scaffold(key: ValueKey(status), body: const Padding(padding: EdgeInsets.all(20), child: LocationSummary(location: loc))), _FakeApi(), lang, dark, me: {'location': loc, 'location_request': move}));
+          await t.pumpAndSettle();
+          expect(find.byKey(const ValueKey('geo-request-state')), findsOneWidget);
+          expect(find.textContaining(lang == 'ar' ? 'عدن' : 'Aden'), findsOneWidget);
+          if (status == 'rejected') expect(find.textContaining('المنطقة مغطاة'), findsOneWidget);
+          if (lang == 'ar') expect(find.textContaining(status == 'pending' ? 'بانتظار موافقة الإدارة' : 'لم توافق الإدارة'), findsOneWidget);
+          await _shot(t, 'location-request-$status-$lang-${dark ? 'dark' : 'light'}');
+        }
         expect(t.takeException(), isNull);
       });
 

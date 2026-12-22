@@ -10,13 +10,14 @@ from __future__ import annotations
 
 import json
 import secrets
+import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import delete as sql_delete, func, select, update as sql_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -951,6 +952,40 @@ async def contract_tick(db: AsyncSession, today: Optional[date] = None) -> list[
                                  "Please visit the company to renew it."),
                              data={"expires_on": end})
     return fired
+
+
+async def delete_partner(db: AsyncSession, p: Partner, *, actor: Optional[str] = None) -> None:
+    """«حذف المسوق نهائياً» (owner 22-12). He leaves every list and cannot
+    sign in; his phone is freed, so coming back means signing up from the
+    start with a new agreement. The money records stay (hidden) under the
+    old row. Refused while a payout request of his is still open."""
+    from app.domain.entities.partner_entities import (PartnerArea, PartnerDevice, PartnerDocument, PartnerLead,
+                                                      PartnerLocationRequest)
+    if p.status == "deleted":
+        return
+    open_payouts = (await db.execute(select(func.count()).where(
+        PartnerPayout.partner_id == p.id, PartnerPayout.status.in_(OPEN_PAYOUT)))).scalar() or 0
+    if open_payouts:
+        raise PartnerError("لهذا المسوق طلب صرف مفتوح — أنهِه (تحويل أو رفض) ثم احذف المسوق", 409,
+                           "partner_open_payout", "This marketer has an open payout request — finish it first")
+    stamp = now()
+    # The merchants he was still handling go back to the administration.
+    for lead in (await db.execute(select(PartnerLead).where(
+            PartnerLead.partner_id == p.id, PartnerLead.status.in_(("new", "in_progress"))))).scalars().all():
+        lead.status, lead.fail_reason = "returned", "حُذف حساب المسوق"
+        lead.decided_at, lead.note_seen_at = stamp, None
+    # His team is released, and he leaves the team he was in.
+    await db.execute(sql_update(Partner).where(Partner.sponsor_id == p.id)
+                     .values(sponsor_id=None, team_keep_mobile=None, team_keep_desktop=None, team_joined_at=None))
+    for model in (PartnerDevice, PartnerArea, PartnerLocationRequest, PartnerDocument):
+        await db.execute(sql_delete(model).where(model.partner_id == p.id))
+    p.deleted_phone, p.deleted_at, p.deleted_by = p.phone_e164, stamp, actor
+    p.phone_e164 = "!" + uuid.uuid4().hex[:19]          # frees the number (the column is unique)
+    p.status, p.decided_at, p.decided_by = "deleted", stamp, actor
+    p.sponsor_id = p.team_joined_at = None
+    p.geo_country = p.geo_region = p.geo_region_ar = p.geo_region_en = None
+    p.token_version = int(p.token_version or 1) + 1
+    await db.flush()
 
 
 def partner_view(p: Partner) -> dict:

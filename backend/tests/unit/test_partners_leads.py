@@ -61,8 +61,10 @@ async def test_location_many_areas_and_the_area_filter(pg):  # noqa: F811
         assert await who(text="عدن") == {c.id}
         assert await who(text=taiz["areas"][0]["ar"]) >= {a.id, b.id}
         assert await who(text="اليمن") == {a.id, b.id, c.id}
-        # changing the place replaces the old areas
-        await leads.set_location(s, a, "YE", "YE.02", [geo.region_of("YE", "YE.02")["areas"][0]["id"]])
+        # a later change is only a request: the place stays until the administration approves
+        req = await leads.set_location(s, a, "YE", "YE.02", [geo.region_of("YE", "YE.02")["areas"][0]["id"]])
+        assert req["status"] == "pending" and await who(region_id="YE.25") == {a.id, b.id}
+        await leads.decide_location_request(s, req["id"], approve=True, note=None, actor="الإدارة")
         assert await who(region_id="YE.25") == {b.id}
 
 

@@ -46,6 +46,8 @@ SOUND_OF = {
     # Activation requests (owner 21-12b): a soft sound of their own.
     "lead_new": "lead", "lead_transfer": "lead",
     "deduction": "reject",
+    # A change of area decided by the administration (owner 22-12).
+    "location_approved": "welcome", "location_rejected": "reject",
 }
 CHANNEL = {"money": "partners_money", "reject": "partners_reject_v2", "review": "partners_review_v2",
            "general": "partners_general_v2", "broadcast": "partners_broadcast",

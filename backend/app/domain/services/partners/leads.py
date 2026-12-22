@@ -10,13 +10,15 @@
 """
 from __future__ import annotations
 
+import json
 from typing import Optional
 from uuid import UUID
 
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.entities.partner_entities import Partner, PartnerArea, PartnerLead, PartnerLeadEvent
+from app.domain.entities.partner_entities import (Partner, PartnerArea, PartnerLead, PartnerLeadEvent,
+                                                  PartnerLocationRequest)
 
 from . import core, geo, notify
 
@@ -29,7 +31,7 @@ OPEN = ("new", "in_progress")
 
 # ── the marketer's location ──
 
-async def set_location(db: AsyncSession, p: Partner, country: str, region_id: str, area_ids: list) -> None:
+def _resolve(country: str, region_id: str, area_ids: list) -> tuple[dict, dict, list]:
     c = geo.country_of(country)
     if c is None:
         raise core.PartnerError("اختر الدولة", 422, "geo_country", "Choose the country")
@@ -38,11 +40,16 @@ async def set_location(db: AsyncSession, p: Partner, country: str, region_id: st
         raise core.PartnerError("اختر المحافظة", 422, "geo_region", "Choose the governorate")
     ids = list(dict.fromkeys(str(a) for a in (area_ids or [])))
     areas = [a for a in (geo.area_of(region, i) for i in ids) if a is not None]
-    if region["areas"] and not areas:
+    if geo.areas_total(region["id"]) and not areas:
         raise core.PartnerError("اختر منطقة واحدة على الأقل", 422, "geo_areas", "Choose at least one area")
     if len(areas) > MAX_AREAS:
         raise core.PartnerError(f"يمكن اختيار {MAX_AREAS} منطقة كحد أقصى", 422, "geo_areas_many",
                                 f"At most {MAX_AREAS} areas can be chosen")
+    return c, region, areas
+
+
+async def _apply(db: AsyncSession, p: Partner, country: str, region: dict, areas: list) -> None:
+    c = {"code": country}
     p.geo_country, p.geo_region = c["code"], region["id"]
     p.geo_region_ar, p.geo_region_en = region["ar"][:160], region["en"][:160]
     await db.execute(delete(PartnerArea).where(PartnerArea.partner_id == p.id))
@@ -50,6 +57,82 @@ async def set_location(db: AsyncSession, p: Partner, country: str, region_id: st
         db.add(PartnerArea(partner_id=p.id, country=c["code"], region_id=region["id"], area_id=a["id"],
                            name_ar=a["ar"][:160], name_en=a["en"][:160]))
     await db.flush()
+
+
+async def set_location(db: AsyncSession, p: Partner, country: str, region_id: str, area_ids: list) -> Optional[dict]:
+    """His first choice is written at once. After that (owner 22-12) a change
+    is only a request the administration approves or refuses: returns the
+    request's view then, None when the place was written."""
+    c, region, areas = _resolve(country, region_id, area_ids)
+    if not p.geo_country:
+        await _apply(db, p, c["code"], region, areas)
+        return None
+    now_ids = sorted(a["id"] for a in (await areas_of(db, [p.id]))[p.id])
+    if p.geo_country == c["code"] and p.geo_region == region["id"] and now_ids == sorted(a["id"] for a in areas):
+        raise core.PartnerError("لم تغيّر شيئاً في منطقتك", 409, "geo_same", "Nothing changed in your area")
+    await db.execute(delete(PartnerLocationRequest).where(PartnerLocationRequest.partner_id == p.id,
+                                                          PartnerLocationRequest.status == "pending"))
+    req = PartnerLocationRequest(partner_id=p.id, country=c["code"], region_id=region["id"],
+                                 region_ar=region["ar"][:160], region_en=region["en"][:160],
+                                 areas=json.dumps([{"id": a["id"], "ar": a["ar"][:160], "en": a["en"][:160]}
+                                                   for a in areas], ensure_ascii=False),
+                                 status="pending")
+    db.add(req)
+    await db.flush()
+    return location_request_view(req)
+
+
+def location_request_view(r: PartnerLocationRequest) -> dict:
+    c = geo.country_of(r.country) or {"code": r.country, "ar": r.country, "en": r.country}
+    return {"id": str(r.id), "partner_id": str(r.partner_id), "status": r.status, "note": r.note,
+            "country": {"code": c["code"], "ar": c["ar"], "en": c["en"]},
+            "region": {"id": r.region_id, "ar": r.region_ar, "en": r.region_en},
+            "areas": json.loads(r.areas or "[]"), "decided_by": r.decided_by,
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+            "decided_at": r.decided_at.isoformat() if r.decided_at else None}
+
+
+async def location_request_of(db: AsyncSession, partner_id) -> Optional[dict]:
+    """The marketer's latest request to change his place (waiting, or the
+    refusal he has not replaced yet)."""
+    r = (await db.execute(select(PartnerLocationRequest).where(PartnerLocationRequest.partner_id == partner_id)
+                          .order_by(PartnerLocationRequest.created_at.desc()).limit(1))).scalar_one_or_none()
+    if r is None or r.status == "approved":
+        return None
+    return location_request_view(r)
+
+
+async def decide_location_request(db: AsyncSession, request_id: str, *, approve: bool, note: Optional[str],
+                                  actor: Optional[str]) -> tuple[PartnerLocationRequest, Partner]:
+    try:
+        rid = UUID(str(request_id))
+    except ValueError:
+        raise core.PartnerError("الطلب غير موجود", 404, "geo_request", "Request not found")
+    r = (await db.execute(select(PartnerLocationRequest).where(PartnerLocationRequest.id == rid)
+                          .with_for_update())).scalar_one_or_none()
+    if r is None:
+        raise core.PartnerError("الطلب غير موجود", 404, "geo_request", "Request not found")
+    p = await core.lock_partner(db, r.partner_id)
+    if r.status != "pending":
+        raise core.PartnerError("تم البت في هذا الطلب من قبل", 409, "geo_request_done", "This request is already decided")
+    r.decided_at, r.decided_by = core.now(), actor
+    r.note = " ".join((note or "").split())[:500] or None
+    if approve:
+        r.status = "approved"
+        await _apply(db, p, r.country, {"id": r.region_id, "ar": r.region_ar or "", "en": r.region_en or ""},
+                     json.loads(r.areas or "[]"))
+        await notify.add(db, p, "location_approved",
+                         ar=("✅ تمت الموافقة على تغيير منطقتك", f"منطقتك الآن: {r.region_ar}."),
+                         en=("✅ Your area change is approved", f"Your area is now: {r.region_en}."),
+                         data={"request_id": str(r.id)})
+    else:
+        r.status = "rejected"
+        await notify.add(db, p, "location_rejected",
+                         ar=("لم تتم الموافقة على تغيير منطقتك", r.note or "بقيت منطقتك كما هي. تواصل مع الإدارة للتفاصيل."),
+                         en=("Your area change was not approved", r.note or "Your area stays as it is. Contact the administration."),
+                         data={"request_id": str(r.id)})
+    await db.flush()
+    return r, p
 
 
 async def areas_of(db: AsyncSession, partner_ids) -> dict:
@@ -88,14 +171,29 @@ def in_area(country: Optional[str] = None, region_id: Optional[str] = None, area
     if area_id:
         conds.append(Partner.id.in_(select(PartnerArea.partner_id).where(PartnerArea.area_id == area_id)))
     if text and text.strip():
-        like = f"%{text.strip()[:60]}%"
-        codes = [c["code"] for c in geo.countries()
-                 if text.strip().lower() in c["en"].lower() or text.strip() in c["ar"]][:40]
-        conds.append(or_(Partner.geo_region_ar.ilike(like), Partner.geo_region_en.ilike(like),
-                         Partner.geo_country.in_(codes or ["--"]),
-                         Partner.id.in_(select(PartnerArea.partner_id).where(
-                             or_(PartnerArea.name_ar.ilike(like), PartnerArea.name_en.ilike(like))))))
+        conds.append(place_like(text))
     return conds
+
+
+_HAMZA = ("أإآٱةىؤئ", "ااااهيوي")
+
+
+def folded(column):
+    """SQL: a name without hamza, «ة» as «ه» — the way people type it."""
+    return func.translate(func.lower(func.coalesce(column, "")), *_HAMZA)
+
+
+def place_like(text: str):
+    """Marketers whose country, governorate or one of their areas holds the
+    typed letters (owner 22-12: «امانه العاصمه» finds «أمانة العاصمة», from
+    the first letters)."""
+    f = geo.fold(text)[:60]
+    like = f"%{f}%"
+    codes = [c["code"] for c in geo.countries() if f in geo.fold(c["en"]) or f in geo.fold(c["ar"])][:40]
+    return or_(folded(Partner.geo_region_ar).like(like), folded(Partner.geo_region_en).like(like),
+               Partner.geo_country.in_(codes or ["--"]),
+               Partner.id.in_(select(PartnerArea.partner_id).where(
+                   or_(folded(PartnerArea.name_ar).like(like), folded(PartnerArea.name_en).like(like)))))
 
 
 # ── activation requests ──
