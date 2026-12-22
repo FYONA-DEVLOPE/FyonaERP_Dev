@@ -23,6 +23,7 @@ import 'notifications.dart';
 import 'operations.dart';
 import 'payouts.dart';
 import 'reports.dart';
+import 'sara.dart';
 import 'settings.dart';
 
 final tabProvider = StateProvider<int>((ref) => 0);
@@ -243,6 +244,9 @@ class TabHeader extends ConsumerWidget {
         Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900))),
         ...actions,
         const SizedBox(width: 8),
+        // Owner 22-12c: Sara is one tap away on every page.
+        const SaraButton(),
+        const SizedBox(width: 10),
         RoundIcon(HugeIcons.strokeRoundedNotification03, badge: unread, tooltip: ref.tr('notifications'),
             onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const NotificationsScreen()))),
       ]),

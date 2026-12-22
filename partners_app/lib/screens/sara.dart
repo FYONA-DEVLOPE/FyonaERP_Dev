@@ -155,6 +155,7 @@ class SaraDiagram extends StatelessWidget {
       'flow' => _flow(context),
       'compare' => _compare(context),
       'stats' => _stats(context),
+      'screen' => SaraAppScreen(d),
       _ => null,
     };
     if (body == null) return const SizedBox.shrink();
@@ -332,6 +333,267 @@ class SaraDiagram extends StatelessWidget {
       ]);
     });
   }
+}
+
+/// A picture of one of the app's own screens, with the button she means
+/// pointed at. Every label comes from the server's list of real screens.
+class SaraAppScreen extends StatelessWidget {
+  const SaraAppScreen(this.d, {super.key});
+  final Map<String, dynamic> d;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.fy;
+    final rows = _rows(d['rows']);
+    final nav = d['nav'] is List ? [for (final x in d['nav'] as List) str(x)] : const <String>[];
+    final tab = num0(d['tab'] ?? -1).toInt();
+    final navHl = num0(d['nav_hl'] ?? -1).toInt();
+    final users = str(d['app']) == 'users';
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 300),
+        child: Container(
+          decoration: BoxDecoration(
+            color: p.bg,
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(color: p.text3.withValues(alpha: .7), width: 2.5),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+              color: users ? Fy.primary : p.surface,
+              child: Column(children: [
+                Container(width: 38, height: 4, decoration: BoxDecoration(color: (users ? Colors.white : p.text3).withValues(alpha: .5), borderRadius: BorderRadius.circular(2))),
+                const SizedBox(height: 8),
+                Text(str(d['name']), textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14, height: 1.35, color: users ? Colors.white : p.text)),
+              ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                for (var i = 0; i < rows.length; i++) Padding(padding: EdgeInsets.only(bottom: i < rows.length - 1 ? 7 : 0), child: _row(context, rows[i])),
+              ]),
+            ),
+            if (nav.isNotEmpty)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+                decoration: BoxDecoration(color: p.surface, border: Border(top: BorderSide(color: p.border))),
+                child: Row(children: [
+                  for (var i = 0; i < nav.length; i++)
+                    Expanded(
+                      child: _Point(
+                        on: i == navHl,
+                        radius: 10,
+                        badge: false,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(nav[i], style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: i == tab || i == navHl ? Fy.primaryLight : p.text3)),
+                          ),
+                        ),
+                      ),
+                    ),
+                ]),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _row(BuildContext context, Map<String, dynamic> r) {
+    final p = context.fy;
+    final type = str(r['type']);
+    final on = r['hl'] == true;
+    final label = str(r['label']);
+    final sub = str(r['sub']);
+    switch (type) {
+      case 'chips':
+        final items = r['items'] is List ? [for (final x in r['items'] as List) str(x)] : const <String>[];
+        final hit = num0(r['hl'] is num ? r['hl'] : -1).toInt();
+        return Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.center, children: [
+          for (var i = 0; i < items.length; i++)
+            _Point(
+              on: i == hit,
+              radius: 20,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(20), border: Border.all(color: p.border)),
+                child: Text(items[i], style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, height: 1.3)),
+              ),
+            ),
+        ]);
+      case 'button':
+      case 'ghost':
+        final solid = type == 'button';
+        return _Point(
+          on: on,
+          radius: 12,
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            decoration: BoxDecoration(
+              color: solid ? Fy.primary : p.surface2,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: solid ? Fy.primary : p.border),
+            ),
+            child: Text(label, textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900, height: 1.35, color: solid ? Colors.white : p.text)),
+          ),
+        );
+      case 'field':
+        return _Point(
+          on: on,
+          radius: 12,
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.text3.withValues(alpha: .6))),
+            child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, height: 1.35, color: p.text2)),
+          ),
+        );
+      default:
+        return _Point(
+          on: on,
+          radius: 14,
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: p.border)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, height: 1.35)),
+              if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 11, color: p.text2, height: 1.45)),
+            ]),
+          ),
+        );
+    }
+  }
+}
+
+/// The part she points at: a ring that beats a few times and then rests,
+/// with a small «هنا» mark.
+class _Point extends StatefulWidget {
+  const _Point({required this.on, required this.child, this.radius = 12, this.badge = true});
+  final bool on, badge;
+  final double radius;
+  final Widget child;
+  @override
+  State<_Point> createState() => _PointState();
+}
+
+class _PointState extends State<_Point> with SingleTickerProviderStateMixin {
+  AnimationController? _c;
+  @override
+  void initState() {
+    super.initState();
+    if (widget.on) _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true, count: 8);
+  }
+
+  @override
+  void dispose() {
+    _c?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _c;
+    if (!widget.on || c == null) return widget.child;
+    return AnimatedBuilder(
+      animation: c,
+      builder: (context, child) => Stack(clipBehavior: Clip.none, children: [
+        Container(
+          key: const ValueKey('sara-point'),
+          foregroundDecoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(widget.radius),
+            border: Border.all(color: Fy.primaryLight, width: 2.5),
+          ),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(widget.radius),
+            boxShadow: [BoxShadow(color: Fy.primaryLight.withValues(alpha: .25 + .45 * c.value), blurRadius: 6 + 10 * c.value, spreadRadius: 1 + 2 * c.value)],
+          ),
+          child: child,
+        ),
+        if (widget.badge)
+          PositionedDirectional(
+            top: -9,
+            end: -6,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(color: Fy.primaryLight, borderRadius: BorderRadius.circular(10)),
+              child: Text(Directionality.of(context) == TextDirection.rtl ? 'هنا' : 'here', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900, height: 1.3)),
+            ),
+          ),
+      ]),
+      child: widget.child,
+    );
+  }
+}
+
+/// Sara's round button of the header: her photo inside a ring of light that
+/// makes one calm turn and rests (the same look as in the users' app).
+class SaraButton extends StatefulWidget {
+  const SaraButton({super.key, this.size = 42});
+  final double size;
+  @override
+  State<SaraButton> createState() => _SaraButtonState();
+}
+
+class _SaraButtonState extends State<SaraButton> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 3600))..forward();
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+        message: 'سارة',
+        child: GestureDetector(
+          key: const ValueKey('sara-button'),
+          onTap: () {
+            _c.forward(from: 0);
+            Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SaraScreen()));
+          },
+          child: AnimatedBuilder(
+            animation: _c,
+            builder: (context, child) => CustomPaint(foregroundPainter: _Halo(_c.value), child: child),
+            child: Container(
+              width: widget.size,
+              height: widget.size,
+              padding: EdgeInsets.all(widget.size * .06),
+              decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: Fy.primary.withValues(alpha: .28), blurRadius: widget.size * .3, offset: Offset(0, widget.size * .08))]),
+              child: ClipOval(child: Image.asset(kSaraPhoto, fit: BoxFit.cover, gaplessPlayback: true)),
+            ),
+          ),
+        ),
+      );
+}
+
+class _Halo extends CustomPainter {
+  _Halo(this.phase);
+  final double phase;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final radius = size.shortestSide * .49;
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6
+        ..shader = SweepGradient(
+          transform: GradientRotation(phase * 6.283185307),
+          colors: [Fy.primary.withAlpha(30), Fy.primary.withAlpha(220), Colors.white.withAlpha(170), Fy.primary.withAlpha(30)],
+        ).createShader(Rect.fromCircle(center: center, radius: radius)),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_Halo old) => old.phase != phase;
 }
 
 class SaraScreen extends ConsumerStatefulWidget {

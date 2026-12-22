@@ -70,6 +70,26 @@ final _stats = {
   ],
 };
 
+final _screen = {
+  'kind': 'screen', 'title': 'وين تضغط عشان تقبل الطلب', 'name': 'طلب جديد', 'app': 'partners', 'tab': -1, 'nav_hl': -1,
+  'nav': ['الرئيسية', 'العمليات', 'العملاء', 'التقارير', 'الحساب'],
+  'rows': [
+    {'type': 'card', 'label': 'بيانات التاجر', 'sub': 'التاجر · رقم التاجر · عنوان التاجر · نوع النظام', 'hl': false},
+    {'type': 'ghost', 'label': 'نسخ رقم التاجر', 'sub': '', 'hl': false},
+    {'type': 'button', 'label': 'قبول الطلب', 'sub': '', 'hl': true},
+    {'type': 'ghost', 'label': 'رفض ونقل إلى مسوق آخر', 'sub': '', 'hl': false},
+  ],
+};
+final _payScreen = {
+  'kind': 'screen', 'title': 'وين يكتب التاجر كودك', 'name': 'تفعيل اشتراك التاجر — الكمبيوتر', 'app': 'users', 'tab': -1, 'nav_hl': -1, 'nav': [],
+  'rows': [
+    {'type': 'chips', 'items': ['تحويل بنكي'], 'hl': -1},
+    {'type': 'ghost', 'label': 'اضغط لإرفاق صور الإشعار', 'sub': '', 'hl': false},
+    {'type': 'field', 'label': 'كود المسوق', 'sub': '', 'hl': true},
+    {'type': 'button', 'label': 'إرسال الطلب للمراجعة', 'sub': '', 'hl': false},
+  ],
+};
+
 final _videos = [
   {'id': 'v1', 'title_ar': 'مميزات نظام FYONA للتاجر', 'title_en': 'What FYONA gives a merchant', 'about_ar': 'الديون، المخزون، الفواتير والتقارير في دقائق', 'url': 'https://example.com/v1', 'minutes': 6},
   {'id': 'v2', 'title_ar': 'كيف تتعامل مع التاجر من أول زيارة إلى الاشتراك وكتابة كودك', 'title_en': 'From the first visit to the subscription', 'about_ar': '', 'url': 'https://example.com/v2', 'minutes': 0},
@@ -187,18 +207,18 @@ void main() {
     for (final dark in [true, false]) {
       final tag = '${s.width.toInt()}-${dark ? 'dark' : 'light'}';
       testWidgets('an answer draws each kind of drawing ($tag)', (t) async {
-        _size(t, Size(s.width, 2600));
+        _size(t, Size(s.width, 3600));
         final api = _FakeApi();
         await t.pumpWidget(_app(const SaraScreen(), api, 'ar', dark));
         await _settle(t);
         var n = 0;
-        for (final d in [_steps, _flow, _compare, _stats]) {
+        for (final d in [_steps, _flow, _compare, _stats, _screen, _payScreen]) {
           api.next = {'text': 'شوف الرسمة، كذا أوضح لك 👇', 'diagram': d, 'tips': ['كيف أطلب الصرف؟', 'كيف أكبّر فريقي؟']};
           await t.enterText(find.byKey(const ValueKey('sara-input')), 'سؤال ${++n}');
           await t.tap(find.byKey(const ValueKey('sara-send')));
           await _settle(t);
           expect(t.takeException(), isNull, reason: '${d['kind']}');
-          expect(find.byKey(ValueKey('sara-diagram-${d['kind']}')), findsOneWidget);
+          expect(find.byKey(ValueKey('sara-diagram-${d['kind']}')), d == _payScreen ? findsNWidgets(2) : findsOneWidget);
         }
         expect(find.byKey(const ValueKey('sara-typing')), findsNothing);
         expect(find.text('يفتح بطاقة «كود المسوق» ويكتب كودك'), findsOneWidget);
@@ -206,8 +226,10 @@ void main() {
         expect(find.text('كيف أكبّر فريقي؟'), findsOneWidget);                // only the last answer offers questions
         // The talk goes with every question, the oldest dropped after eight turns.
         expect(api.posts.first['history'], isEmpty);
-        expect((api.posts.last['history'] as List).length, 6);
-        expect((api.posts.last['history'] as List).first, {'role': 'user', 'text': 'سؤال 1'});
+        expect((api.posts.last['history'] as List).length, 8);
+        expect(find.byKey(const ValueKey('sara-point')), findsNWidgets(2));    // one button pointed at in each picture
+        expect(find.text('رفض ونقل إلى مسوق آخر'), findsOneWidget);
+        expect((api.posts.last['history'] as List).first, {'role': 'user', 'text': 'سؤال 2'});
         await _shot(t, 'answers-$tag');
       });
     }
@@ -301,7 +323,7 @@ void main() {
       await t.pump(const Duration(milliseconds: 300));
       expect(t.takeException(), isNull);
       expect(find.text('سارة'), findsOneWidget);
-      expect(find.text('الفيديوهات التعليمية'), findsOneWidget);
+      expect(find.text('الشروحات التعليمية'), findsOneWidget);
       await _shot(t, 'account-${s.width.toInt()}');
       await t.tap(find.byKey(const ValueKey('open-training')));
       await t.pump();
