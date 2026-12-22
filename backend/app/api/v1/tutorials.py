@@ -201,7 +201,7 @@ function onYouTubeIframeAPIReady(){player=new YT.Player('p',{videoId:q.get('v'),
   start:parseInt(q.get('s')||'0'),hl:q.get('hl')||'ar',origin:location.origin},
  events:{onReady:function(){ready=true;send({t:'ready',dur:player.getDuration()||0,
    rates:player.getAvailablePlaybackRates()||[1]});player.playVideo();setInterval(tick,400);
-   setTimeout(function(){if(!began){try{player.mute();player.playVideo();send({t:'muted'})}catch(e){}}},3000)},
+   setTimeout(function(){if(!began){try{player.mute();player.playVideo();send({t:'muted'})}catch(e){}}},4000)},
   onStateChange:function(e){if(e.data===1||e.data===3)began=true;send({t:'state',s:e.data,levels:player.getAvailableQualityLevels()||[]})},
   onPlaybackQualityChange:function(e){send({t:'quality',q:e.data})},
   onError:function(e){send({t:'error',code:e.data})}}})}
