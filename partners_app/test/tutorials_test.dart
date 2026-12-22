@@ -283,6 +283,15 @@ void main() {
     await t.pump(const Duration(milliseconds: 100));
     expect(made, 2);
     expect(find.byType(WaitPlay), findsOneWidget);
+    // The device refused to start with sound: one tap turns it on.
+    e.c.add({'t': 'ready', 'dur': 270});
+    e.c.add({'t': 'state', 's': 1});
+    e.c.add({'t': 'muted'});
+    await t.pump(const Duration(milliseconds: 100));
+    await t.tap(find.byKey(const ValueKey('player-unmute')));
+    await t.pump(const Duration(milliseconds: 100));
+    expect(e.sent.last.$1, 'unmute');
+    expect(find.byKey(const ValueKey('player-unmute')), findsNothing);
     e.c.add({'t': 'error', 'code': 100});
     await t.pump(const Duration(milliseconds: 100));
     expect(find.text('هذا الفيديو غير متاح الآن.'), findsOneWidget);

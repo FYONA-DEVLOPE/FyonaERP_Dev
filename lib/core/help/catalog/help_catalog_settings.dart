@@ -187,6 +187,14 @@ const List<HelpEntry> kHelpSettings = [
     en: 'Tap a part and the video jumps straight to it.',
   ),
   HelpEntry(
+    id: 's.tutorials.unmute',
+    texts: ['اضغط لتشغيل الصوت', 'Tap for sound'],
+    icons: [Icons.volume_off_rounded],
+    icon: Icons.volume_up_rounded,
+    ar: 'الفيديو بدأ بدون صوت. اضغط هنا يشتغل الصوت.',
+    en: 'The video started silent. Tap here to turn the sound on.',
+  ),
+  HelpEntry(
     id: 's.tutorials.youtube',
     texts: ['فتح في يوتيوب', 'Open in YouTube'],
     icon: Icons.open_in_new_rounded,

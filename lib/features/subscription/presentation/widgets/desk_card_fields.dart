@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
+import 'package:fyona_flutter/core/desktop/desk_webview_env.dart';
 import 'package:webview_windows/webview_windows.dart';
 
 import '../../../../core/desktop/desk_glass.dart';
@@ -74,6 +75,7 @@ class _DeskCardFieldsState extends State<DeskCardFields> {
 
   Future<void> _start() async {
     try {
+      await ensureDeskWebviewEnv();
       final web = WebviewController();
       await web.initialize();
       await web.setBackgroundColor(Colors.transparent);

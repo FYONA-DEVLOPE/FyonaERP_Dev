@@ -189,7 +189,7 @@ PLAYER = """<!doctype html><html><head><meta charset="utf-8">
 <link rel="preconnect" href="https://www.google.com"><link rel="dns-prefetch" href="https://googlevideo.com">
 <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p,iframe{position:absolute;inset:0;width:100%;height:100%;border:0}</style>
 </head><body><div id="p"></div><script>
-var q=new URLSearchParams(location.search),player=null,ready=false,last='';
+var q=new URLSearchParams(location.search),player=null,ready=false,last='',began=false;
 function send(o){var s=JSON.stringify(o);if(o.t!=='time')document.documentElement.setAttribute('data-last',o.t+(o.s!==undefined?':'+o.s:'')+(o.code!==undefined?':'+o.code:''));
  try{if(window.Fyona&&Fyona.postMessage){Fyona.postMessage(s);return}}catch(e){}
  try{if(window.chrome&&chrome.webview){chrome.webview.postMessage(s);return}}catch(e){}}
@@ -200,13 +200,15 @@ function onYouTubeIframeAPIReady(){player=new YT.Player('p',{videoId:q.get('v'),
  playerVars:{autoplay:1,playsinline:1,rel:0,modestbranding:1,controls:0,disablekb:1,fs:0,iv_load_policy:3,
   start:parseInt(q.get('s')||'0'),hl:q.get('hl')||'ar',origin:location.origin},
  events:{onReady:function(){ready=true;send({t:'ready',dur:player.getDuration()||0,
-   rates:player.getAvailablePlaybackRates()||[1]});player.playVideo();setInterval(tick,400)},
-  onStateChange:function(e){send({t:'state',s:e.data,levels:player.getAvailableQualityLevels()||[]})},
+   rates:player.getAvailablePlaybackRates()||[1]});player.playVideo();setInterval(tick,400);
+   setTimeout(function(){if(!began){try{player.mute();player.playVideo();send({t:'muted'})}catch(e){}}},3000)},
+  onStateChange:function(e){if(e.data===1||e.data===3)began=true;send({t:'state',s:e.data,levels:player.getAvailableQualityLevels()||[]})},
   onPlaybackQualityChange:function(e){send({t:'quality',q:e.data})},
   onError:function(e){send({t:'error',code:e.data})}}})}
 function cmd(c,a){if(!ready)return;
  if(c==='play')player.playVideo();else if(c==='pause')player.pauseVideo();
  else if(c==='seek')player.seekTo(a,true);else if(c==='rate')player.setPlaybackRate(a);
+ else if(c==='unmute'){player.unMute();player.playVideo()}
  else if(c==='quality'){try{player.setPlaybackQualityRange(a,a)}catch(e){}try{player.setPlaybackQuality(a)}catch(e){}}}
 var t=document.createElement('script');t.src='https://www.youtube.com/iframe_api';
 t.onerror=function(){send({t:'error',code:-1})};document.head.appendChild(t);

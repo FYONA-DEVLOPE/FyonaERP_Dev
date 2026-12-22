@@ -12,6 +12,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 import 'package:webview_windows/webview_windows.dart' as win;
 
+import '../../core/desktop/desk_webview_env.dart';
 import '../../core/theme/app_colors.dart';
 
 double num0(dynamic v) => v is num ? v.toDouble() : (v is String ? double.tryParse(v) ?? 0 : 0);
@@ -116,6 +117,7 @@ class WindowsTutorialEngine implements TutorialEngine {
 
   Future<void> _start(String url) async {
     try {
+      await ensureDeskWebviewEnv();
       await _c.initialize();
       await _c.setBackgroundColor(Colors.black);
       await _c.setPopupWindowPolicy(win.WebviewPopupWindowPolicy.deny);
@@ -194,7 +196,7 @@ class _TutorialPlayerScreenState extends State<TutorialPlayerScreen> {
   late TutorialEngine _engine;
   StreamSubscription<Map<String, dynamic>>? _sub;
   Timer? _hide;
-  bool _ready = false, _started = false, _playing = false, _waiting = true, _ended = false, _full = false, _controls = true;
+  bool _ready = false, _started = false, _playing = false, _waiting = true, _ended = false, _full = false, _controls = true, _muted = false;
   double _pos = 0, _dur = 0, _buf = 0, _rate = 1;
   double? _drag;
   String _quality = '', _wantQuality = 'auto';
@@ -242,6 +244,9 @@ class _TutorialPlayerScreenState extends State<TutorialPlayerScreen> {
           _quality = str(e['q']);
         case 'quality':
           _quality = str(e['q']);
+        case 'muted':
+          // The device refused to start with sound: it plays silent until he asks.
+          _muted = true;
         case 'error':
           _error = num0(e['code']).toInt();
           _waiting = false;
@@ -310,7 +315,7 @@ class _TutorialPlayerScreenState extends State<TutorialPlayerScreen> {
     _engine.dispose();
     setState(() {
       _video = v;
-      _ready = _started = _playing = _ended = false;
+      _ready = _started = _playing = _ended = _muted = false;
       _waiting = true;
       _pos = _dur = _buf = 0;
       _rate = 1;
@@ -520,6 +525,31 @@ class _TutorialPlayerScreenState extends State<TutorialPlayerScreen> {
             _ErrorCard(ar: _ar, code: _error!, youtubeId: str(_video['youtube_id']), onRetry: () => _switchTo(_video))
           else if (_waiting || !_ready)
             WaitPlay(ar: _ar, first: !_started),
+          if (_muted && _error == null)
+            PositionedDirectional(
+              top: 8,
+              start: 8,
+              child: Material(
+                color: _red,
+                borderRadius: BorderRadius.circular(20),
+                child: InkWell(
+                  key: const ValueKey('player-unmute'),
+                  borderRadius: BorderRadius.circular(20),
+                  onTap: () {
+                    _engine.send('unmute');
+                    setState(() => _muted = false);
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(Icons.volume_off_rounded, color: Colors.white, size: 18),
+                      const SizedBox(width: 6),
+                      Text(_t('اضغط لتشغيل الصوت', 'Tap for sound'), style: const TextStyle(fontFamily: 'Cairo', color: Colors.white, fontWeight: FontWeight.w800, fontSize: 12.5)),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
           if (_error == null && shown) ...[
             if (!(_waiting || !_ready))
               Center(
