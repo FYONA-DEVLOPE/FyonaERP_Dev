@@ -40,6 +40,7 @@ from app.domain.services.auth2_service import AuthError
 from app.domain.services.otp import engine
 from app.domain.services.otp.engine import OtpError
 from app.domain.services.partners import config, core, geo, leads, notify, sara, team
+from app.domain.services import tutorials
 
 logger = get_logger("partners_api")
 router = APIRouter(prefix="/partners", tags=["FYONA Partners"])
@@ -441,7 +442,7 @@ async def me(p: Partner = Depends(current_partner), db: AsyncSession = Depends(g
            "leads": await leads.counts(db, p.id) if p.status == "approved" else {"new": 0, "in_progress": 0},
            "company_rep": cfg.get("company_rep") or "",
            # «الشروحات التعليمية» shows only when there is something to watch.
-           "tutorials": bool(cfg.get("training_videos")),
+           "tutorials": await tutorials.any_for(db, "partners"),
            # His own commission percent (phone / computer), his team level included.
            "rates": {"mobile": format(core.rate_of(cfg, p, "mobile", "business", size).normalize(), "f"),
                      "desktop": format(core.rate_of(cfg, p, "desktop", "desktop", size).normalize(), "f")}}

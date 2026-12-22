@@ -369,9 +369,50 @@ class PartnerWallet(Base):
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
+class TutorialSection(Base):
+    """«الشروحات التعليمية» (owner 22-12c): a titled group of videos written
+    by the administration. `audience` keeps the users' tutorials and the
+    marketers' tutorials fully apart; `track` is the list it belongs to:
+    personal · business_mobile · business_desktop · partners_app (marketers
+    only)."""
+    __tablename__ = "tutorial_sections"
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    audience = Column(String(12), nullable=False, index=True)      # users | partners
+    track = Column(String(24), nullable=False, index=True)
+    title_ar = Column(String(120), nullable=False)
+    title_en = Column(String(120))
+    position = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_by = Column(String(120))
+
+
+class TutorialVideo(Base):
+    """One video of a section. The film itself lives on YouTube (unlisted):
+    nothing is stored on the server or inside the apps. `chapters` is JSON
+    [{"t": seconds, "title_ar": …, "title_en": …}] — the parts a viewer can
+    jump to."""
+    __tablename__ = "tutorial_videos"
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    section_id = Column(PG_UUID(as_uuid=True), ForeignKey("tutorial_sections.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    title_ar = Column(String(160), nullable=False)
+    title_en = Column(String(160))
+    about_ar = Column(String(400))
+    about_en = Column(String(400))
+    youtube_id = Column(String(16), nullable=False)
+    chapters = Column(Text)
+    duration_sec = Column(Integer, nullable=False, default=0)
+    position = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    created_by = Column(String(120))
+
+
 ALL_TABLES = (Partner, PartnerDevice, PartnerReferral, PartnerLedger, PartnerAccount,
               PartnerPayout, PartnerNotification, PartnerSetting, PartnerWallet, PartnerDocument,
-              PartnerArea, PartnerLead, PartnerLeadEvent, PartnerLocationRequest)
+              PartnerArea, PartnerLead, PartnerLeadEvent, PartnerLocationRequest,
+              TutorialSection, TutorialVideo)
 
 # Columns added after the first test build (16-12b): ``ADD COLUMN IF NOT
 # EXISTS`` on servers whose tables already exist.

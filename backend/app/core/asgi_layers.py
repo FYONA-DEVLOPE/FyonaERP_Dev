@@ -116,6 +116,8 @@ class SecurityHeaders:
                     pass  # legal pages send their own hash-pinned policy
                 elif path.endswith("/desktop/stripe/card-frame") and "content-security-policy" in h:
                     pass  # the computer's card fields: own policy (Stripe only)
+                elif path.endswith("/tutorials/player") and "content-security-policy" in h:
+                    pass  # the tutorials' player page: own policy (YouTube only)
                 elif path.startswith("/docs") or path.startswith("/redoc") or path.startswith("/openapi.json"):
                     h["Content-Security-Policy"] = DOCS_CSP
                 else:

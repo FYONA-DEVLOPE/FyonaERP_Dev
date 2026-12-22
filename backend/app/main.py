@@ -491,3 +491,5 @@ from .api.v1.partners import router as partners_router  # noqa: E402
 from .api.v1.admin_partners import router as admin_partners_router  # noqa: E402
 app.include_router(partners_router, prefix=settings.API_PREFIX)
 app.include_router(admin_partners_router, prefix=settings.API_PREFIX)
+from .api.v1.tutorials import router as tutorials_router  # noqa: E402
+app.include_router(tutorials_router, prefix=settings.API_PREFIX)
