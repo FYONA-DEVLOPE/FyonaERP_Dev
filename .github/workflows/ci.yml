@@ -362,7 +362,9 @@ jobs:
       (github.event_name == 'workflow_dispatch' && inputs.builds) ||
       (github.event_name == 'push' && needs.changes.outputs.native == 'true' &&
         github.ref != 'refs/heads/claude/windows-edition')
-    runs-on: macos-latest
+    # 22-12: GitHub had no arm64 Mac to give (four runs cancelled unassigned);
+    # the Intel image builds the same app.
+    runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
