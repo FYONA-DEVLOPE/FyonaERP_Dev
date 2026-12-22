@@ -96,3 +96,11 @@ async def test_lists_switches_and_instant_delete(pg):  # noqa: F811
         with pytest.raises(T.TutorialError) as e:
             await T.delete_video(s, "not-an-id")
         assert e.value.status == 404
+
+
+def test_the_administration_route_is_not_swallowed_by_the_marketer_route():
+    """«/admin/partners/tutorials» must be registered before the marketers'
+    «/admin/partners/{partner_id}» (found on the live trial, 22-12)."""
+    from pathlib import Path
+    main = (Path(__file__).resolve().parents[2] / "app" / "main.py").read_text(encoding="utf-8")
+    assert main.index("app.include_router(tutorials_router") < main.index("app.include_router(admin_partners_router")
