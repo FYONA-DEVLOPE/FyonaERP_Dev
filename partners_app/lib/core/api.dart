@@ -119,7 +119,12 @@ class Api {
           options: Options(
             method: method,
             responseType: bytes ? ResponseType.bytes : ResponseType.json,
-            headers: {if (_access != null) 'Authorization': 'Bearer $_access', 'Accept-Language': _lang()},
+            headers: {
+              if (_access != null) 'Authorization': 'Bearer $_access',
+              'Accept-Language': _lang(),
+              // The phone's clock: Sara's «وقت التسويق» reminders go by it.
+              'X-Tz-Offset': '${DateTime.now().timeZoneOffset.inMinutes}',
+            },
           ));
     } on DioException catch (e) {
       final auth = path.startsWith('/partners/auth/');

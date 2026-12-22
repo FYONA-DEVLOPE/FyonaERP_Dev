@@ -28,7 +28,7 @@ from app.core.logging import get_logger
 from app.domain.entities.partner_entities import (Partner, PartnerArea, PartnerDocument, PartnerLead,
                                                   PartnerLedger, PartnerLocationRequest, PartnerPayout,
                                                   PartnerReferral)
-from app.domain.services.partners import config, core, geo, hooks, leads, notify, team
+from app.domain.services.partners import config, core, geo, hooks, leads, notify, sara, team
 
 from .partners import (_day_range, agreement_file, document_view, documents_of, receipt_file,
                        receipts_dir)
@@ -178,6 +178,9 @@ class SettingsIn(BaseModel):
     team_tiers: Optional[list[dict]] = None
     # Who signs for the company in the agreement («ويمثلها»).
     company_rep: Optional[str] = Field(None, max_length=120)
+    # The marketers' training videos (the whole list) and Sara's approved facts.
+    training_videos: Optional[list[dict]] = None
+    sara_notes: Optional[str] = Field(None, max_length=4000)
     actor: Optional[str] = None
 
 
@@ -199,6 +202,11 @@ async def put_settings(body: SettingsIn, db: AsyncSession = Depends(get_db), _=D
         clean = config.clean_tiers(change["team_tiers"])
         if len(clean) != len(change["team_tiers"]):
             raise HTTPException(422, detail="مستوى فريق غير صالح: عدد الأعضاء 1 فأكثر بلا تكرار، والنسب بين 0 و 100")
+    if "training_videos" in change:
+        if len(change["training_videos"]) > config.MAX_VIDEOS:
+            raise HTTPException(422, detail=f"أقصى عدد للفيديوهات {config.MAX_VIDEOS}")
+        if len(config.clean_videos(change["training_videos"])) != len(change["training_videos"]):
+            raise HTTPException(422, detail="فيديو غير صالح: اكتب العنوان ورابطاً يبدأ بـ https://")
     saved = await config.save(db, change, actor=actor)
     await db.commit()
     return ok(saved, "تم الحفظ")
@@ -258,6 +266,11 @@ async def reconcile(db: AsyncSession = Depends(get_db), _=Depends(WRITE)):
     try:
         fired = await core.contract_tick(db)
         await _commit(db)
+        # Sara's «وقت التسويق» reminders (8:00 and 14:00, each marketer's clock).
+        rushed = await sara.rush_tick(db)
+        if rushed:
+            await _commit(db)
+            out = {**(out or {}), "sara_reminders": rushed}
         out = {**(out or {}), "contract_reminders": len(fired)}
     except Exception as exc:  # noqa: BLE001 - reminders never break reconciling
         await db.rollback()

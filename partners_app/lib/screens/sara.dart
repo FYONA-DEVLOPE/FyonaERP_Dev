@@ -1,0 +1,665 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons/hugeicons.dart';
+
+import '../core/api.dart';
+import '../core/format.dart';
+import '../core/l10n.dart';
+import '../core/session.dart';
+import '../core/theme.dart';
+import '../widgets/ui.dart';
+
+/// «سارة» (owner 22-12c): the marketer's own trainer. She answers from his
+/// own figures and the system's real rules, in a few words and a drawing
+/// the app renders here (steps, a flow, two columns, figures). The talk is
+/// kept on the phone's memory only, per marketer, and never on the server.
+
+const kSaraPhoto = 'assets/images/sara_avatar.jpg';
+
+class SaraMsg {
+  const SaraMsg({required this.mine, required this.text, this.diagram, this.tips = const [], this.failed = false});
+  final bool mine, failed;
+  final String text;
+  final Map<String, dynamic>? diagram;
+  final List<String> tips;
+}
+
+/// One talk per marketer id: another account on the same phone starts empty.
+final saraTalkProvider = StateProvider.family<List<SaraMsg>, String>((ref, id) => const []);
+
+final saraBriefProvider = FutureProvider.autoDispose<Map<String, dynamic>>((ref) async {
+  return map(await ref.watch(apiProvider).get('/partners/sara/brief'));
+});
+
+/// Sara is always her photo (never an «AI» icon).
+class SaraFace extends StatelessWidget {
+  const SaraFace({super.key, this.size = 40, this.online = false});
+  final double size;
+  final bool online;
+  @override
+  Widget build(BuildContext context) {
+    final face = Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Fy.primary, width: size > 60 ? 2.5 : 1.5)),
+      child: ClipOval(child: Image.asset(kSaraPhoto, fit: BoxFit.cover, gaplessPlayback: true)),
+    );
+    if (!online) return face;
+    return Stack(clipBehavior: Clip.none, children: [
+      face,
+      PositionedDirectional(
+        bottom: 0,
+        end: 0,
+        child: Container(
+          width: size * .26,
+          height: size * .26,
+          decoration: BoxDecoration(color: Fy.success, shape: BoxShape.circle, border: Border.all(color: context.fy.bg, width: 2)),
+        ),
+      ),
+    ]);
+  }
+}
+
+const _icons = <String, HIcon>{
+  'store': HugeIcons.strokeRoundedStore01,
+  'phone': HugeIcons.strokeRoundedSmartPhone01,
+  'pc': HugeIcons.strokeRoundedComputer,
+  'code': HugeIcons.strokeRoundedCoupon01,
+  'money': HugeIcons.strokeRoundedMoney03,
+  'pin': HugeIcons.strokeRoundedLocation05,
+  'user': HugeIcons.strokeRoundedUser,
+  'team': HugeIcons.strokeRoundedUserGroup,
+  'bank': HugeIcons.strokeRoundedBank,
+  'check': HugeIcons.strokeRoundedTick02,
+  'close': HugeIcons.strokeRoundedCancel01,
+  'swap': HugeIcons.strokeRoundedExchange01,
+  'bell': HugeIcons.strokeRoundedNotification03,
+  'doc': HugeIcons.strokeRoundedInvoice01,
+  'wallet': HugeIcons.strokeRoundedWallet01,
+  'walk': HugeIcons.strokeRoundedWalking,
+  'star': HugeIcons.strokeRoundedStar,
+  'chart': HugeIcons.strokeRoundedChartHistogram,
+  'chat': HugeIcons.strokeRoundedBubbleChat,
+  'play': HugeIcons.strokeRoundedPlayCircle,
+  'time': HugeIcons.strokeRoundedClock01,
+  'gift': HugeIcons.strokeRoundedGift,
+  'search': HugeIcons.strokeRoundedSearch01,
+  'up': HugeIcons.strokeRoundedChartIncrease,
+};
+
+HIcon saraIcon(dynamic name) => _icons[str(name)] ?? HugeIcons.strokeRoundedTick02;
+
+List<Map<String, dynamic>> _rows(dynamic v) => v is List ? [for (final x in v) if (x is Map) map(x)] : const [];
+
+/// Each part of a drawing comes in softly, one after the other.
+class _Rise extends StatelessWidget {
+  const _Rise({required this.index, required this.child});
+  final int index;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: 1),
+        duration: Duration(milliseconds: 320 + 110 * index.clamp(0, 6)),
+        curve: Curves.easeOutCubic,
+        builder: (_, t, c) => Opacity(opacity: t, child: Transform.translate(offset: Offset(0, 14 * (1 - t)), child: c)),
+        child: child,
+      );
+}
+
+class _IconDisc extends StatelessWidget {
+  const _IconDisc(this.name, {this.size = 40, this.filled = false});
+  final dynamic name;
+  final double size;
+  final bool filled;
+  @override
+  Widget build(BuildContext context) => Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: filled ? Fy.primary : Fy.primary.withValues(alpha: context.fy.dark ? .22 : .10),
+          borderRadius: BorderRadius.circular(size * .32),
+        ),
+        alignment: Alignment.center,
+        child: Ic(saraIcon(name), size: size * .52, color: filled ? Colors.white : (context.fy.dark ? const Color(0xFFF2A3B3) : Fy.primary)),
+      );
+}
+
+class _TitleSub extends StatelessWidget {
+  const _TitleSub(this.row);
+  final Map<String, dynamic> row;
+  @override
+  Widget build(BuildContext context) {
+    final sub = str(row['sub']);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+      Text(str(row['title']), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, height: 1.35)),
+      if (sub.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Text(sub, style: TextStyle(color: context.fy.text2, fontSize: 12, height: 1.4)),
+        ),
+    ]);
+  }
+}
+
+/// The drawing of one answer. Unknown kinds draw nothing.
+class SaraDiagram extends StatelessWidget {
+  const SaraDiagram(this.d, {super.key});
+  final Map<String, dynamic> d;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.fy;
+    final kind = str(d['kind']);
+    final Widget? body = switch (kind) {
+      'steps' => _steps(context),
+      'flow' => _flow(context),
+      'compare' => _compare(context),
+      'stats' => _stats(context),
+      _ => null,
+    };
+    if (body == null) return const SizedBox.shrink();
+    final title = str(d['title']);
+    return Container(
+      key: ValueKey('sara-diagram-$kind'),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+      decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(20), border: Border.all(color: p.border)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (title.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Row(children: [
+              Container(width: 4, height: 18, decoration: BoxDecoration(color: Fy.primary, borderRadius: BorderRadius.circular(2))),
+              const SizedBox(width: 8),
+              Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15))),
+            ]),
+          ),
+        body,
+      ]),
+    );
+  }
+
+  Widget _steps(BuildContext context) {
+    final rows = _rows(d['items']);
+    return Column(children: [
+      for (var i = 0; i < rows.length; i++)
+        _Rise(
+          index: i,
+          child: IntrinsicHeight(
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Column(children: [
+                Container(
+                  width: 28,
+                  height: 28,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(color: Fy.primary, shape: BoxShape.circle),
+                  child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 13, height: 1.1)),
+                ),
+                if (i < rows.length - 1) Expanded(child: Container(width: 2, margin: const EdgeInsets.symmetric(vertical: 3), color: Fy.primary.withValues(alpha: .35))),
+              ]),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: i < rows.length - 1 ? 12 : 0),
+                  child: Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: context.fy.surface2, borderRadius: BorderRadius.circular(14)),
+                    child: Row(children: [
+                      _IconDisc(rows[i]['icon'], size: 36),
+                      const SizedBox(width: 10),
+                      Expanded(child: _TitleSub(rows[i])),
+                    ]),
+                  ),
+                ),
+              ),
+            ]),
+          ),
+        ),
+    ]);
+  }
+
+  Widget _flow(BuildContext context) {
+    final rows = _rows(d['items']);
+    return Column(children: [
+      for (var i = 0; i < rows.length; i++) ...[
+        _Rise(
+          index: i,
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+            decoration: BoxDecoration(
+              color: context.fy.surface2,
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: i == rows.length - 1 ? Fy.primary : Colors.transparent, width: 1.5),
+            ),
+            child: Row(children: [
+              _IconDisc(rows[i]['icon'], size: 42, filled: i == rows.length - 1),
+              const SizedBox(width: 12),
+              Expanded(child: _TitleSub(rows[i])),
+            ]),
+          ),
+        ),
+        if (i < rows.length - 1)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 3),
+            child: Icon(Icons.arrow_downward_rounded, color: Fy.primary, size: 22),
+          ),
+      ],
+    ]);
+  }
+
+  Widget _compare(BuildContext context) {
+    final cols = _rows(d['columns']);
+    Widget col(Map<String, dynamic> c, int i) {
+      final good = c['good'] == true;
+      final color = good ? Fy.success : Fy.danger;
+      final items = c['items'] is List ? [for (final x in c['items'] as List) str(x)] : const <String>[];
+      return Expanded(
+        child: _Rise(
+          index: i,
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: context.fy.dark ? .14 : .08),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: color.withValues(alpha: .45)),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Container(
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                  child: Icon(good ? Icons.check_rounded : Icons.close_rounded, color: Colors.white, size: 16),
+                ),
+                const SizedBox(width: 6),
+                Expanded(child: Text(str(c['title']), style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13.5, color: color, height: 1.3))),
+              ]),
+              const SizedBox(height: 8),
+              for (final t in items)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 7),
+                      child: Container(width: 5, height: 5, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(child: Text(t, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, height: 1.45))),
+                  ]),
+                ),
+            ]),
+          ),
+        ),
+      );
+    }
+
+    if (cols.length != 2) return const SizedBox.shrink();
+    return IntrinsicHeight(
+      child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [col(cols[0], 0), const SizedBox(width: 8), col(cols[1], 1)]),
+    );
+  }
+
+  Widget _stats(BuildContext context) {
+    final rows = _rows(d['items']);
+    return LayoutBuilder(builder: (context, box) {
+      final w = (box.maxWidth - 8) / 2;
+      return Wrap(spacing: 8, runSpacing: 8, children: [
+        for (var i = 0; i < rows.length; i++)
+          _Rise(
+            index: i,
+            child: Container(
+              width: rows.length.isOdd && i == rows.length - 1 ? box.maxWidth : w,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: context.fy.surface2, borderRadius: BorderRadius.circular(16)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  _IconDisc(rows[i]['icon'], size: 32),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(str(rows[i]['value']), textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Fy.primaryLight, height: 1.1)),
+                    ),
+                  ),
+                ]),
+                const SizedBox(height: 8),
+                _TitleSub(rows[i]),
+              ]),
+            ),
+          ),
+      ]);
+    });
+  }
+}
+
+class SaraScreen extends ConsumerStatefulWidget {
+  const SaraScreen({super.key});
+  @override
+  ConsumerState<SaraScreen> createState() => _SaraScreenState();
+}
+
+class _SaraScreenState extends ConsumerState<SaraScreen> {
+  final _input = TextEditingController();
+  final _scroll = ScrollController();
+  bool _busy = false;
+
+  String get _me => str(ref.read(sessionProvider).partner['id'], '-');
+
+  @override
+  void dispose() {
+    _input.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _toEnd() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scroll.hasClients) _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 280), curve: Curves.easeOut);
+    });
+  }
+
+  Future<void> _send(String raw) async {
+    final text = raw.trim();
+    if (text.isEmpty || _busy) return;
+    final talk = ref.read(saraTalkProvider(_me).notifier);
+    final before = talk.state.where((m) => !m.failed).toList();
+    talk.state = [...before, SaraMsg(mine: true, text: text)];
+    _input.clear();
+    setState(() => _busy = true);
+    _toEnd();
+    try {
+      final history = [
+        for (final m in before.length > 8 ? before.sublist(before.length - 8) : before) {'role': m.mine ? 'user' : 'assistant', 'text': m.text.length > 1900 ? m.text.substring(0, 1900) : m.text},
+      ];
+      final r = map(await ref.read(apiProvider).post('/partners/sara/chat', {'message': text, 'history': history}));
+      final d = map(r['diagram']);
+      talk.state = [
+        ...talk.state,
+        SaraMsg(mine: false, text: str(r['text']), diagram: d.isEmpty ? null : d, tips: [if (r['tips'] is List) for (final t in r['tips'] as List) str(t)]),
+      ];
+    } on ApiError catch (e) {
+      talk.state = [...talk.state, SaraMsg(mine: false, text: e.message, failed: true)];
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+        _toEnd();
+      }
+    }
+  }
+
+  void _retry() {
+    final talk = ref.read(saraTalkProvider(_me).notifier);
+    final list = talk.state.where((m) => !m.failed).toList();
+    if (list.isEmpty || !list.last.mine) return;
+    final q = list.removeLast().text;
+    talk.state = list;
+    _send(q);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.fy;
+    final talk = ref.watch(saraTalkProvider(_me));
+    return Scaffold(
+      appBar: AppBar(
+        centerTitle: false,
+        titleSpacing: 0,
+        title: Row(children: [
+          const SaraFace(size: 40, online: true),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(ref.tr('sara'), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17, height: 1.2)),
+              Text(ref.tr('saraRole'), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.text2, fontSize: 12, fontWeight: FontWeight.w600, height: 1.3)),
+            ]),
+          ),
+        ]),
+        actions: [
+          if (talk.isNotEmpty)
+            IconButton(
+              key: const ValueKey('sara-new'),
+              tooltip: ref.tr('saraNew'),
+              onPressed: _busy ? null : () => ref.read(saraTalkProvider(_me).notifier).state = const [],
+              icon: const Ic(HugeIcons.strokeRoundedRefresh, size: 22),
+            ),
+          const SizedBox(width: 6),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(children: [
+          Expanded(
+            child: ListView(
+              controller: _scroll,
+              padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+              children: [
+                if (talk.isEmpty) _Welcome(onAsk: _send),
+                for (var i = 0; i < talk.length; i++) _bubble(context, talk[i], last: i == talk.length - 1),
+                if (_busy) const _Typing(),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+            decoration: BoxDecoration(color: p.bg, border: Border(top: BorderSide(color: p.border))),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              Expanded(
+                child: TextField(
+                  key: const ValueKey('sara-input'),
+                  controller: _input,
+                  minLines: 1,
+                  maxLines: 4,
+                  maxLength: 1200,
+                  textInputAction: TextInputAction.send,
+                  onSubmitted: _send,
+                  decoration: InputDecoration(
+                    hintText: ref.tr('saraHint'),
+                    counterText: '',
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide(color: p.border)),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: BorderSide(color: p.border)),
+                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(24), borderSide: const BorderSide(color: Fy.primary, width: 1.5)),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Material(
+                color: Fy.primary,
+                shape: const CircleBorder(),
+                child: InkWell(
+                  key: const ValueKey('sara-send'),
+                  customBorder: const CircleBorder(),
+                  onTap: _busy ? null : () => _send(_input.text),
+                  child: Tooltip(
+                    message: ref.tr('saraSend'),
+                    child: SizedBox(
+                      width: 46,
+                      height: 46,
+                      child: Center(
+                        child: Transform.flip(
+                          flipX: Directionality.of(context) == TextDirection.rtl,
+                          child: Ic(HugeIcons.strokeRoundedSent, size: 22, color: Colors.white.withValues(alpha: _busy ? .5 : 1)),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _bubble(BuildContext context, SaraMsg m, {required bool last}) {
+    final p = context.fy;
+    if (m.mine) {
+      return Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: Container(
+          margin: const EdgeInsetsDirectional.only(top: 10, start: 44),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: const BoxDecoration(
+            color: Fy.primary,
+            borderRadius: BorderRadiusDirectional.only(topStart: Radius.circular(18), topEnd: Radius.circular(18), bottomStart: Radius.circular(18), bottomEnd: Radius.circular(4)),
+          ),
+          child: Text(m.text, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, height: 1.5)),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const SaraFace(size: 30),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: m.failed ? Fy.warning.withValues(alpha: .12) : p.surface,
+                border: Border.all(color: m.failed ? Fy.warning.withValues(alpha: .5) : p.border),
+                borderRadius: const BorderRadiusDirectional.only(topStart: Radius.circular(4), topEnd: Radius.circular(18), bottomStart: Radius.circular(18), bottomEnd: Radius.circular(18)),
+              ),
+              child: Text(m.text, style: const TextStyle(fontWeight: FontWeight.w600, height: 1.6, fontSize: 14.5)),
+            ),
+          ),
+        ]),
+        if (m.failed && last)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: 38, top: 8),
+              child: Btn(ref.tr('retry'), key: const ValueKey('sara-retry'), kind: BtnKind.ghost, expand: false, onPressed: _retry),
+            ),
+          ),
+        if (m.diagram != null) Padding(padding: const EdgeInsets.only(top: 10), child: SaraDiagram(m.diagram!)),
+        if (m.tips.isNotEmpty && last && !_busy)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Wrap(spacing: 8, runSpacing: 8, children: [for (final t in m.tips) _AskChip(t, onTap: () => _send(t))]),
+          ),
+      ]),
+    );
+  }
+}
+
+class _AskChip extends StatelessWidget {
+  const _AskChip(this.text, {required this.onTap});
+  final String text;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final p = context.fy;
+    return Material(
+      color: Fy.primary.withValues(alpha: p.dark ? .18 : .08),
+      shape: StadiumBorder(side: BorderSide(color: Fy.primary.withValues(alpha: .45))),
+      child: InkWell(
+        customBorder: const StadiumBorder(),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          child: Text(text, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: p.dark ? const Color(0xFFF2A3B3) : Fy.primary, height: 1.35)),
+        ),
+      ),
+    );
+  }
+}
+
+/// What the page opens with: her photo, a hello, advice on his own figures
+/// and questions to tap.
+class _Welcome extends ConsumerWidget {
+  const _Welcome({required this.onAsk});
+  final void Function(String) onAsk;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.fy;
+    final brief = ref.watch(saraBriefProvider);
+    final b = brief.valueOrNull ?? const <String, dynamic>{};
+    final advice = _rows(b['advice']);
+    final ask = b['ask'] is List ? [for (final x in b['ask'] as List) str(x)] : <String>[ref.tr('saraAsk1'), ref.tr('saraAsk2'), ref.tr('saraAsk3')];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const SizedBox(height: 10),
+      const Center(child: SaraFace(size: 92)),
+      const SizedBox(height: 12),
+      Text(str(b['hello'], ref.tr('saraHello')), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17, height: 1.5)),
+      const SizedBox(height: 4),
+      Text(ref.tr('saraPrivate'), textAlign: TextAlign.center, style: TextStyle(color: p.text3, fontSize: 12, height: 1.5)),
+      if (brief.isLoading && advice.isEmpty) const Padding(padding: EdgeInsets.only(top: 6), child: Loading()),
+      if (advice.isNotEmpty) ...[
+        const SizedBox(height: 18),
+        Text(ref.tr('saraAdvice'), style: TextStyle(fontWeight: FontWeight.w900, color: p.text2, fontSize: 13)),
+        const SizedBox(height: 8),
+        for (var i = 0; i < advice.length; i++)
+          _Rise(
+            index: i,
+            child: Container(
+              key: ValueKey('sara-advice-$i'),
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(18), border: Border.all(color: p.border)),
+              child: Row(children: [
+                _IconDisc(advice[i]['icon'], size: 42, filled: i == 0),
+                const SizedBox(width: 12),
+                Expanded(child: _TitleSub(advice[i])),
+              ]),
+            ),
+          ),
+      ],
+      const SizedBox(height: 14),
+      Text(ref.tr('saraAskMe'), style: TextStyle(fontWeight: FontWeight.w900, color: p.text2, fontSize: 13)),
+      const SizedBox(height: 8),
+      Wrap(spacing: 8, runSpacing: 8, children: [for (final q in ask) _AskChip(q, onTap: () => onAsk(q))]),
+    ]);
+  }
+}
+
+class _Typing extends StatefulWidget {
+  const _Typing();
+  @override
+  State<_Typing> createState() => _TypingState();
+}
+
+class _TypingState extends State<_Typing> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100))..repeat();
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.fy;
+    return Padding(
+      key: const ValueKey('sara-typing'),
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(children: [
+        const SaraFace(size: 30),
+        const SizedBox(width: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(color: p.surface, border: Border.all(color: p.border), borderRadius: BorderRadius.circular(18)),
+          child: AnimatedBuilder(
+            animation: _c,
+            builder: (_, _) => Row(mainAxisSize: MainAxisSize.min, children: [
+              for (var i = 0; i < 3; i++)
+                Container(
+                  width: 7,
+                  height: 7,
+                  margin: const EdgeInsets.symmetric(horizontal: 2.5),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Fy.primary.withValues(alpha: .3 + .7 * (1 - ((_c.value * 3 - i).abs().clamp(0, 1)))),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+      ]),
+    );
+  }
+}

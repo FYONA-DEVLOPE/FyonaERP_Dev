@@ -14,6 +14,7 @@ import '../widgets/ui.dart';
 import 'leads.dart';
 import 'operations.dart';
 import 'payouts.dart';
+import 'sara.dart';
 import 'team.dart';
 
 final notificationsProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
@@ -153,6 +154,11 @@ Future<void> openNotice(BuildContext context, WidgetRef ref, Map<String, dynamic
     // Owner 21-12: a new member, a new level, a changed share → his team page.
     ref.invalidate(teamProvider);
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TeamScreen()));
+    return;
+  }
+  if (kind.startsWith('sara')) {
+    // Owner 22-12c: «وقت التسويق» → Sara, with today's advice.
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SaraScreen()));
     return;
   }
   if (kind.startsWith('payout')) {

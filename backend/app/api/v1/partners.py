@@ -39,7 +39,7 @@ from app.domain.services import auth2_service as a2
 from app.domain.services.auth2_service import AuthError
 from app.domain.services.otp import engine
 from app.domain.services.otp.engine import OtpError
-from app.domain.services.partners import config, core, geo, leads, notify, team
+from app.domain.services.partners import config, core, geo, leads, notify, sara, team
 
 logger = get_logger("partners_api")
 router = APIRouter(prefix="/partners", tags=["FYONA Partners"])
@@ -410,8 +410,16 @@ class LocaleIn(BaseModel):
 
 
 @router.get("/me")
-async def me(p: Partner = Depends(current_partner), db: AsyncSession = Depends(get_db)):
+async def me(p: Partner = Depends(current_partner), db: AsyncSession = Depends(get_db),
+             x_tz_offset: Optional[str] = Header(None)):
     p.last_seen_at = datetime.now(timezone.utc)
+    # His phone's clock (minutes east of UTC): Sara's reminders go by it.
+    try:
+        off = int(x_tz_offset) if x_tz_offset is not None else None
+    except ValueError:
+        off = None
+    if off is not None and -720 <= off <= 840 and p.tz_offset_min != off:
+        p.tz_offset_min = off
     unread = (await db.execute(select(func.count()).where(
         PartnerNotification.partner_id == p.id, PartnerNotification.read_at.is_(None)))).scalar() or 0
     cfg = await config.load(db)
@@ -1067,6 +1075,59 @@ async def notifications_read(body: ReadIn, p: Partner = Depends(current_partner)
 
 
 # ── monitoring: is the marketers' service answering (no data, no sign-in) ──
+
+# ── Sara and the training videos (owner 22-12c) ──
+
+_sara_limiter = RateLimiter(requests=40, window_seconds=3600, key_prefix="rl_partner_sara")
+
+
+class SaraTurn(BaseModel):
+    role: str = Field(..., pattern="^(user|assistant)$")
+    text: str = Field(..., max_length=2000)
+
+
+class SaraIn(BaseModel):
+    message: str = Field(..., min_length=1, max_length=1200)
+    history: list[SaraTurn] = Field(default_factory=list, max_length=12)
+
+
+@router.get("/sara/brief")
+async def sara_brief(p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
+    """What Sara opens with: advice from his own figures and questions to tap."""
+    f = await sara.facts(db, p)
+    first = (p.full_name or "").split()[0] if (p.full_name or "").strip() else ""
+    return ok({
+        "hello": f"هلا {first} 👋 أنا سارة، مدرّبتك في التسويق. اسألني أي شي." if first else "هلا 👋 أنا سارة.",
+        "advice": sara.advice(f),
+        "figures": {"operations": f["operations"]["approved"], "leads_done": f["leads"]["done"],
+                    "team": f["team"]["size"]},
+        "ask": ["كيف أقنع التاجر يشترك؟", "وين يكتب التاجر كودي؟", "كيف أزيد عمولتي؟",
+                "ايش أقول لتاجر يقول غالي؟", "كيف أكبّر فريقي؟", "كيف أطلب الصرف؟"],
+    })
+
+
+@router.post("/sara/chat")
+async def sara_chat(body: SaraIn, p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
+    try:
+        await _sara_limiter.check(str(p.id))
+    except HTTPException:
+        raise HTTPException(429, detail={"code": "sara_busy",
+                                         "message_ar": "سألت كثير في وقت قصير، ارجع لي بعد شوي.",
+                                         "message_en": "Too many questions in a short time. Try again shortly."})
+    try:
+        out = await sara.answer(db, p, body.message, [t.model_dump() for t in body.history])
+    except sara.SaraUnavailable:
+        raise HTTPException(503, detail={"code": "sara_unavailable",
+                                         "message_ar": "سارة مش متاحة دحين، جرّب بعد شوي.",
+                                         "message_en": "Sara is not available right now. Try again shortly."})
+    return ok(out)
+
+
+@router.get("/training")
+async def training(p: Partner = Depends(current_partner), db: AsyncSession = Depends(get_db)):
+    cfg = await config.load(db)
+    return ok({"items": cfg.get("training_videos") or []})
+
 
 @router.get("/health")
 async def partners_health(db: AsyncSession = Depends(get_db)):

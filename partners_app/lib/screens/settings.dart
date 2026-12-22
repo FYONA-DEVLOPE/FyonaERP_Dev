@@ -10,6 +10,8 @@ import '../widgets/switchers.dart';
 import '../widgets/ui.dart';
 import 'shell.dart';
 import 'location.dart';
+import 'sara.dart';
+import 'training.dart';
 import 'team.dart';
 
 class SettingsTab extends ConsumerWidget {
@@ -62,6 +64,45 @@ class SettingsTab extends ConsumerWidget {
             const SizedBox(height: 14),
             Box(padding: const EdgeInsets.all(12), child: const LanguageThemeRow()),
             const SizedBox(height: 14),
+            // Owner 22-12c: Sara (his own trainer) and the training videos.
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Box(
+                key: const ValueKey('open-sara'),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const SaraScreen())),
+                child: Row(children: [
+                  const SaraFace(size: 46, online: true),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(ref.tr('sara'), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
+                      Text(ref.tr('saraEntrySub'), style: TextStyle(color: context.fy.text2, fontSize: 12)),
+                    ]),
+                  ),
+                  Icon(lang == 'en' ? Icons.chevron_right : Icons.chevron_left, color: context.fy.text3),
+                ]),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Box(
+                key: const ValueKey('open-training'),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TrainingScreen())),
+                child: Row(children: [
+                  const Ic(HugeIcons.strokeRoundedPlayCircle, color: Fy.primary),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(ref.tr('training'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                      Text(ref.tr('trainingEntrySub'), style: TextStyle(color: context.fy.text2, fontSize: 12)),
+                    ]),
+                  ),
+                  Icon(lang == 'en' ? Icons.chevron_right : Icons.chevron_left, color: context.fy.text3),
+                ]),
+              ),
+            ),
             // Owner 21-12: his team, its levels and what each member keeps.
             Padding(
               padding: const EdgeInsets.only(bottom: 10),

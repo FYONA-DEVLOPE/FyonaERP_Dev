@@ -45,6 +45,7 @@ SOUND_OF = {
     "team_share": "money", "team_share_back": "reject", "team_joined": "welcome", "team_level": "welcome",
     # Activation requests (owner 21-12b): a soft sound of their own.
     "lead_new": "lead", "lead_transfer": "lead",
+    "sara_rush": "general",
     "deduction": "reject",
     # A change of area decided by the administration (owner 22-12).
     "location_approved": "welcome", "location_rejected": "reject",

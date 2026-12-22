@@ -95,6 +95,11 @@ class Partner(Base):
     # (status "deleted", hidden from every list), his phone is freed so he
     # can only come back by signing up from the start, and is kept here.
     deleted_at = Column(DateTime(timezone=True))
+    # Owner 22-12c: Sara's «وقت التسويق» reminders go by the marketer's own
+    # clock — minutes east of UTC as his app reports them — and the last
+    # one sent («2026-12-22:8») so each goes once.
+    tz_offset_min = Column(Integer)
+    rush_sent = Column(String(16))
     # Owner 22-12b: the sign-up reaches the administration only when the
     # marketer has chosen his place and sent the agreement's two pages —
     # the moment his own screen says «قيد الانتظار».
@@ -395,6 +400,8 @@ PARTNER_COLUMNS = (
     ("deleted_phone", "VARCHAR(20)"),
     ("deleted_by", "VARCHAR(120)"),
     ("submitted_at", "TIMESTAMPTZ"),
+    ("tz_offset_min", "INTEGER"),
+    ("rush_sent", "VARCHAR(16)"),
 )
 # Sign-ups from before `submitted_at`: decided ones, and waiting ones that
 # had already sent everything, count as submitted when they were made.

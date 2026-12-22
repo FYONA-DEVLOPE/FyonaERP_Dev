@@ -1,0 +1,319 @@
+// «سارة» and «الفيديوهات التعليمية» (owner 22-12c): the welcome with advice
+// on his own figures, an answer with each kind of drawing, a failed answer
+// and its retry, one talk per marketer, the videos list — Arabic and
+// English, dark and light, from a 320-wide phone to a 430-wide one.
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:fyona_partners/core/api.dart';
+import 'package:fyona_partners/core/l10n.dart';
+import 'package:fyona_partners/core/prefs.dart';
+import 'package:fyona_partners/core/session.dart';
+import 'package:fyona_partners/core/settings_state.dart';
+import 'package:fyona_partners/core/theme.dart';
+import 'package:fyona_partners/screens/sara.dart';
+import 'package:fyona_partners/screens/settings.dart';
+import 'package:fyona_partners/screens/training.dart';
+import 'package:fyona_partners/widgets/switchers.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const _sizes = [Size(320, 568), Size(360, 760), Size(430, 932)];
+
+final _brief = {
+  'hello': 'هلا أحمد 👋 أنا سارة، مدرّبتك في التسويق. اسألني أي شي.',
+  'advice': [
+    {'icon': 'bell', 'title': 'معك 2 طلب تفعيل جديد', 'sub': 'افتح «طلبات التفعيل» واضغط «قبول الطلب» قبل ما يتأخر التاجر.'},
+    {'icon': 'pc', 'title': 'جرّب تبيع نسخة الكمبيوتر', 'sub': 'نسبتك فيها 20% — أعلى من الجوال.'},
+    {'icon': 'team', 'title': 'باقي 3 أعضاء لمستوى 5', 'sub': 'من «الفريق» اضغط «إضافة عضو للفريق» وشارك رقمك.'},
+  ],
+  'ask': ['كيف أقنع التاجر يشترك؟', 'وين يكتب التاجر كودي؟', 'كيف أزيد عمولتي؟', 'ايش أقول لتاجر يقول غالي؟', 'كيف أكبّر فريقي؟', 'كيف أطلب الصرف؟'],
+};
+
+final _steps = {
+  'kind': 'steps', 'title': 'وين يكتب التاجر كودك',
+  'items': [
+    {'icon': 'phone', 'title': 'يفتح صفحة «طرق الدفع»', 'sub': 'من تطبيق التاجر في الجوال'},
+    {'icon': 'doc', 'title': 'يرفع سند الدفع', 'sub': 'من «اضغط هنا لرفع سند الدفع»'},
+    {'icon': 'code', 'title': 'يفتح بطاقة «كود المسوق» ويكتب كودك', 'sub': 'خلّيك جنبه وتأكد إنه كتبه صح حرف حرف'},
+    {'icon': 'check', 'title': '«إرسال طلب الاشتراك»', 'sub': ''},
+  ],
+};
+final _flow = {
+  'kind': 'flow', 'title': 'من الزيارة للعمولة',
+  'items': [
+    {'icon': 'walk', 'title': 'تزور التاجر', 'sub': 'وتسأله عن مشكلته في الديون والجرد'},
+    {'icon': 'store', 'title': 'يشترك ويكتب كودك'},
+    {'icon': 'time', 'title': 'العملية «قيد المراجعة»', 'sub': 'تشوفها في «العمليات»'},
+    {'icon': 'money', 'title': 'العمولة تدخل رصيدك', 'sub': 'بعد قبول الإدارة'},
+  ],
+};
+final _compare = {
+  'kind': 'compare', 'title': 'كيف تكلّم التاجر',
+  'columns': [
+    {'title': 'لا تسوي كذا', 'good': false, 'items': ['تبدأ بالسعر على طول', 'تتكلم كثير وما تسمع', 'توعده بشي مش موجود في النظام']},
+    {'title': 'سوّي كذا', 'good': true, 'items': ['اسأله عن ديونه الضايعة', 'ورّيه النظام على جوالك', 'خلّيه يجرّب بنفسه']},
+  ],
+};
+final _stats = {
+  'kind': 'stats', 'title': 'وضعك دحين',
+  'items': [
+    {'icon': 'check', 'title': 'عمليات مقبولة', 'value': '12', 'sub': 'هذا الشهر'},
+    {'icon': 'team', 'title': 'أعضاء فريقك', 'value': '2'},
+    {'icon': 'wallet', 'title': 'الرصيد المتاح', 'value': '1,234,567.50 USD', 'sub': 'جاهز للصرف من «طلب الصرف»'},
+  ],
+};
+
+final _videos = [
+  {'id': 'v1', 'title_ar': 'مميزات نظام FYONA للتاجر', 'title_en': 'What FYONA gives a merchant', 'about_ar': 'الديون، المخزون، الفواتير والتقارير في دقائق', 'url': 'https://example.com/v1', 'minutes': 6},
+  {'id': 'v2', 'title_ar': 'كيف تتعامل مع التاجر من أول زيارة إلى الاشتراك وكتابة كودك', 'title_en': 'From the first visit to the subscription', 'about_ar': '', 'url': 'https://example.com/v2', 'minutes': 0},
+];
+
+Map<String, dynamic> _me(String id) => {
+      'partner': {'id': id, 'full_name': 'أحمد المسوق', 'phone': '+967771234567', 'status': 'approved', 'code': 'FY7K2Q', 'approved_at': '2026-12-01T10:00:00Z'},
+      'team': {'size': 2},
+    };
+
+class _FakeApi extends Api {
+  _FakeApi({this.videos = const []}) : super(() => 'ar');
+  final List<Map<String, dynamic>> videos;
+  final posts = <Map<String, dynamic>>[];
+  Object? next;      // the next answer, or an ApiError to throw
+  @override
+  Future<dynamic> get(String path, {Map<String, dynamic>? query}) async {
+    if (path == '/partners/sara/brief') return _brief;
+    if (path == '/partners/training') return {'items': videos};
+    return {'items': []};
+  }
+
+  @override
+  Future<dynamic> post(String path, [Object? body]) async {
+    posts.add({'path': path, ...(body as Map).cast<String, dynamic>()});
+    final n = next;
+    if (n is ApiError) throw n;
+    return n ?? {'text': 'تمام', 'diagram': null, 'tips': []};
+  }
+}
+
+Widget _app(Widget home, _FakeApi api, String lang, bool dark, {String id = 'p1'}) => ProviderScope(
+      overrides: [
+        apiProvider.overrideWith((ref) => api),
+        sessionProvider.overrideWith((ref) => Session.fixed(ref, SessionState(Stage.approved, me: _me(id)))),
+        localeProvider.overrideWith((_) => lang),
+        darkProvider.overrideWith((_) => dark),
+      ],
+      child: MaterialApp(
+        theme: fyTheme(dark),
+        locale: Locale(lang),
+        supportedLocales: const [Locale('ar'), Locale('en')],
+        localizationsDelegates: const [GlobalMaterialLocalizations.delegate, GlobalWidgetsLocalizations.delegate, GlobalCupertinoLocalizations.delegate],
+        builder: (context, child) => RepaintBoundary(key: const ValueKey('shot'), child: SwitchFxHost(child: child!)),
+        home: home,
+      ),
+    );
+
+/// SARA_SHOTS=folder saves pictures of the screens for a human to look at.
+Future<void> _shot(WidgetTester t, String name) async {
+  final dir = Platform.environment['SARA_SHOTS'];
+  if (dir == null) return;
+  await t.runAsync(() async {
+    await precacheImage(const AssetImage(kSaraPhoto), t.element(find.byKey(const ValueKey('shot'))));
+  });
+  await t.pump(const Duration(milliseconds: 50));
+  await t.runAsync(() async {
+    final b = t.renderObject<RenderRepaintBoundary>(find.byKey(const ValueKey('shot')));
+    final img = await b.toImage(pixelRatio: 2);
+    final data = await img.toByteData(format: ui.ImageByteFormat.png);
+    File('$dir/$name.png').writeAsBytesSync(data!.buffer.asUint8List());
+  });
+}
+
+void _size(WidgetTester t, Size s) {
+  t.view.physicalSize = s * 3;
+  t.view.devicePixelRatio = 3;
+  addTearDown(t.view.reset);
+}
+
+Future<void> _settle(WidgetTester t) async {
+  // The typing dots never settle: a few fixed frames instead.
+  for (var i = 0; i < 8; i++) {
+    await t.pump(const Duration(milliseconds: 200));
+  }
+}
+
+void main() {
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    await Prefs.init();
+    await initializeDateFormatting('ar');
+    await initializeDateFormatting('en');
+    final cairo = FontLoader('Cairo');
+    for (final w in ['400', '700', '800']) {
+      final f = File('assets/fonts/Cairo-$w.ttf');
+      if (f.existsSync()) cairo.addFont(Future.value(ByteData.sublistView(f.readAsBytesSync())));
+    }
+    await cairo.load();
+  });
+
+  for (final s in _sizes) {
+    for (final lang in ['ar', 'en']) {
+      for (final dark in [true, false]) {
+        final tag = '${s.width.toInt()}-$lang-${dark ? 'dark' : 'light'}';
+        testWidgets('welcome: her photo, advice on his figures, questions ($tag)', (t) async {
+          _size(t, s);
+          await t.pumpWidget(_app(const SaraScreen(), _FakeApi(), lang, dark));
+          await _settle(t);
+          expect(t.takeException(), isNull);
+          expect(find.byType(SaraFace), findsNWidgets(2));                 // the bar and the welcome
+          for (var i = 0; i < 3; i++) {
+            expect(find.byKey(ValueKey('sara-advice-$i')), findsOneWidget);
+          }
+          expect(find.text('معك 2 طلب تفعيل جديد'), findsOneWidget);
+          expect(find.text('كيف أطلب الصرف؟'), findsOneWidget);
+          expect(find.text(trIn(lang, 'saraHint')), findsOneWidget);
+          await _shot(t, 'welcome-$tag');
+        });
+      }
+    }
+  }
+
+  for (final s in _sizes) {
+    for (final dark in [true, false]) {
+      final tag = '${s.width.toInt()}-${dark ? 'dark' : 'light'}';
+      testWidgets('an answer draws each kind of drawing ($tag)', (t) async {
+        _size(t, Size(s.width, 2600));
+        final api = _FakeApi();
+        await t.pumpWidget(_app(const SaraScreen(), api, 'ar', dark));
+        await _settle(t);
+        var n = 0;
+        for (final d in [_steps, _flow, _compare, _stats]) {
+          api.next = {'text': 'شوف الرسمة، كذا أوضح لك 👇', 'diagram': d, 'tips': ['كيف أطلب الصرف؟', 'كيف أكبّر فريقي؟']};
+          await t.enterText(find.byKey(const ValueKey('sara-input')), 'سؤال ${++n}');
+          await t.tap(find.byKey(const ValueKey('sara-send')));
+          await _settle(t);
+          expect(t.takeException(), isNull, reason: '${d['kind']}');
+          expect(find.byKey(ValueKey('sara-diagram-${d['kind']}')), findsOneWidget);
+        }
+        expect(find.byKey(const ValueKey('sara-typing')), findsNothing);
+        expect(find.text('يفتح بطاقة «كود المسوق» ويكتب كودك'), findsOneWidget);
+        expect(find.text('1,234,567.50 USD'), findsOneWidget);
+        expect(find.text('كيف أكبّر فريقي؟'), findsOneWidget);                // only the last answer offers questions
+        // The talk goes with every question, the oldest dropped after eight turns.
+        expect(api.posts.first['history'], isEmpty);
+        expect((api.posts.last['history'] as List).length, 6);
+        expect((api.posts.last['history'] as List).first, {'role': 'user', 'text': 'سؤال 1'});
+        await _shot(t, 'answers-$tag');
+      });
+    }
+  }
+
+  testWidgets('a question from the chips, a failed answer and its retry, a new talk', (t) async {
+    _size(t, const Size(360, 1400));
+    final api = _FakeApi()..next = ApiError('سارة مش متاحة دحين، جرّب بعد شوي.', status: 503, code: 'sara_unavailable');
+    await t.pumpWidget(_app(const SaraScreen(), api, 'ar', true));
+    await _settle(t);
+    await t.tap(find.text('كيف أطلب الصرف؟'));
+    await _settle(t);
+    expect(api.posts.single['message'], 'كيف أطلب الصرف؟');
+    expect(find.text('سارة مش متاحة دحين، جرّب بعد شوي.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sara-advice-0')), findsNothing);       // the welcome gave way to the talk
+    api.next = {'text': 'من «الرئيسية» اضغط «طلب الصرف».', 'diagram': _flow, 'tips': []};
+    await t.tap(find.byKey(const ValueKey('sara-retry')));
+    await _settle(t);
+    expect(api.posts.length, 2);
+    expect(api.posts.last['message'], 'كيف أطلب الصرف؟');
+    expect(api.posts.last['history'], isEmpty);                              // the failure is not history
+    expect(find.text('سارة مش متاحة دحين، جرّب بعد شوي.'), findsNothing);
+    expect(find.text('كيف أطلب الصرف؟'), findsOneWidget);                    // asked once, not twice
+    expect(find.byKey(const ValueKey('sara-diagram-flow')), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('sara-new')));
+    await _settle(t);
+    expect(find.byKey(const ValueKey('sara-advice-0')), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('each marketer has his own talk on the same phone', (t) async {
+    _size(t, const Size(360, 900));
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    c.read(saraTalkProvider('p1').notifier).state = const [SaraMsg(mine: true, text: 'سؤالي'), SaraMsg(mine: false, text: 'جوابي')];
+    expect(c.read(saraTalkProvider('p2')), isEmpty);
+    expect(c.read(saraTalkProvider('p1')).length, 2);
+  });
+
+  testWidgets('a drawing the app does not know draws nothing', (t) async {
+    _size(t, const Size(320, 600));
+    await t.pumpWidget(_app(const Scaffold(body: SaraDiagram({'kind': 'video', 'items': []})), _FakeApi(), 'ar', true));
+    await t.pump();
+    expect(t.takeException(), isNull);
+    expect(find.byKey(const ValueKey('sara-diagram-video')), findsNothing);
+  });
+
+  for (final s in _sizes) {
+    for (final lang in ['ar', 'en']) {
+      final tag = '${s.width.toInt()}-$lang';
+      testWidgets('the training videos open outside the app ($tag)', (t) async {
+        _size(t, s);
+        final opened = <Uri>[];
+        final keep = openVideo;
+        openVideo = (u) async {
+          opened.add(u);
+          return true;
+        };
+        addTearDown(() => openVideo = keep);
+        await t.pumpWidget(_app(const TrainingScreen(), _FakeApi(videos: _videos), lang, lang == 'ar'));
+        await t.pump(const Duration(milliseconds: 300));
+        expect(t.takeException(), isNull);
+        expect(find.text(lang == 'ar' ? 'مميزات نظام FYONA للتاجر' : 'What FYONA gives a merchant'), findsOneWidget);
+        expect(find.text(trIn(lang, 'minutesN', {'n': '6'})), findsOneWidget);
+        await t.tap(find.byKey(const ValueKey('video-1')));
+        await t.pump(const Duration(milliseconds: 200));
+        expect(opened.single.toString(), 'https://example.com/v2');
+        await _shot(t, 'training-$tag');
+        await t.tap(find.byKey(const ValueKey('training-ask-sara')));
+        await _settle(t);
+        expect(find.byType(SaraScreen), findsOneWidget);
+        expect(t.takeException(), isNull);
+      });
+    }
+  }
+
+  testWidgets('no videos yet: said plainly, Sara still one tap away', (t) async {
+    _size(t, const Size(320, 568));
+    await t.pumpWidget(_app(const TrainingScreen(), _FakeApi(), 'ar', false));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.text(trIn('ar', 'trainingEmpty')), findsOneWidget);
+    expect(find.byKey(const ValueKey('training-ask-sara')), findsOneWidget);
+    expect(t.takeException(), isNull);
+    await _shot(t, 'training-empty-320');
+  });
+
+  for (final s in _sizes) {
+    testWidgets('«الحساب» opens Sara and the videos (${s.width.toInt()})', (t) async {
+      _size(t, Size(s.width, 1100));
+      await t.pumpWidget(_app(const Scaffold(body: SettingsTab()), _FakeApi(), 'ar', true));
+      await t.pump(const Duration(milliseconds: 300));
+      expect(t.takeException(), isNull);
+      expect(find.text('سارة'), findsOneWidget);
+      expect(find.text('الفيديوهات التعليمية'), findsOneWidget);
+      await _shot(t, 'account-${s.width.toInt()}');
+      await t.tap(find.byKey(const ValueKey('open-training')));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 600));
+      expect(find.byType(TrainingScreen), findsOneWidget);
+      Navigator.of(t.element(find.byType(TrainingScreen))).pop();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 600));
+      await t.tap(find.byKey(const ValueKey('open-sara')));
+      await _settle(t);
+      expect(find.byType(SaraScreen), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
+}

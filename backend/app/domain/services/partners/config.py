@@ -19,6 +19,10 @@ MOBILE_PLANS = ("personal", "business", "premium")
 DESKTOP_PLANS = ("desktop",)
 PRODUCTS = {"mobile": MOBILE_PLANS, "desktop": DESKTOP_PLANS}
 
+# What Sara may say about prices until the administration writes its own.
+DEFAULT_SARA_NOTES = ("أسعار الاشتراك: الجوال (شخصي أو أعمال) 13 دولار، الباقة الذهبية للجوال 19 دولار، "
+                      "الكمبيوتر 89 دولار.")
+
 DEFAULTS: dict = {
     # Percent of what the customer actually paid, per product and plan.
     "rates": {
@@ -41,9 +45,40 @@ DEFAULTS: dict = {
     "team_tiers": [],
     # Who signs for the company in the agreement («ويمثلها», owner 21-12b).
     "company_rep": "",
+    # Owner 22-12c: the training videos of the marketers' app
+    # [{id, title_ar, title_en, url, minutes}] and what the administration
+    # wants Sara to know as approved facts (prices, offers).
+    "training_videos": [],
+    "sara_notes": DEFAULT_SARA_NOTES,
 }
 
 MAX_TEAM_TIERS = 20
+MAX_VIDEOS = 40
+
+
+def clean_videos(raw) -> list:
+    """Valid videos only: a title and an http(s) link."""
+    out, seen = [], set()
+    for i, v in enumerate(raw if isinstance(raw, list) else []):
+        if not isinstance(v, dict):
+            continue
+        title = " ".join(str(v.get("title_ar") or "").split())[:80]
+        url = str(v.get("url") or "").strip()[:500]
+        if not title or not url.lower().startswith(("https://", "http://")):
+            continue
+        vid = "".join(c for c in str(v.get("id") or "") if c.isalnum() or c in "-_")[:40] or f"v{i + 1}"
+        if vid in seen:
+            vid = f"{vid}-{i + 1}"
+        seen.add(vid)
+        try:
+            minutes = max(0, min(600, int(float(v.get("minutes") or 0))))
+        except (TypeError, ValueError):
+            minutes = 0
+        out.append({"id": vid, "title_ar": title,
+                    "title_en": " ".join(str(v.get("title_en") or "").split())[:80] or title,
+                    "about_ar": " ".join(str(v.get("about_ar") or "").split())[:160],
+                    "url": url, "minutes": minutes})
+    return out[:MAX_VIDEOS]
 
 
 def clean_tiers(raw) -> list:
@@ -134,6 +169,9 @@ def merged(stored: Optional[dict]) -> dict:
         out["registration_open"] = bool(stored.get("registration_open"))
     out["team_tiers"] = clean_tiers(stored.get("team_tiers"))
     out["company_rep"] = " ".join(str(stored.get("company_rep") or "").split())[:120]
+    out["training_videos"] = clean_videos(stored.get("training_videos"))
+    if "sara_notes" in stored:
+        out["sara_notes"] = str(stored.get("sara_notes") or "").strip()[:4000]
     return out
 
 
@@ -155,7 +193,8 @@ async def save(db: AsyncSession, change: dict, *, actor: Optional[str] = None) -
                 for plan, v in plans.items():
                     if plan in PRODUCTS[product]:
                         candidate["rates"][product][plan] = v
-    for key in ("min_payout_usd", "payout_methods", "registration_open", "team_tiers", "company_rep"):
+    for key in ("min_payout_usd", "payout_methods", "registration_open", "team_tiers", "company_rep",
+                "training_videos", "sara_notes"):
         if key in change:
             candidate[key] = change[key]
     clean = merged(candidate)
