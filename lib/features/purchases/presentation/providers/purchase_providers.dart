@@ -282,6 +282,7 @@ class PurchaseDraftNotifier extends StateNotifier<PurchaseDraft> {
 
   String? validateForIssue() {
     if (state.items.isEmpty) return 'saleErrEmpty';
+    if (state.items.any((it) => it.priceBlank)) return 'invoiceErrNeedPrice';
     if (state.currency.isEmpty) return 'saleErrNeedCurrency';
     if (state.payMode == null) return 'saleNeedPayMode';
     // A line priced in another currency needs a REAL rate (never 1:1): either

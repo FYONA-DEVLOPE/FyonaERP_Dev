@@ -153,6 +153,13 @@ const List<HelpEntry> kHelpSettings = [
   ),
   // The tutorials' player (owner 22-12c).
   HelpEntry(
+    id: 's.tutorials.exit',
+    texts: ['خروج من الشرح', 'Leave the lesson'],
+    icon: Icons.logout_rounded,
+    ar: 'تخرج من الفيديو وترجع لقائمة الشروحات.',
+    en: 'Leave the video and go back to the tutorials list.',
+  ),
+  HelpEntry(
     id: 's.tutorials.speed',
     texts: ['السرعة', 'Speed'],
     icons: [Icons.speed_rounded],

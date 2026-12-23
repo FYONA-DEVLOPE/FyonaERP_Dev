@@ -366,7 +366,16 @@ final class LocalCommerceBridge {
       ))
         'inventory.add',
     ];
-    final hasPayments = (body['payments'] as List?)?.isNotEmpty ?? false;
+    // Owner 23-12: an invoice of 0 (every line priced 0 — a gift, a sample)
+    // is issued like any other. Its «paid in full» row carries no money, and
+    // a payment of nothing is not a payment: such rows are left out, never
+    // a reason to refuse the invoice.
+    final paymentRows = [
+      for (final payment
+          in (body['payments'] as List? ?? const []).whereType<Map>())
+        if (((payment['amount'] as num?) ?? 0) > 0) payment,
+    ];
+    final hasPayments = paymentRows.isNotEmpty;
     final issued = await _run(
       {BusinessLedgerAction.issueDocument},
       permissions,
@@ -426,8 +435,7 @@ final class LocalCommerceBridge {
             ),
         ],
         payments: [
-          for (final payment
-              in (body['payments'] as List? ?? const []).whereType<Map>())
+          for (final payment in paymentRows)
             CommerceIssuePayment(
               accountId: '${payment['bank_account_id']}',
               originalMinor: BusinessMoney.minor(

@@ -23,6 +23,7 @@ import '../../../inventory/domain/services/invalidate_inventory_data.dart';
 import '../../../branches/data/branch_scope.dart';
 import '../../../core_business/data/local_commerce/local_commerce_api.dart';
 import '../../../core_business/presentation/widgets/business_operation_error.dart';
+import '../../../core_business/presentation/widgets/invoice_line_widgets.dart';
 import '../../data/purchase_api.dart';
 import '../widgets/purchase_items_section.dart';
 import '../widgets/purchase_payment_section.dart';
@@ -228,6 +229,12 @@ class _PurchaseInvoicePageState extends ConsumerState<PurchaseInvoicePage>
   }
 
   Future<void> _flagProblem(String problem) async {
+    if (problem == 'invoiceErrNeedPrice') {
+      // The empty price field itself: middle of the screen, cursor in it.
+      final at = ref.read(purchaseDraftProvider).items.indexWhere((it) => it.priceBlank);
+      if (at >= 0) askForInvoicePrice(ref, at);
+      return;
+    }
     final section = _sectionFor(problem);
     final key = switch (section) {
       'supplier' => _supplierKey,

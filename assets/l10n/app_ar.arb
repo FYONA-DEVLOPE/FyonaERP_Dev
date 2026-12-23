@@ -4846,6 +4846,7 @@
   "saleTitle": "فاتورة بيع",
   "saleValue": "القيمة",
   "saleViewInvoice": "عرض الفاتورة",
+  "invoiceErrNeedPrice": "يجب إدخال سعر المنتجات",
   "saleErrEmpty": "يجب اضافة منتج واحد على الأقل للفاتوره",
   "saleErrOverpaid": "المبلغ المدفوع يتجاوز الإجمالي",
   "saleOverpaidNotice": "تجاوز التوزيع إجمالي الفاتورة بمقدار {amount} — صحّح مبالغ الحسابات",

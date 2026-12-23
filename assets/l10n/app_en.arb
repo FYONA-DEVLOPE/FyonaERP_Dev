@@ -4757,6 +4757,7 @@
   "saleTitle": "Sale invoice",
   "saleValue": "Value",
   "saleViewInvoice": "View invoice",
+  "invoiceErrNeedPrice": "Enter the price of the products",
   "saleErrEmpty": "You must add at least one product to the invoice",
   "saleErrOverpaid": "Paid amount exceeds the total",
   "saleOverpaidNotice": "Distribution exceeds the invoice total by {amount} — fix the account amounts",

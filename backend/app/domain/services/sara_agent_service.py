@@ -2842,6 +2842,8 @@ class SaraAgentService:
             # 4. Build dynamic prompt (with memory + relationships + app state)
             system_prompt = build_dynamic_prompt(ctx, intent, data, memory=memory, relationships=relationships)
             system_prompt += policy(subscription_context)
+            from app.domain.services import system_now
+            system_prompt += await system_now.user_maintenance_rule(self._db, 'personal', 'en' if is_en else 'ar')
             system_prompt += '\nأنت في القسم الشخصي فقط. ارفضي بيانات الأعمال أو المخزون أو الفروع واطلبي الانتقال لقسم الأعمال. لا تقولي تم التنفيذ إلا بعد نتيجة تنفيذ ناجحة. ردود قصيرة مفيدة بفقرات متباعدة ولهجة سهلة.'
             system_prompt += SCREEN_BUTTON_RULE_EN if is_en else SCREEN_BUTTON_RULE_AR
             from app.domain.services.sara_presentation import conversation_policy, currency_catalog, present

@@ -236,6 +236,72 @@ void main() {
     });
   }
 
+  // Owner 23-12: each section has its own tutorials, a clear way out of the
+  // video, and no hint line above the list.
+  for (final w in [320.0, 390.0]) {
+    testWidgets('phone ${w.toInt()}: opened from a section, only that section; the exit button leaves the video', (t) async {
+      _size(t, w, 900);
+      await t.pumpWidget(_app(const TutorialsPage(section: 'personal'), 'ar'));
+      await _settle(t);
+      expect(t.takeException(), isNull);
+      expect(find.text('شرح الديون'), findsOneWidget);
+      expect(find.text('شرح الفواتير'), findsNothing);
+      expect(find.byKey(const ValueKey('track-business_mobile')), findsNothing);
+      expect(find.byKey(const ValueKey('track-personal')), findsNothing);
+      expect(find.textContaining('اختر الشرح'), findsNothing);
+
+      await t.pumpWidget(_app(TutorialsPage(key: UniqueKey(), section: 'business'), 'ar'));
+      await _settle(t);
+      expect(find.text('شرح الفواتير'), findsOneWidget);
+      expect(find.text('شرح الديون'), findsNothing);
+      expect(find.byKey(const ValueKey('track-personal')), findsNothing);
+      await _shot(t, 'users-tutorials-business-only-${w.toInt()}');
+
+      final e = _Engine();
+      tutorialEngineForTests = (id, l) => e;
+      await t.tap(find.byKey(const ValueKey('video-v1')));
+      await _settle(t);
+      e.c.add({'t': 'ready', 'dur': 270});
+      await t.pump(const Duration(milliseconds: 100));
+      expect(t.takeException(), isNull);
+      final exit = find.byKey(const ValueKey('player-close'));
+      expect(find.text('خروج من الشرح'), findsOneWidget);
+      final r = t.getRect(exit);
+      expect(r.height, greaterThanOrEqualTo(44));
+      expect(r.left, greaterThanOrEqualTo(0));
+      expect(r.right, lessThanOrEqualTo(w));
+      // Above the video, never over it.
+      expect(r.bottom, lessThanOrEqualTo(t.getRect(find.byKey(const ValueKey('player-tap'))).top));
+      await _shot(t, 'users-player-exit-${w.toInt()}');
+      await t.tap(exit);
+      await _settle(t);
+      expect(find.byKey(const ValueKey('player-close')), findsNothing);
+      expect(find.text('شرح الفواتير'), findsOneWidget);
+      await t.pump(const Duration(seconds: 4));
+    });
+  }
+
+  testWidgets('computer: the exit button sits above the video', (t) async {
+    DesktopEdition.debugOverride = true;
+    _size(t, 1366, 768);
+    await t.pumpWidget(_app(const TutorialsPage(section: 'business'), 'ar', lists: [_business('business_desktop')]));
+    await _settle(t);
+    final e = _Engine();
+    tutorialEngineForTests = (id, l) => e;
+    await t.tap(find.byKey(const ValueKey('video-v1')));
+    await _settle(t);
+    e.c.add({'t': 'ready', 'dur': 270});
+    await t.pump(const Duration(milliseconds: 100));
+    expect(t.takeException(), isNull);
+    final r = t.getRect(find.byKey(const ValueKey('player-close')));
+    expect(r.bottom, lessThanOrEqualTo(t.getRect(find.byKey(const ValueKey('player-tap'))).top));
+    await _shot(t, 'users-player-exit-pc');
+    await t.tap(find.byKey(const ValueKey('player-close')));
+    await _settle(t);
+    expect(find.byKey(const ValueKey('player-close')), findsNothing);
+    await t.pump(const Duration(seconds: 4));
+  });
+
   testWidgets('the phone never lists the computer tutorials and the computer drops personal', (t) async {
     DesktopEdition.debugOverride = true;
     final c = ProviderContainer();

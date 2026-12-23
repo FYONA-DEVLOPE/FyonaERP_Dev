@@ -275,6 +275,8 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
                'متاح عبر PUT /products/{product_id} بعد قراءة المنتج؛ والباركود والوحدات والأسعار لها مساراتها.')
     prompt += '\n' + conversation_policy(language)
     prompt += policy(subscription_context)
+    from app.domain.services import system_now
+    prompt += await system_now.user_maintenance_rule(db, 'business', language)
     prompt += '\nالعملات الكاملة المتاحة للتخصيص: ' + ', '.join(currency_catalog())
     prompt += ('\nأدوات أساسية: get_currency_catalog لقراءة الكتالوج والتفعيل، get_exchange_rate لجلب السعر تلقائيًا. '
         'لتخصيص العملات استخدمي PUT /business/project-settings مع enabled_currencies دون تغيير غير المطلوب. '

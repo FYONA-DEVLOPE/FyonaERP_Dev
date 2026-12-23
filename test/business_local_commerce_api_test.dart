@@ -190,6 +190,65 @@ void main() {
     },
   );
 
+  test(
+    'owner 23-12: a line priced 0 is issued as it is (a gift, a sample)',
+    () async {
+      final access = scope();
+      await prepare(access);
+      final ledgerAccess = BusinessLedgerAccess(
+        access,
+        BusinessLedgerAction.values.toSet(),
+      );
+      final account = _id();
+      await store.withLedger(
+        ledgerAccess,
+        () => access,
+        (ledger) => ledger.createAccount(
+          ledgerAccess,
+          commandId: account,
+          bankName: 'Cash',
+          accountName: 'Till',
+          accountNumber: '1',
+          currency: 'SAR',
+          openingMinor: 5000,
+        ),
+      );
+      await store.add(
+        access,
+        DirectoryPartyKind.customer,
+        name: 'Device buyer',
+      );
+      final customer = (await store.search(
+        access,
+        DirectoryPartyKind.customer,
+        'Device buyer',
+      )).single;
+      final api = LocalSalesApi(client, bridge(access));
+
+      final body = <String, dynamic>{
+        'currency': 'SAR',
+        'customer_id': customer.id,
+        'idempotency_key': _id(),
+        'items': [
+          {
+            'description': 'Service',
+            'quantity': 2,
+            'unit_price': 0,
+            'discount': 0,
+          },
+        ],
+        'payments': [
+          {'bank_account_id': account, 'amount': 0.0, 'payment_method': 'cash', 'currency': 'SAR'},
+        ],
+      };
+      final issued = await api.issueSale(body);
+      expect(issued['invoice_number'], startsWith('INV-'));
+      expect(issued['total'], 0);
+      expect(issued['status'], 'paid');
+      expect(issued['balance'], 0);
+    },
+  );
+
   test('purchase documents use the same device source', () async {
     final access = scope();
     await prepare(access);
@@ -242,6 +301,72 @@ void main() {
     expect(issued['invoice_number'], startsWith('PUR-'));
     expect(issued['supplier_name'], 'Device vendor');
     expect(issued['balance'], 30);
+    expect(
+      (await api.purchaseInvoices()).single['invoice_number'],
+      issued['invoice_number'],
+    );
+  });
+
+  test('owner 23-12: a purchase of a stocked product at cost 0 is issued (free goods)', () async {
+    final access = scope();
+    await prepare(access);
+    final ledgerAccess = BusinessLedgerAccess(
+      access,
+      BusinessLedgerAction.values.toSet(),
+    );
+    final account = _id();
+    await store.withLedger(
+      ledgerAccess,
+      () => access,
+      (ledger) => ledger.createAccount(
+        ledgerAccess,
+        commandId: account,
+        bankName: 'Cash',
+        accountName: 'Till',
+        accountNumber: '1',
+        currency: 'SAR',
+        openingMinor: 5000,
+      ),
+    );
+    await store.add(access, DirectoryPartyKind.supplier, name: 'Device vendor');
+    final vendor = (await store.search(
+      access,
+      DirectoryPartyKind.supplier,
+      'Device vendor',
+    )).single;
+    final product = await LocalInventoryApi(client, bridge(access)).createProduct({
+      'name': 'Free sample',
+      'unit': 'قطعة',
+      'price': 20.0,
+      'stock': 0,
+    });
+    final api = LocalPurchaseApi(client, bridge(access));
+    final issued = await api.issuePurchase({
+      'currency': 'SAR',
+      'supplier_id': vendor.id,
+      'idempotency_key': _id(),
+      'items': [
+        {
+          'product_id': product['id'],
+          'description': 'Free sample',
+          'quantity': 3,
+          'unit_price': 0,
+          'discount': 0,
+        },
+      ],
+      'payments': [
+        {
+          'bank_account_id': account,
+          'amount': 0.0,
+          'payment_method': 'cash',
+          'currency': 'SAR',
+        },
+      ],
+    });
+    expect(issued['invoice_number'], startsWith('PUR-'));
+    expect(issued['supplier_name'], 'Device vendor');
+    expect(issued['total'], 0);
+    expect(issued['balance'], 0);
     expect(
       (await api.purchaseInvoices()).single['invoice_number'],
       issued['invoice_number'],

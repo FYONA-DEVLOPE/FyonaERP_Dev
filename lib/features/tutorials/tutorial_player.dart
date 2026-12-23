@@ -383,6 +383,28 @@ class _TutorialPlayerScreenState extends State<TutorialPlayerScreen> {
   @override
   Widget build(BuildContext context) => DefaultTextStyle.merge(style: TextStyle(fontFamily: 'Cairo', color: _p.text), child: _page(context));
 
+  /// A clear way out of the lesson (owner 23-12), above the video on a
+  /// phone and on a computer: the app's red, a full-size button.
+  Widget _exitBar(BuildContext context, {bool flush = false}) => Padding(
+        padding: EdgeInsetsDirectional.fromSTEB(flush ? 0 : 12, flush ? 0 : 8, 12, flush ? 12 : 8),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: FilledButton.icon(
+            key: const ValueKey('player-close'),
+            style: FilledButton.styleFrom(
+              backgroundColor: _red,
+              foregroundColor: Colors.white,
+              minimumSize: const Size(0, 46),
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+            onPressed: () => Navigator.of(context).maybePop(),
+            icon: const Icon(Icons.logout_rounded, size: 20),
+            label: Text(_t('خروج من الشرح', 'Leave the lesson'), style: const TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w900, fontSize: 15)),
+          ),
+        ),
+      );
+
   Widget _page(BuildContext context) {
     final player = _player(context);
     if (_full) {
@@ -400,15 +422,7 @@ class _TutorialPlayerScreenState extends State<TutorialPlayerScreen> {
     final about = str(_video[_ar ? 'about_ar' : 'about_en']);
     final others = [for (final v in widget.more) if (str(v['id']) != str(_video['id'])) v];
     final head = <Widget>[
-              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Expanded(child: Text(title, style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w900, fontSize: 18, height: 1.45, color: _p.text))),
-                IconButton(
-                  key: const ValueKey('player-close'),
-                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-                  onPressed: () => Navigator.of(context).maybePop(),
-                  icon: Icon(Icons.close_rounded, color: _p.text2),
-                ),
-              ]),
+              Text(title, style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w900, fontSize: 18, height: 1.45, color: _p.text)),
               if (about.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(about, style: TextStyle(color: _p.text2, height: 1.7))),
               const SizedBox(height: 12),
               Wrap(spacing: 8, runSpacing: 8, children: [
@@ -474,6 +488,7 @@ class _TutorialPlayerScreenState extends State<TutorialPlayerScreen> {
               Expanded(
                 child: SingleChildScrollView(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    _exitBar(context, flush: true),
                     ClipRRect(borderRadius: BorderRadius.circular(18), child: player),
                     const SizedBox(height: 14),
                     ...head,
@@ -494,7 +509,8 @@ class _TutorialPlayerScreenState extends State<TutorialPlayerScreen> {
       backgroundColor: _p.bg,
       body: SafeArea(
         child: Column(children: [
-          // The video stays at the top; everything under it scrolls.
+          // The way out, then the video; everything under it scrolls.
+          _exitBar(context),
           player,
           Expanded(
             child: SingleChildScrollView(

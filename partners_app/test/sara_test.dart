@@ -263,6 +263,48 @@ void main() {
     expect(c.read(saraTalkProvider('p1')).length, 2);
   });
 
+  // Owner 23-12: «مبيعات وأرباح ود..» — words in a figures card were cut.
+  for (final w in [320.0, 360.0, 430.0]) {
+    testWidgets('long words in a figures card show whole, never cut (${w.toInt()})', (t) async {
+      t.view.physicalSize = Size(w, 900);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      const long = 'مبيعات وأرباح وديون ومخزون';
+      await t.pumpWidget(_app(
+          const Scaffold(
+            body: SingleChildScrollView(
+              padding: EdgeInsets.all(16),
+              child: SaraDiagram({
+                'kind': 'stats',
+                'title': 'ايش يكسب التاجر',
+                'items': [
+                  {'icon': 'chart', 'title': 'تقارير', 'value': long, 'sub': 'كل شي قدام عينه'},
+                  {'icon': 'money', 'title': 'السعر', 'value': r'$13', 'sub': 'في السنة'},
+                  {'icon': 'store', 'title': 'المخزن', 'value': 'جرد سريع ومطابقة المخزن مع الفعلي', 'sub': ''},
+                ],
+              }),
+            ),
+          ),
+          _FakeApi(),
+          'ar',
+          true));
+      await t.pumpAndSettle();
+      expect(t.takeException(), isNull);                       // nothing overflows
+      for (final text in [long, 'جرد سريع ومطابقة المخزن مع الفعلي']) {
+        final words = t.widget<Text>(find.text(text));
+        expect(words.overflow, isNull);
+        expect(words.maxLines, isNull);
+        final r = t.getRect(find.text(text));
+        expect(r.left, greaterThanOrEqualTo(0));
+        expect(r.right, lessThanOrEqualTo(w));
+        final para = t.renderObject<RenderParagraph>(find.text(text));
+        expect(para.didExceedMaxLines, isFalse);
+      }
+      expect(find.text(r'$13'), findsOneWidget);               // a number stays a big figure
+      expect(find.byKey(const ValueKey('stat-words')), findsNWidgets(2));
+    });
+  }
+
   testWidgets('a drawing the app does not know draws nothing', (t) async {
     _size(t, const Size(320, 600));
     await t.pumpWidget(_app(const Scaffold(body: SaraDiagram({'kind': 'video', 'items': []})), _FakeApi(), 'ar', true));

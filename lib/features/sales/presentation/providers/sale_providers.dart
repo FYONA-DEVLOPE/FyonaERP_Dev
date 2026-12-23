@@ -84,6 +84,11 @@ class SaleItem {
   /// is true (so a later currency switch converts the edited value, not the
   /// original product price).
   final String? manualPriceCurrency;
+
+  /// Owner 23-12: the price field was left EMPTY (nothing typed). An empty
+  /// price stops the invoice with «يجب إدخال سعر المنتجات»; a typed 0 is a
+  /// real price and the invoice is saved with it.
+  final bool priceBlank;
   const SaleItem({
     this.productId,
     this.unitId,
@@ -106,6 +111,7 @@ class SaleItem {
     this.exchangeRateUsed,
     this.priceManual = false,
     this.manualPriceCurrency,
+    this.priceBlank = false,
   });
 
   /// Discount amount derived from the percent.
@@ -137,6 +143,7 @@ class SaleItem {
     double? exchangeRateUsed,
     bool? priceManual,
     String? manualPriceCurrency,
+    bool? priceBlank,
   }) => SaleItem(
     productId: productId,
     unitId: unitId ?? this.unitId,
@@ -158,6 +165,8 @@ class SaleItem {
     originalUnitPrice: originalUnitPrice ?? this.originalUnitPrice,
     exchangeRateUsed: exchangeRateUsed ?? this.exchangeRateUsed,
     priceManual: priceManual ?? this.priceManual,
+    // Any price given clears the «empty» mark.
+    priceBlank: priceBlank ?? (unitPrice != null ? false : this.priceBlank),
     manualPriceCurrency: manualPriceCurrency ?? this.manualPriceCurrency,
   );
 }
@@ -487,6 +496,7 @@ class SaleDraftNotifier extends StateNotifier<SaleDraft> {
   /// Returns a localization key for the blocking problem, if any.
   String? validateForIssue() {
     if (state.items.isEmpty) return 'saleErrEmpty';
+    if (state.items.any((it) => it.priceBlank)) return 'invoiceErrNeedPrice';
     if (state.currency.isEmpty) return 'saleErrNeedCurrency';
     if (state.payMode == null) return 'saleNeedPayMode';
     // A line priced in another currency needs a REAL rate (never 1:1): either

@@ -784,6 +784,7 @@ class PurchaseItemsSection extends ConsumerWidget {
           factor: (unit?['factor'] as num?)?.toDouble() ?? 1,
           quantity: qty <= 0 ? 1 : qty,
           unitPrice: cost,
+          priceBlank: costCtrl.text.trim().isEmpty,
           isService: product['is_service'] == true,
           lotNumber: gs1?.lot,
           expiryDate: gs1 == null ? null : expiry,
@@ -797,6 +798,7 @@ class PurchaseItemsSection extends ConsumerWidget {
           unitName: unitName,
           quantity: qty <= 0 ? 1 : qty,
           unitPrice: cost,
+          priceBlank: costCtrl.text.trim().isEmpty,
           isService: !save,
           expiryDate: expiry,
           lotNumber: gs1?.lot,
@@ -1016,7 +1018,12 @@ class _ItemRow extends ConsumerWidget {
                 const SizedBox(width: 6),
                 Expanded(
                   flex: 3,
+                  child: PriceAttention(
+                  index: index,
                   child: AutoNumField(
+                    blank: item.priceBlank,
+                    onBlank: () => notifier.updateItem(index,
+                        item.copyWith(unitPrice: 0, priceBlank: true)),
                     label:
                         '${AppLocalizations.of(context).translate('purBuyPrice')}'
                         '${ref.watch(purchaseDraftProvider).currency.isEmpty ? '' : ' (${ref.watch(purchaseDraftProvider).currency})'}',
@@ -1030,6 +1037,7 @@ class _ItemRow extends ConsumerWidget {
                               priceManual: true,
                               manualPriceCurrency: invCur));
                     },
+                  ),
                   ),
                 ),
                 const SizedBox(width: 6),
@@ -1066,11 +1074,16 @@ class _ItemRow extends ConsumerWidget {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
+                  child: PriceAttention(
+                  index: index,
                   child: _MiniNum(
                     label:
                         AppLocalizations.of(context).translate('purBuyPrice'),
                     value: item.unitPrice,
                     money: true,
+                    blank: item.priceBlank,
+                    onBlank: () => notifier.updateItem(index,
+                        item.copyWith(unitPrice: 0, priceBlank: true)),
                     onChanged: (v) {
                       final invCur = ref.read(purchaseDraftProvider).currency;
                       notifier.updateItem(
@@ -1080,6 +1093,7 @@ class _ItemRow extends ConsumerWidget {
                               priceManual: true,
                               manualPriceCurrency: invCur));
                     },
+                  ),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -1107,12 +1121,16 @@ class _MiniNum extends StatefulWidget {
   final ValueChanged<double> onChanged;
   final bool enabled;
   final bool money;
+  final bool blank;
+  final VoidCallback? onBlank;
   const _MiniNum(
       {required this.label,
       required this.value,
       required this.onChanged,
       this.enabled = true,
-      this.money = false});
+      this.money = false,
+      this.blank = false,
+      this.onBlank});
 
   static String fmt(double v) =>
       v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(2);
@@ -1123,7 +1141,9 @@ class _MiniNum extends StatefulWidget {
 
 class _MiniNumState extends State<_MiniNum> {
   late final TextEditingController _ctrl = TextEditingController(
-      text: widget.money ? fmtNum(widget.value) : _MiniNum.fmt(widget.value));
+      text: widget.blank
+          ? ''
+          : widget.money ? fmtNum(widget.value) : _MiniNum.fmt(widget.value));
   final FocusNode _focus = FocusNode();
 
   @override
@@ -1139,6 +1159,10 @@ class _MiniNumState extends State<_MiniNum> {
     // Keep the keyboard and caret: never rewrite the text while the merchant
     // is typing. Only sync from the model when unfocused and truly changed.
     if (!_focus.hasFocus) {
+      if (widget.blank) {
+        if (_ctrl.text.isNotEmpty) _ctrl.text = '';
+        return;
+      }
       final current = widget.money
           ? parseFormattedAmount(_ctrl.text)
           : double.tryParse(_ctrl.text.trim());
@@ -1169,8 +1193,14 @@ class _MiniNumState extends State<_MiniNum> {
             const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
         border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
       ),
-      onChanged: (v) => widget.onChanged(
-          widget.money ? (parseFormattedAmount(v) ?? 0) : (double.tryParse(v.trim()) ?? 0)),
+      onChanged: (v) {
+        if (v.trim().isEmpty && widget.onBlank != null) {
+          widget.onBlank!();
+          return;
+        }
+        widget.onChanged(
+            widget.money ? (parseFormattedAmount(v) ?? 0) : (double.tryParse(v.trim()) ?? 0));
+      },
     );
   }
 }

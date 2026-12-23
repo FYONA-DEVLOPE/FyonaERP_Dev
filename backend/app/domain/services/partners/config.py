@@ -20,8 +20,12 @@ DESKTOP_PLANS = ("desktop",)
 PRODUCTS = {"mobile": MOBILE_PLANS, "desktop": DESKTOP_PLANS}
 
 # What Sara may say about prices until the administration writes its own.
-DEFAULT_SARA_NOTES = ("أسعار الاشتراك: الجوال (شخصي أو أعمال) 13 دولار، الباقة الذهبية للجوال 19 دولار، "
-                      "الكمبيوتر 89 دولار.")
+# Prices are no longer written by hand (owner 23-12): Sara reads them live
+# from the system (system_now). The first default — a fixed price list — is
+# dropped wherever it is still stored, so it can never contradict them.
+LEGACY_SARA_NOTES = ("أسعار الاشتراك: الجوال (شخصي أو أعمال) 13 دولار، الباقة الذهبية للجوال 19 دولار، "
+                     "الكمبيوتر 89 دولار.")
+DEFAULT_SARA_NOTES = ""
 
 DEFAULTS: dict = {
     # Percent of what the customer actually paid, per product and plan.
@@ -171,7 +175,7 @@ def merged(stored: Optional[dict]) -> dict:
     out["company_rep"] = " ".join(str(stored.get("company_rep") or "").split())[:120]
     out["training_videos"] = clean_videos(stored.get("training_videos"))
     if "sara_notes" in stored:
-        out["sara_notes"] = str(stored.get("sara_notes") or "").strip()[:4000]
+        out["sara_notes"] = str(stored.get("sara_notes") or "").replace(LEGACY_SARA_NOTES, "").strip()[:4000]
     return out
 
 

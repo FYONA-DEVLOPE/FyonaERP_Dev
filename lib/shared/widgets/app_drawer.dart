@@ -1634,7 +1634,8 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
         if (!mounted) return;
         final root = Navigator.of(context, rootNavigator: true);
         Navigator.pop(context);
-        await root.push(MaterialPageRoute<void>(builder: (_) => const TutorialsPage()));
+        final section = widget.currentRoute.startsWith('/personal') ? 'personal' : 'business';
+        await root.push(MaterialPageRoute<void>(builder: (_) => TutorialsPage(section: section)));
       },
     );
   }

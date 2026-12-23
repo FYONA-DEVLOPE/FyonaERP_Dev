@@ -694,6 +694,7 @@ class _SaleItemsSectionState extends ConsumerState<SaleItemsSection> {
             factor: unitFactor,
             quantity: qty,
             unitPrice: unitPrice,
+            priceBlank: priceCtrl.text.trim().isEmpty,
             isService: !save,
             newProduct: save
                 ? {
@@ -1030,11 +1031,17 @@ class _LineRow extends ConsumerWidget {
               ),
               const SizedBox(width: 8),
               Expanded(
+                child: PriceAttention(
+                index: index,
                 child: _MiniField(
                   label: _isQuick
                       ? l10n.translate('saleFullPrice')
                       : l10n.translate('salePrice'),
-                  value: fmtNum(_isQuick ? quickTotal : item.unitPrice),
+                  value: item.priceBlank
+                      ? ''
+                      : fmtNum(_isQuick ? quickTotal : item.unitPrice),
+                  onBlank: () => notifier.updateItem(index,
+                      item.copyWith(unitPrice: 0, priceBlank: true)),
                   onChanged: (v) {
                     final invCur = ref.read(saleDraftProvider).currency;
                     if (_isQuick) {
@@ -1060,6 +1067,7 @@ class _LineRow extends ConsumerWidget {
                               manualPriceCurrency: invCur));
                     }
                   },
+                ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -1319,7 +1327,8 @@ class _MiniField extends StatefulWidget {
   final String label;
   final String value;
   final ValueChanged<double> onChanged;
-  const _MiniField({required this.label, required this.value, required this.onChanged});
+  final VoidCallback? onBlank;
+  const _MiniField({required this.label, required this.value, required this.onChanged, this.onBlank});
   @override
   State<_MiniField> createState() => _MiniFieldState();
 }
@@ -1341,6 +1350,10 @@ class _MiniFieldState extends State<_MiniField> {
     // Do not rewrite the text (or swap the controller) while typing — that is
     // what was dropping focus and hiding the keyboard.
     if (!_focus.hasFocus && _ctrl.text != widget.value) {
+      if (widget.value.isEmpty) {
+        _ctrl.text = '';
+        return;
+      }
       final current = parseFormattedAmount(_ctrl.text);
       final next = parseFormattedAmount(widget.value);
       if (current == null || next == null || (current - next).abs() > 0.0001) {
@@ -1365,6 +1378,10 @@ class _MiniFieldState extends State<_MiniField> {
       ),
       onChanged: (v) {
         // Live recalculation while typing (no ENTER needed).
+        if (v.trim().isEmpty && widget.onBlank != null) {
+          widget.onBlank!();
+          return;
+        }
         final parsed = v.trim().isEmpty ? 0.0 : parseFormattedAmount(v);
         if (parsed != null && parsed >= 0) widget.onChanged(parsed);
       },

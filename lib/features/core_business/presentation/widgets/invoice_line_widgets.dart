@@ -1,12 +1,87 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'business_number_field.dart';
 
 import '../../../../core/responsive/r_api.dart';
 import '../../../../core/utils/amount_input_formatter.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../core/theme/app_colors.dart';
+
+/// Owner 23-12: an invoice line whose price was left empty. The page sets
+/// the line's index (with a fresh tick) and that line's price field scrolls
+/// to the middle of the screen, takes the cursor and shows a red frame.
+final invoicePriceAttentionProvider =
+    StateProvider<({int index, int tick})?>((ref) => null);
+
+void askForInvoicePrice(WidgetRef ref, int index) {
+  final was = ref.read(invoicePriceAttentionProvider);
+  ref.read(invoicePriceAttentionProvider.notifier).state =
+      (index: index, tick: (was?.tick ?? 0) + 1);
+}
+
+class PriceAttention extends ConsumerStatefulWidget {
+  final int index;
+  final Widget child;
+  const PriceAttention({super.key, required this.index, required this.child});
+  @override
+  ConsumerState<PriceAttention> createState() => _PriceAttentionState();
+}
+
+class _PriceAttentionState extends ConsumerState<PriceAttention> {
+  final FocusNode _group = FocusNode(skipTraversal: true, canRequestFocus: false);
+  bool _on = false;
+  Timer? _off;
+
+  @override
+  void dispose() {
+    _off?.cancel();
+    _group.dispose();
+    super.dispose();
+  }
+
+  Future<void> _attend() async {
+    setState(() => _on = true);
+    _off?.cancel();
+    _off = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _on = false);
+    });
+    await Scrollable.ensureVisible(context,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeInOut,
+        alignment: 0.5);
+    if (!mounted) return;
+    for (final node in _group.traversalDescendants) {
+      if (node.canRequestFocus) {
+        node.requestFocus();
+        break;
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(invoicePriceAttentionProvider, (_, now) {
+      if (now != null && now.index == widget.index) _attend();
+    });
+    return Focus(
+      focusNode: _group,
+      canRequestFocus: false,
+      skipTraversal: true,
+      child: AnimatedContainer(
+        key: ValueKey('price-attention-${widget.index}'),
+        duration: const Duration(milliseconds: 200),
+        padding: EdgeInsets.all(_on ? 2 : 0),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: _on ? Border.all(color: AppColors.danger, width: 2) : null,
+        ),
+        child: widget.child,
+      ),
+    );
+  }
+}
 
 String _fmtQty(double v) =>
     v == v.roundToDouble() ? v.round().toString() : v.toStringAsFixed(2);
@@ -106,18 +181,24 @@ class AutoNumField extends StatefulWidget {
   final String label;
   final double value;
   final ValueChanged<double> onChanged;
+
+  /// The field is shown empty, and emptying it calls [onBlank].
+  final bool blank;
+  final VoidCallback? onBlank;
   const AutoNumField(
       {super.key,
       required this.label,
       required this.value,
-      required this.onChanged});
+      required this.onChanged,
+      this.blank = false,
+      this.onBlank});
   @override
   State<AutoNumField> createState() => _AutoNumFieldState();
 }
 
 class _AutoNumFieldState extends State<AutoNumField> {
   late final TextEditingController _ctrl =
-      TextEditingController(text: fmtNum(widget.value));
+      TextEditingController(text: widget.blank ? '' : fmtNum(widget.value));
   final FocusNode _focus = FocusNode();
 
   @override
@@ -131,6 +212,10 @@ class _AutoNumFieldState extends State<AutoNumField> {
   void didUpdateWidget(covariant AutoNumField old) {
     super.didUpdateWidget(old);
     if (!_focus.hasFocus) {
+      if (widget.blank) {
+        if (_ctrl.text.isNotEmpty) _ctrl.text = '';
+        return;
+      }
       final current = parseFormattedAmount(_ctrl.text);
       if (current == null || (current - widget.value).abs() > 0.0001) {
         _ctrl.text = fmtNum(widget.value);
@@ -169,6 +254,10 @@ class _AutoNumFieldState extends State<AutoNumField> {
       ),
       onChanged: (v) {
         setState(() {});
+        if (v.trim().isEmpty && widget.onBlank != null) {
+          widget.onBlank!();
+          return;
+        }
         widget.onChanged(parseFormattedAmount(v) ?? 0);
       },
     );

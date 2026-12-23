@@ -124,6 +124,29 @@ class _IconDisc extends StatelessWidget {
       );
 }
 
+/// The figure of a stats card. A number stays big on one line (scaled down
+/// if the card is narrow); words — «مبيعات وأرباح وديون» — get a smaller
+/// size and wrap, so the whole text always shows (owner 23-12: never cut).
+class _StatValue extends StatelessWidget {
+  const _StatValue(this.value);
+  final String value;
+
+  static bool isFigure(String v) => v.length <= 10 && !v.trim().contains(' ');
+
+  @override
+  Widget build(BuildContext context) {
+    if (isFigure(value)) {
+      return FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: AlignmentDirectional.centerStart,
+        child: Text(value, textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Fy.primaryLight, height: 1.1)),
+      );
+    }
+    final size = value.length <= 16 ? 16.0 : (value.length <= 28 ? 14.0 : 12.5);
+    return Text(value, key: const ValueKey('stat-words'), softWrap: true, style: TextStyle(fontSize: size, fontWeight: FontWeight.w900, color: Fy.primaryLight, height: 1.3));
+  }
+}
+
 class _TitleSub extends StatelessWidget {
   const _TitleSub(this.row);
   final Map<String, dynamic> row;
@@ -317,13 +340,7 @@ class SaraDiagram extends StatelessWidget {
                 Row(children: [
                   _IconDisc(rows[i]['icon'], size: 32),
                   const SizedBox(width: 8),
-                  Expanded(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Text(str(rows[i]['value']), textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Fy.primaryLight, height: 1.1)),
-                    ),
-                  ),
+                  Expanded(child: _StatValue(str(rows[i]['value']))),
                 ]),
                 const SizedBox(height: 8),
                 _TitleSub(rows[i]),

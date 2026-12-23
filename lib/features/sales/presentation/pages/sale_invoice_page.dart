@@ -24,6 +24,7 @@ import '../../../inventory/domain/services/invalidate_inventory_data.dart';
 import '../../../branches/data/branch_scope.dart';
 import '../../../core_business/data/local_commerce/local_commerce_api.dart';
 import '../../../core_business/presentation/widgets/business_operation_error.dart';
+import '../../../core_business/presentation/widgets/invoice_line_widgets.dart';
 import '../../data/sales_api.dart';
 import '../widgets/sale_field.dart';
 import 'sale_success_dialog.dart';
@@ -241,6 +242,12 @@ class _SaleInvoicePageState extends ConsumerState<SaleInvoicePage>
   /// Jumps the user to the offending section, flashes it red for a few seconds
   /// and shows a short hint above it.
   Future<void> _flagProblem(String problem) async {
+    if (problem == 'invoiceErrNeedPrice') {
+      // The empty price field itself: middle of the screen, cursor in it.
+      final at = ref.read(saleDraftProvider).items.indexWhere((it) => it.priceBlank);
+      if (at >= 0) askForInvoicePrice(ref, at);
+      return;
+    }
     final section = _sectionFor(problem);
     final key = switch (section) {
       'customer' => _customerKey,

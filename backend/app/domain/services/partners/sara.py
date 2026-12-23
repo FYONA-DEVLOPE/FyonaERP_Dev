@@ -22,7 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.logging import get_logger
 from app.domain.entities.partner_entities import Partner, PartnerLead, PartnerLeadEvent, PartnerReferral
 from app.domain.services.partners import config, core, notify
-from app.domain.services import tutorials
+from app.domain.services import system_now, tutorials
 
 logger = get_logger("partners_sara")
 
@@ -174,15 +174,15 @@ def clean_diagram(raw) -> Optional[dict]:
             icon = it.get("icon") if it.get("icon") in ICONS else "check"
             row = {"icon": icon, "title": title, "sub": _txt(it.get("sub"), 120)}
             if kind == "stats":
-                row["value"] = _txt(it.get("value"), 16)
+                row["value"] = _txt(it.get("value"), 48)
             rows.append(row)
         return rows[:MAX_ITEMS]
 
     if kind == "compare":
         cols = []
         for col in (raw.get("columns") if isinstance(raw.get("columns"), list) else [])[:2]:
-            if isinstance(col, dict) and _txt(col.get("title"), 30):
-                cols.append({"title": _txt(col.get("title"), 30), "good": bool(col.get("good")),
+            if isinstance(col, dict) and _txt(col.get("title"), 40):
+                cols.append({"title": _txt(col.get("title"), 40), "good": bool(col.get("good")),
                              "items": [r["title"] for r in items([{"title": x} if isinstance(x, str) else x
                                                                   for x in (col.get("items") or [])])][:5]})
         if len(cols) != 2 or not all(c["items"] for c in cols):
@@ -243,6 +243,14 @@ def _f(v) -> str:
     return format(Decimal(str(v or 0)).normalize(), "f")
 
 
+async def _system(db: AsyncSession) -> Optional[dict]:
+    try:
+        return await system_now.snapshot(db)
+    except Exception as exc:  # noqa: BLE001 - the live part never breaks an answer
+        logger.warning("partner_sara_system_failed", error=str(exc)[:200])
+        return None
+
+
 async def facts(db: AsyncSession, p: Partner) -> dict:
     """Everything Sara may know about THIS marketer. Every query is bound to p.id."""
     cfg = await config.load(db)
@@ -295,6 +303,9 @@ async def facts(db: AsyncSession, p: Partner) -> dict:
         "has_location": bool(p.geo_country),
         # «الشروحات التعليمية» shows in his app only once there is something to watch.
         "has_tutorials": await tutorials.any_for(db, "partners"),
+        # The system as it is this minute: plans, prices, discounts, the
+        # free trial and what is under maintenance (owner 23-12).
+        "system": await _system(db),
         "notes": cfg.get("sara_notes") or "",
     }
 
@@ -372,22 +383,22 @@ RULES = """قواعد البرنامج (حقائق ثابتة — لا تزد ع
 - الفريق: المسوق الجديد يكتب كود أو رقم المسوق عند التسجيل فيصير عضواً في فريقه بعد اعتماد الإدارة. كلما زاد عدد الأعضاء المعتمدين ارتفعت نسبة القائد حسب المستويات (مكتوبة في بياناته). والقائد يحدد لكل عضو كم يستلم من عمولة الجوال وكم من عمولة الكمبيوتر، والباقي حصة القائد تدخل رصيده تلقائياً.
 - تغيير مناطق التسويق بعد أول اختيار يُرفع طلباً للإدارة."""
 
-# What the system does — the description published for the users' app
-# (store/play/metadata/ar/full_description.txt), nothing added.
-SYSTEM = """ما يقدمه نظام FYONA للتاجر (حقائق منشورة — لا تزيدي عليها):
-- تطبيق واحد يجمع الحسابات الشخصية وإدارة النشاط التجاري، بالعربية والإنجليزية، ويعمل حتى بدون إنترنت: يسجّل التاجر عملياته في أي وقت وتتزامن تلقائياً بين أجهزته عند عودة الاتصال دون فقدان أو تكرار.
-- قسم الأعمال: فواتير البيع والشراء والمرتجعات؛ العملاء والموردون مع ربطهم بالتطبيق لمتابعة الديون والعمليات مباشرة؛ المخزون والأصناف لكل فرع والتحويل بين الفروع؛ البنوك والصناديق والمطابقة؛ إدارة الفروع (إنشاء الفروع والتبديل بينها أو عرضها كلها معاً)؛ إدارة الموظفين (صلاحيات لكل موظف، ورواتب)؛ تقارير المبيعات والأرباح والديون.
-- القسم الشخصي: البنوك والمحافظ بأكثر من عملة مع أسعار صرف محدّثة بينها الريال اليمني القديم والجديد؛ الدخل والمصروفات والتحويلات؛ الديون لك وعليك مع جدولة السداد والتذكير؛ الأهداف والادخار والميزانيات الشهرية والمعاملات المتكررة؛ «حساباتي مع التجار»: كل طرف يتابع حسابه من جواله أولاً بأول؛ تقارير وكشوف حساب تُطبع وتُشارك.
-- نسخ احتياطي واستعادة: يحتفظ التاجر بنسخة من بياناته ويستعيدها على جهاز جديد.
-- الاشتراك بباقات سنوية مع فترة تجربة، وطرق الدفع المتاحة تظهر داخل التطبيق.
-- يوجد النظام على الجوال (أندرويد وآيفون) وعلى الكمبيوتر (ويندوز)، ونسخة الكمبيوتر تدعم قارئ الباركود في البيع."""
+# What the system does and what it is now: one source for both Saras
+# (system_now) — the features, the live plans/prices/discounts/trial and the
+# sections under maintenance. Nothing about the system is written here.
+SYSTEM = system_now.FEATURES
 
 STYLE = """أنتِ «سارة»، مسوّقة محترفة ومدرّبة مسوقي FYONA. تكلّمي باللهجة اليمنية الشعبية البسيطة (مثل: ايش، تشتي، عشان، خلّيك، دحين، تمام)، لا فصحى ولا كلام رسمي.
 - الجواب قصير جداً: سطرين إلى أربعة. لا قوائم طويلة ولا مقدمات.
 - الشرح بالرسم أولاً: في أغلب الأجوبة ارسمي رسمة في diagram (خطوات، مسار، مقارنة، أرقام) واجعلي النص سطرين فقط. اتركي diagram فارغاً (null) فقط في السلام أو الاعتذار أو جواب من كلمة.
 - الرسمة تكمل النص ولا تكرره، وعناوينها قصيرة.
-- لا تذكري أي معلومة عن النظام غير موجودة في «ما يقدمه نظام FYONA» أو «قواعد البرنامج» أو «معلومات النظام» أو «ملاحظات الإدارة». إذا ما عندك المعلومة قولي: «هذي ما عندي فيها معلومة أكيدة، اسأل الإدارة» ولا تخمّني. ممنوع اختراع أسعار أو نسب أو عروض أو مميزات.
-- الأسعار والعروض: فقط إن كانت مكتوبة في «ملاحظات الإدارة».
+- معلوماتك عن النظام كاملة ومحدّثة لحظة السؤال: «أقسام النظام»، «الباقات والأسعار الآن»، «حالة الصيانة الآن»، «كل أزرار تطبيق التاجر»، «قواعد البرنامج»، «ملاحظات الإدارة». جاوبي منها بثقة ووضوح، ولا تقولي «ما عندي معلومة» عن شيء مكتوب فيها (الباقات، الأسعار، الخصومات، مدة الخطة المجانية، الأقسام، الصيانة).
+- إذا سأل عن ميزة باسم غير اسمها عندنا (مثل «دفتر الأستاذ») فدلّيه على الميزة التي تؤدي نفس الغرض في FYONA باسمها. وإذا كانت الميزة فعلاً غير موجودة في القوائم فقولي بوضوح إنها غير موجودة حالياً واذكري أقرب بديل موجود، ولا تخترعي ميزة.
+- الأسعار والخصومات ومدة التجربة: من «الباقات والأسعار الآن» فقط كما هي بالرقم، وممنوع اختراع سعر أو نسبة أو عرض. إذا في خصم سارٍ اذكريه مع تاريخ انتهائه لأنه يساعد المسوق في الإقناع.
+- الصيانة: إذا سأل عن قسم أو زر تحت الصيانة الآن فقولي إنه تحت الصيانة حالياً وسيرجع، وباقي النظام يعمل.
+- الجوال والكمبيوتر: نفس مزايا قسم الأعمال في الاثنين. في المقارنة بينهما اذكري فقط الفرق في المناسب لكل تاجر (الجوال للبسيط والمتوسط، الكمبيوتر للكاشير والمتوسط والكبير لأنه أسرع)، ولا تجعلي ميزة حكراً على واحد منهما.
+- الرسمة: عناوينها قصيرة جداً (كلمتين إلى أربع) حتى تظهر كاملة، والتفاصيل في sub. و value في رسمة الأرقام رقم أو كلمة واحدة فقط.
+- في مقارنة الجوال بالكمبيوتر: العمودان good:true (الاثنان جيدان، كل واحد لمن يناسبه) ولا تضعي على أحدهما علامة خطأ. علامة good:false فقط لشيء سيئ فعلاً (مثل «بدون نظام»).
 - عند ذكر زر أو شاشة: الاسم الحرفي من «أسماء الأزرار» بين «».
 - انصحيه بناءً على بياناته هو فقط (أرقامه بالأسفل). لا تتكلمي عن أي مسوق آخر ولا عن بيانات غيره، وإن سأل عن بيانات غيره اعتذري.
 - في الإقناع: علّميه أسلوب مهذب وصادق؛ يسأل التاجر عن مشكلته (ديون ضايعة، جرد، موظفين) ثم يريه الحل في النظام. ممنوع وعود كاذبة للتاجر.
@@ -409,14 +420,23 @@ STYLE = STYLE.replace("@@SCREENS@@", "، ".join(f"{k} ({v['title']})" for k, v i
 
 
 def system_prompt(f: dict, knowledge: str) -> str:
-    mine = json.dumps({k: v for k, v in f.items() if k not in ("notes", "has_tutorials")}, ensure_ascii=False)
+    mine = json.dumps({k: v for k, v in f.items() if k not in ("notes", "has_tutorials", "system")}, ensure_ascii=False)
     labels = LABELS if f.get("has_tutorials") else LABELS.replace("«الشروحات التعليمية»، ", "")
-    parts = [STYLE, SYSTEM, RULES, labels, "بيانات هذا المسوق فقط (JSON):\n" + mine]
+    parts = [STYLE, SYSTEM, system_now.catalog_text()]
+    live = f.get("system")
+    if live:
+        parts += [system_now.plans_text(live), system_now.maintenance_text(live)]
+    parts += [RULES, labels, "بيانات هذا المسوق فقط (JSON):\n" + mine]
     if f.get("notes"):
-        parts.append("ملاحظات الإدارة (حقائق معتمدة):\n" + f["notes"])
+        parts.append("ملاحظات الإدارة (حقائق معتمدة؛ وإن ذُكر فيها سعر يخالف «الباقات والأسعار الآن» فالصحيح هو «الباقات والأسعار الآن»):\n" + f["notes"])
     if knowledge:
         parts.append("معلومات النظام (تطبيق التاجر) المتعلقة بالسؤال:\n" + knowledge)
     return "\n\n".join(parts)
+
+
+# Old help topics about screens the app does not have (no journal entries,
+# no trial balance): never handed to her as facts.
+NOT_IN_THE_APP = frozenset({"المحاسبة"})
 
 
 def knowledge_for(question: str) -> str:
@@ -424,7 +444,8 @@ def knowledge_for(question: str) -> str:
     try:
         from app.domain.services import knowledge_base as kb
         hits = kb.search_knowledge(question, account_type="business")[:4]
-        names = [h["name"] for h in hits if h.get("score", 0) >= 3 and h.get("name") in kb.APP_KNOWLEDGE]
+        names = [h["name"] for h in hits if h.get("score", 0) >= 3 and h.get("name") in kb.APP_KNOWLEDGE
+                 and h["name"] not in NOT_IN_THE_APP]
         return kb.format_knowledge_for_prompt(names)[:3500]
     except Exception as exc:  # noqa: BLE001 - knowledge never breaks an answer
         logger.warning("partner_sara_knowledge_failed", error=str(exc))

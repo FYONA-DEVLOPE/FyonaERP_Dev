@@ -25,7 +25,11 @@ final tutorialsProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>
 EngineFactory? tutorialEngineForTests;
 
 class TutorialsPage extends ConsumerStatefulWidget {
-  const TutorialsPage({super.key});
+  /// [section]: the section the menu was opened from — 'personal' shows the
+  /// personal tutorials only, 'business' the business ones only (owner
+  /// 23-12: each section has its own tutorials, never the other's).
+  const TutorialsPage({super.key, this.section});
+  final String? section;
   @override
   ConsumerState<TutorialsPage> createState() => _TutorialsPageState();
 }
@@ -73,7 +77,12 @@ class _TutorialsPageState extends ConsumerState<TutorialsPage> {
                 ),
               ),
             ]),
-            data: (lists) {
+            data: (all) {
+              final own = widget.section;
+              final lists = [
+                for (final l in all)
+                  if (own == null || (str(l['track']) == 'personal') == (own == 'personal')) l,
+              ];
               if (lists.isEmpty) {
                 return ListView(padding: const EdgeInsets.all(24), children: [
                   const SizedBox(height: 80),
@@ -87,10 +96,8 @@ class _TutorialsPageState extends ConsumerState<TutorialsPage> {
               final sections = maps(lists.firstWhere((l) => str(l['track']) == track)['sections']);
               String name(String tr) => tr == 'personal' ? t('القسم الشخصي', 'Personal') : t('قسم الأعمال', 'Business');
               return ListView(padding: EdgeInsets.fromLTRB(side, 4, side, 28), children: [
-                Text(t('اختر الشرح، وداخل الفيديو تقدر تنتقل لأي جزء بضغطة.', 'Pick a tutorial; inside the video you can jump to any part with one tap.'),
-                    textAlign: wide ? TextAlign.center : TextAlign.start, style: TextStyle(fontFamily: 'Cairo', color: AppColors.textSecondary, fontWeight: FontWeight.w600, height: 1.6)),
                 if (tracks.length > 1) ...[
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 4),
                   Center(
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 460),

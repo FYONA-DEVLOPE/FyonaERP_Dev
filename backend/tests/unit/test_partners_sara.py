@@ -81,6 +81,7 @@ def test_the_prompt_carries_the_real_button_names_and_forbids_inventing():
     hidden = sara.clean_reply(json.dumps({"text": "x", "diagram": {"kind": "screen", "screen": "account"}}), tutorials=False)
     assert "الشروحات التعليمية" not in [r.get("label") for r in hidden["diagram"]["rows"]]
     p = sara.system_prompt({"name": "أحمد", "notes": "سعر الكمبيوتر 89 دولار", "has_tutorials": True}, "")
+    assert "فالصحيح هو «الباقات والأسعار الآن»" in p                        # a live price wins over a note
     for label in ("«طلب الصرف»", "«طلبات التفعيل»", "«قبول الطلب»", "«رفض ونقل إلى مسوق آخر»", "«تم التنفيذ»",
                   "«إضافة عضو للفريق»", "«كود المسوق»", "«إرسال طلب الاشتراك»", "«إرسال الطلب للمراجعة»",
                   "«سارة»"):
@@ -95,7 +96,9 @@ def test_the_prompt_carries_the_real_button_names_and_forbids_inventing():
 def test_videos_and_notes_are_kept_clean():
     from app.domain.services.partners import config
     cfg = config.merged({})
-    assert cfg["training_videos"] == [] and "89" in cfg["sara_notes"]
+    assert cfg["training_videos"] == [] and cfg["sara_notes"] == ""      # prices come live, never by hand
+    old = config.merged({"sara_notes": config.LEGACY_SARA_NOTES + "\nعرض رمضان"})
+    assert old["sara_notes"] == "عرض رمضان"                              # the old fixed price list is dropped
     cfg = config.merged({"sara_notes": "", "training_videos": [
         {"title_ar": "  مميزات   النظام ", "url": "https://example.com/1", "minutes": "4.6"},
         {"title_ar": "بدون رابط"}, {"title_ar": "رابط سيئ", "url": "javascript:alert(1)"}, "x",
@@ -175,8 +178,11 @@ async def test_sara_reads_only_her_own_marketer(pg):  # noqa: F811
         assert [m["role"] for m in seen["msgs"]] == ["system", "user"]
         asked = seen["msgs"][1]["content"]
         assert "المسوق: هلا" in asked and "سارة: هلا بك" in asked and asked.endswith("كيف أطلب الصرف؟")
-        for fact in ("بدون إنترنت", "قارئ الباركود", "المخزون"):          # the published description
+        for fact in ("بدون إنترنت", "قارئ الباركود", "المخزن"):           # the real features
             assert fact in system
+        # the live part reaches her with every question
+        assert "الباقات والأسعار الآن" in system and "حالة الصيانة الآن" in system
+        assert f["system"] is not None and other.code not in json.dumps(f["system"], ensure_ascii=False)
 
 
 async def test_the_two_reminders_are_sent_once_each(pg):  # noqa: F811
@@ -198,3 +204,115 @@ async def test_the_two_reminders_are_sent_once_each(pg):  # noqa: F811
         assert [r.partner_id for r in rows] == [p.id] * 3                 # never the one still waiting
         assert waiting.rush_sent is None
         assert json.loads(rows[0].data)["open"] == "sara" and json.loads(rows[1].data)["slot"] == "14"
+
+
+def test_phone_and_computer_are_told_as_the_owner_said():
+    """Owner 23-12: one Business section on both; only the fit differs."""
+    from app.domain.services import system_now
+    from app.domain.services.partners import sara
+    p = sara.system_prompt({"name": "أحمد", "notes": "", "has_tutorials": True}, "")
+    assert "قسم الأعمال هو نفسه بنفس المزايا على الجوال" in p
+    assert "كلاهما يعمل بدون إنترنت" in p and "كلاهما يقرأ الباركود" in p
+    assert "الجوال يناسب المشاريع البسيطة والبقالات" in p and "الكمبيوتر يناسب الكاشير" in p
+    assert "نسخة الكمبيوتر تدعم قارئ الباركود" not in p                   # the old, one-sided line is gone
+    # an accountant's word is answered with the feature that does its job
+    assert "«دفتر الأستاذ»" in p and "بطاقة العميل أو المورد" in p
+    assert "ولا تقولي «ما عندي معلومة»" in p and "اسأل الإدارة" not in p
+    # every button of the users' app, from the administration's own catalog
+    for name in ("فاتورة مبيعات", "المرتجعات", "المطابقة", "الجرد السريع", "الميزانية", "الأهداف"):
+        assert name in system_now.catalog_text() and name in p
+
+
+def test_plans_discounts_trial_and_maintenance_are_worded_from_the_live_data():
+    from app.domain.services import system_now
+    from app.domain.services.partners import sara
+    controls = {"maintenance": {"personal": False, "business": False, "all": False, "message": "تحديث قصير"},
+                "disabled_buttons": {"personal": ["personal/budget"], "business": ["business/returns/add"]}}
+    snap = {"plans": [
+                {"key": "personal", "name": "الباقة الشخصية", "opens": system_now.PLAN_OPENS["personal"], "price": 13.0,
+                 "currency": "USD", "days": 365, "features": []},
+                {"key": "business", "name": "باقة الأعمال", "opens": system_now.PLAN_OPENS["business"], "price": 20.0,
+                 "price_now": 15.0, "currency": "USD", "days": 365, "features": ["فواتير بلا حدود"],
+                 "discount": {"percent": 25, "ends_on": "2026-12-31"}}],
+            "trial": {"enabled": True, "label": "7 أيام"},
+            "desktop": {"name": "اشتراك التاجر", "price": 96.0, "base_price": 120.0, "discount_percent": 20,
+                        "discount_ends": "2027-01-05", "currency": "USD", "days": 365, "features": [], "trial_days": 0},
+            "maintenance": system_now.maintenance_of(controls)}
+    plans = system_now.plans_text(snap)
+    assert "الباقة الشخصية" in plans and "13 USD لمدة سنة، لا يوجد عليها خصم الآن" in plans
+    assert "15 USD لمدة سنة بعد خصم 25% (السعر قبل الخصم 20 USD)، والخصم ينتهي يوم 2026-12-31" in plans
+    assert "96 USD لمدة سنة بعد خصم 20% (السعر قبل الخصم 120 USD)، والخصم ينتهي يوم 2027-01-05" in plans
+    assert "مفتوحة الآن ومدتها 7 أيام" in plans and "بعد الخصم إن وُجد" in plans
+    m = system_now.maintenance_text(snap)
+    assert "القسم الشخصي: تحت الصيانة الآن: «الميزانية». وباقي القسم يعمل." in m
+    assert "قسم الأعمال: تحت الصيانة الآن: «المرتجعات — إنشاء مرتجع». وباقي القسم يعمل." in m
+    assert "رسالة الإدارة عن الصيانة: تحديث قصير" in m and "الكمبيوتر (ويندوز)" in m
+    only = system_now.maintenance_text(snap, section="personal")
+    assert "الميزانية" in only and "المرتجعات" not in only
+    assert "Budget" in system_now.maintenance_text(snap, section="personal", lang="en")
+    # a whole section stopped; a trial closed
+    stopped = system_now.maintenance_of({"maintenance": {"all": True}})
+    assert all(sec["stopped"] for sec in stopped["sections"].values())
+    assert "القسم كله تحت الصيانة الآن" in system_now.maintenance_text({"maintenance": stopped})
+    assert "مقفلة الآن من الإدارة" in system_now.plans_text({**snap, "trial": {"enabled": False, "label": ""}})
+    p = sara.system_prompt({"name": "أحمد", "notes": "", "has_tutorials": True, "system": snap}, "")
+    assert "15 USD" in p and "«الميزانية»" in p and "مدتها 7 أيام" in p
+    assert '"system"' not in p                                              # worded, never dumped raw
+
+
+async def test_the_live_snapshot_follows_the_administration(pg):  # noqa: F811
+    """A price, a discount, the trial or a stopped button changed by the
+    administration is what Sara is handed next — no code change."""
+    from datetime import timedelta
+    from app.domain.entities.admin_entities import Plan
+    from app.domain.services import system_now
+    from app.domain.services.admin_settings_service import AdminSettingsService
+    from app.domain.entities.payment_entities import AppSetting
+    today = datetime.now(timezone.utc).date()
+    async with pg.begin() as conn:
+        await conn.run_sync(lambda c: [t.__table__.create(c, checkfirst=True) for t in (Plan, AppSetting)])
+    system_now.forget()
+    async with S(pg)() as s:
+        for row in (await s.execute(select(Plan))).scalars().all():
+            row.is_active = False
+        s.add(Plan(name="باقة الأعمال", name_en="Business", package_type="business", price_yearly=20, currency="USD",
+                   duration_days=365, is_active=True, features=json.dumps(["فواتير بلا حدود"], ensure_ascii=False)))
+        s.add(Plan(name="الباقة الشخصية", name_en="Personal", package_type="personal", price_yearly=13, currency="USD",
+                   duration_days=365, is_active=True))
+        s.add(Plan(name="Free plan", name_en="Free plan", package_type="free", price_yearly=0, is_active=True))
+        await s.flush()
+        svc = AdminSettingsService(s)
+        await svc.save_controls({
+            "trial": {"enabled": True, "unit": "days", "value": 7},
+            "discounts": {"business": {"percent": 25, "starts_on": str(today - timedelta(days=1)),
+                                       "ends_on": str(today + timedelta(days=3))},
+                          "personal": {"percent": 50, "starts_on": str(today + timedelta(days=2)),
+                                       "ends_on": str(today + timedelta(days=9))},
+                          "desktop": {"percent": 20, "starts_on": str(today), "ends_on": str(today + timedelta(days=5))}},
+            "disabled_buttons": {"personal": [], "business": ["business/returns"]},
+            "desktop": {"price": 120}})
+        snap = await system_now.snapshot(s, fresh=True)
+        assert [p["key"] for p in snap["plans"]] == ["personal", "business"]            # the free row is not a plan to sell
+        personal, business = snap["plans"]
+        assert "discount" not in personal and personal["price"] == 13                    # its discount has not started
+        assert business["price_now"] == 15 and business["discount"]["percent"] == 25
+        assert business["discount"]["ends_on"] == str(today + timedelta(days=3)) and business["features"] == ["فواتير بلا حدود"]
+        assert snap["trial"] == {"enabled": True, "label": "7 أيام"}
+        assert snap["desktop"]["price"] == 96 and snap["desktop"]["base_price"] == 120
+        assert snap["desktop"]["discount_percent"] == 20
+        assert [b["ar"] for b in snap["maintenance"]["sections"]["business"]["buttons"]] == ["المرتجعات"]
+        # the administration changes its mind: the next snapshot says so
+        await svc.save_controls({"trial": {"enabled": False, "unit": "days", "value": 7}, "discounts": {},
+                                 "maintenance": {"personal": True, "business": False, "all": False, "message": ""},
+                                 "disabled_buttons": {"personal": [], "business": []}})
+        assert (await system_now.snapshot(s))["trial"]["enabled"] is True                # within the minute: the kept copy
+        snap = await system_now.snapshot(s, fresh=True)
+        assert snap["trial"]["enabled"] is False and "discount" not in snap["plans"][1]
+        assert snap["desktop"]["price"] == 120 and snap["desktop"]["discount_percent"] == 0
+        assert snap["maintenance"]["sections"]["personal"]["stopped"] is True
+        assert snap["maintenance"]["sections"]["business"]["buttons"] == []
+        # the users' Sara: told about her own section only
+        rule = await system_now.user_maintenance_rule(s, "personal")
+        assert "القسم الشخصي: القسم كله تحت الصيانة الآن" in rule and "قسم الأعمال" not in rule
+        assert "everything works" in await system_now.user_maintenance_rule(s, "business", "en")
+        system_now.forget()
