@@ -268,12 +268,13 @@ async def plans(currency: str = Query("usd"), db: AsyncSession = Depends(get_db)
     service = WebCheckout(db)
     order = {k: i for i, k in enumerate(PAID_KEYS)}
     out = sorted(await service.web_plans(cur), key=lambda x: order.get(x["key"], 9))
+    computer = None
     try:
-        from app.domain.services.desktop_stripe import DesktopStripe
-        computer = await DesktopStripe(db).web_plan(await desk.load_config(db), cur)
+        if settings.WEB_BILLING_DESKTOP:
+            from app.domain.services.desktop_stripe import DesktopStripe
+            computer = await DesktopStripe(db).web_plan(await desk.load_config(db), cur)
     except Exception as exc:  # noqa: BLE001 - the phone plans are still listed
         logger.warning("web_billing_computer_plan_failed", error=str(exc))
-        computer = None
     if computer is not None:
         out.append(computer)
     return {"plans": out, "enabled": bool(await service._enabled()), "pay_ui": _pay_ui()}
@@ -377,7 +378,10 @@ async def me(authorization: Optional[str] = Header(None), db: AsyncSession = Dep
 
 async def _computer(db: AsyncSession, subject: _Subject):
     """Who buys the computer plan on the site: an account with its own
-    store (the plan opens on that store's computers), while it is sold."""
+    store (the plan opens on that store's computers), while it is sold.
+    Closed altogether while the site does not sell it (owner 23-12)."""
+    if not settings.WEB_BILLING_DESKTOP:
+        raise HTTPException(status_code=409, detail={"code": "plan_unavailable"})
     if subject.user is None:
         raise HTTPException(status_code=409, detail={"code": "account_required"})
     user = subject.user

@@ -277,6 +277,10 @@ class Settings(BaseSettings):
     # instead of Stripe's embedded Checkout form. Off until proven in Stripe
     # test mode (owner, 07-12).
     WEB_BILLING_ELEMENTS: bool = False
+    # The computer plan on the company site. Off (owner 23-12: «الاشتراك في
+    # الكمبيوتر من داخل التطبيق في الكمبيوتر نفسه فقط»): the site neither
+    # lists it nor takes a payment for it.
+    WEB_BILLING_DESKTOP: bool = False
     GOOGLE_IOS_CLIENT_ID: str = "1008683392214-3gpvabn5vv0sfe2ubtbknth59n12j7fs.apps.googleusercontent.com"
     APPLE_TEAM_ID: Optional[str] = None
     APPLE_KEY_ID: Optional[str] = None

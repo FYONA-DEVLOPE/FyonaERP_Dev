@@ -161,7 +161,7 @@ class TestRecognisedNumber:
 class TestLivePrices:
     async def test_admin_price_change_shows_at_once(self, env, pay):
         plans, raw = await _plans(env)
-        assert raw["pay_ui"] == "elements" and set(plans) == {"personal", "business", "premium", "desktop"}
+        assert raw["pay_ui"] == "elements" and set(plans) == {"personal", "business", "premium"}
         async with env.factory() as db:
             plan = await db.get(Plan, __import__("uuid").UUID(plans["business"]["id"]))
             plan.price_yearly = 17.25
@@ -244,7 +244,9 @@ class TestCardFields:
         admin's discounted price, activated once, renewing at the full price."""
         from app.domain.services import desktop_edition as desk
         from app.domain.services.admin_settings_service import AdminSettingsService
+        from app.core.config import settings
         from app.domain.services.desktop_stripe import DesktopStripe
+        monkeypatch.setattr(settings, "WEB_BILLING_DESKTOP", True)
         subs: list = []
 
         class Subscription:

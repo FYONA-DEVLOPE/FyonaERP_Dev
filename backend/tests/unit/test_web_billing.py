@@ -404,6 +404,32 @@ async def _controls(env, **values):
         await db.commit()
 
 
+class TestComputerPlanClosedOnTheSite:
+    async def test_not_listed_and_not_sold_by_default(self, env):
+        """Owner 23-12: the computer plan is bought inside the computer app
+        only; the admin's discount still prices the app's own page."""
+        await _controls(env, desktop={"price": 89, "currency": "USD"},
+                        discounts={"desktop": {"percent": 20, "starts_on": "2020-01-01", "ends_on": "2099-01-01"}})
+        r = await env.client.get("/web-billing/plans", params={"currency": "usd"})
+        assert r.status_code == 200 and all(p["key"] != "desktop" for p in r.json()["plans"])
+        _, _, signed = await _signed_in(env)
+        h = {"Authorization": f"Bearer {signed['token']}"}
+        for path in ("/web-billing/checkout", "/web-billing/intent"):
+            r = await env.client.post(path, json={"plan_id": "desktop"}, headers=h)
+            assert r.status_code == 409 and r.json()["detail"]["code"] in ("plan_unavailable", "elements_unavailable")
+        r = await env.client.post("/web-billing/checkout", json={"plan_id": "desktop"}, headers=h)
+        assert r.json()["detail"]["code"] == "plan_unavailable"
+        data = (await env.client.get("/desktop/plan")).json()["data"]
+        assert (data["price"], data["base_price"], data["discount_percent"]) == (71.2, 89.0, 20)
+
+
+@pytest.fixture
+def site_sells_computer(monkeypatch):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "WEB_BILLING_DESKTOP", True)
+
+
+@pytest.mark.usefixtures("site_sells_computer")
 class TestComputerPlanOnTheSite:
     async def test_listed_with_the_admin_price_and_discount(self, env):
         await _controls(env, desktop={"price": 89, "currency": "USD"})
