@@ -64,6 +64,7 @@ import '../../features/ai/domain/services/sara_speech.dart';
 import '../../features/ai/domain/agent/chat_persistence.dart';
 import '../../features/ai/domain/agent/sara_display.dart';
 import '../../features/ai/presentation/widgets/sara_premium.dart';
+import '../../features/ai/presentation/widgets/sara_rich_text.dart';
 import '../../features/ai/presentation/widgets/sara_sounds.dart';
 import '../../features/ai/presentation/widgets/sara_ambient_controller.dart';
 import '../../features/ai/presentation/widgets/sara_ambient_scene.dart';
@@ -3021,7 +3022,7 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
     setState(() => _isSpeaking = true);
     try {
       final isArabic = AppLocalizations.of(context).locale.languageCode == 'ar';
-      final spokenText = isArabic ? TtsPreparation.prepare(text, lang: 'ar') : TtsPreparation.prepare(text, lang: 'en');
+      final spokenText = TtsPreparation.prepare(saraPlainText(text), lang: isArabic ? 'ar' : 'en');
       final voice = isArabic ? 'nova' : 'shimmer';
       final bytes = await ref.read(aiServiceProvider).speak(spokenText, voice: voice, speed: _saraSpeed);
       if (bytes == null || bytes.isEmpty) return;
@@ -3334,7 +3335,7 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
             _dispatcher!.dispatch(action);
           },
           onCopy: () {
-            Clipboard.setData(ClipboardData(text: msg.text));
+            Clipboard.setData(ClipboardData(text: saraPlainText(msg.text)));
             HapticFeedback.lightImpact();
             ScaffoldMessenger.of(context).showSnackBar(SnackBar(
               content: Text(l10n.translate('copied'), style: TextStyle(fontFamily: 'Cairo', color: Colors.white)),

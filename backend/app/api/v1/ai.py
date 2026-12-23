@@ -24,7 +24,9 @@ from ...infrastructure.repositories.sql_alchemy_m5_repository import (
     SQLPayrollRepo,
 )
 
-router = APIRouter(tags=["AI"])
+from ...domain.services.sara_presentation import mark_rich
+
+router = APIRouter(tags=["AI"], dependencies=[Depends(mark_rich)])
 logger = get_logger("ai_api")
 
 

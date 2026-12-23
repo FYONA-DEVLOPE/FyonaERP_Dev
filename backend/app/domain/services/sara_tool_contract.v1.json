@@ -197,8 +197,8 @@
       "verification": "gateway",
       "idempotency": "opkey",
       "offline": "supported",
-      "required": ["bank_name", "currency"],
-      "optional": ["opening_balance", "notes", "account_type"],
+      "required": ["bank_name", "currency", "opening_balance", "account_type"],
+      "optional": ["notes"],
       "result_keys": ["tool", "success", "entityId", "entityType", "verificationStatus", "verified", "retryable", "errorCode"],
       "reason": "Currencies are managed through bank accounts."
     },
@@ -354,7 +354,7 @@
       "idempotency": "opkey",
       "offline": "supported",
       "required": ["name", "amount"],
-      "optional": ["category", "categories", "currency", "month", "year", "notes"],
+      "optional": ["category", "categories", "currency", "period", "month", "year", "notes"],
       "result_keys": ["tool", "success", "entityId", "entityType", "verificationStatus", "verified", "retryable", "errorCode"],
       "reason": "Backend LLM pends; Flutter executes via gateway. One budget per request; categories is a JSON string list [{name, amount}] inside the same budget."
     },

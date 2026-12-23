@@ -24,8 +24,8 @@ async def create_account(db, org_id, branch_id, data, *, account_id=None):
     account = BankAccount(
         **({'id': account_id} if account_id else {}),
         organization_id=org_id, branch_id=branch_id,
-        bank_name=data['bank_name'], account_name=data['account_name'],
-        account_number=data['account_number'], iban=data.get('iban'),
+        bank_name=data['bank_name'], account_name=data.get('account_name') or data['bank_name'],
+        account_number=data.get('account_number') or '', iban=data.get('iban'),
         currency=data.get('currency', 'SAR'),
         account_type=data.get('account_type') or 'checking', balance=opening)
     db.add(account)

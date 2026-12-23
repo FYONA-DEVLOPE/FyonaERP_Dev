@@ -129,10 +129,11 @@ def cross_section_reply(query, context, current, language='ar'):
         return None
     ar = language == 'ar'
     scope = 'القسم الشخصي' if current == 'personal' else 'قسم الأعمال'
-    answer = (f'أنت الآن في {scope}؛ بيانات القسم الآخر منفصلة ولا تُقرأ من هنا. ' if ar else
+    other = 'قسم الأعمال' if target == 'business' else 'القسم الشخصي'
+    answer = (f'أنت الآن في {scope}؛ هذا من {other} وبياناته منفصلة ولا تُقرأ ولا تُنفذ من هنا. ' if ar else
               f'You are in {current.title()}; the other section’s data is separate and cannot be read here. ')
     if _active(context, target):
-        answer += ('اشتراكك يتيح القسم الآخر بالفعل؛ افتح سارة فيه للمهمة.' if ar else 'Your subscription already includes the other section. Open Sara there for this task.')
+        answer += (f'اشتراكك يتيح {other}؛ افتح سارة فيه وهي تنفذها لك.' if ar else 'Your subscription already includes the other section. Open Sara there for this task.')
         route = '/ai' if target == 'business' else '/personal/ai'
         return {'text': answer, 'actions': [{'action': 'open_screen', 'params': {'route': route, 'screen': 'سارة' if ar else 'Sara'},
                 'label': ('فتح سارة الأعمال' if target == 'business' else 'فتح سارة الشخصية') if ar else 'Open ' + target.title() + ' Sara'}]}

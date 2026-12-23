@@ -1,6 +1,8 @@
 """Presentation policy only: never translate monetary payloads or identifiers."""
+import contextvars
 import re
 from babel.core import get_global
+from fastapi import Request
 from babel.numbers import get_currency_name
 
 
@@ -23,7 +25,42 @@ def currency_name(code, language='ar'):
     return get_currency_name(code, locale='en' if language == 'en' else 'ar')
 
 
+# An app that draws Sara's layout (titles, bullets, tables, bold) says so
+# with this header; an older app gets the same reply as plain lines.
+RICH_HEADER = 'x-fyona-sara-rich'
+_rich = contextvars.ContextVar('sara_rich', default=False)
+
+
+async def mark_rich(request: Request):
+    _rich.set((request.headers.get(RICH_HEADER) or '').strip() == '1')
+
+
+def plain(text):
+    """Sara's layout marks as plain lines, for an app that cannot draw them."""
+    out, table = [], 0
+    for line in str(text or '').split('\n'):
+        raw = line.strip()
+        if raw.startswith('|') and raw.endswith('|') and len(raw) > 1:
+            cells = [c.replace('**', '').strip() for c in raw.strip('|').split('|')]
+            if all(re.fullmatch(r':?-{2,}:?', c or '--') for c in cells):
+                continue
+            table += 1
+            if table == 1:
+                continue  # the heading row: its words are in the title above
+            cells = [c for c in cells if c]
+            if cells:
+                out.append('• ' + cells[0] + (': ' + ' — '.join(cells[1:]) if len(cells) > 1 else ''))
+            continue
+        table = 0
+        raw = re.sub(r'^#{1,4}\s*', '', raw)
+        raw = re.sub(r'^[-*]\s+', '• ', raw)
+        out.append(raw.replace('**', ''))
+    return re.sub(r'\n{3,}', '\n\n', '\n'.join(out)).strip()
+
+
 def present(text, language='ar'):
+    if not _rich.get():
+        text = plain(text)
     if language == 'en':
         return text
     text = re.sub(r'(?<![\w-])(?:[A-Z]{3}|YER_OLD|YER_NEW)(?![\w-])',
@@ -43,10 +80,11 @@ def conversation_policy(language='ar'):
         if language == 'en' else
         'أجب بالعربية فقط وخاطب المستخدم بصيغة المذكر دائمًا. استخدم أسماء العملات العربية دون رموزها الإنجليزية، '
         'ولا تعرض أسماء أدوات أو حقول تقنية أو معرّفات داخلية. أجب على المطلوب باختصار دون ترحيب متكرر أو حشو، '
-        'عادة ثلاث إلى ست أسطر إلا إذا طلب التفاصيل أو قائمة كاملة. عنوان لكل حساب، وتحت الحساب سطر مستقل لكل مبلغ '
+        'عادة ثلاث إلى ست أسطر، إلا التحليل والنصيحة والخطة والقوائم فتأخذ حقها مرتبةً بعناوين وجدول. عنوان لكل حساب، وتحت الحساب سطر مستقل لكل مبلغ '
         'مع عملته. لا تجمع العملات المختلفة ولا تعرض عملية جمع مطولة. كل العملات في الكتالوج متاحة للتخصيص، '
         'والعملات المفعّلة فقط هي المسموحة في التنفيذ. لا تحصر العملات في ثمانٍ. لا تدّع فتح شاشة أو تنفيذ عملية '
-        'لمجرد إنشاء زر؛ قل اضغط الزر لفتحها. اسأل سؤالًا واحدًا فقط عند نقص معلومة ضرورية.')
+        'لمجرد إنشاء زر؛ قل اضغط الزر لفتحها. اسأل سؤالًا واحدًا فقط عند نقص معلومة ضرورية. '
+        'سؤال عن الوضع أو الأرقام أو نصيحة يُجاب بالأرقام نفسها في الرد؛ زر الشاشة إضافة لا بديل عن الجواب.')
 
 
 LABELS = {

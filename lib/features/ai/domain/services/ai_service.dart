@@ -199,6 +199,7 @@ class AiService {
           headers: {
             if (deviceRoutes != null) 'x-fyona-device-sara': '1',
             if (personal) personalDeviceHeader: personalDeviceValue,
+            ...richHeader,
           },
         ),
         data: {
@@ -280,7 +281,7 @@ class AiService {
       '/business-sara/continue',
       options: Options(
         receiveTimeout: const Duration(minutes: 3),
-        headers: {'x-fyona-device-sara': '1'},
+        headers: {'x-fyona-device-sara': '1', ...richHeader},
       ),
       data: {
         'state': state,
@@ -295,6 +296,9 @@ class AiService {
 
   /// Personal Sara device mode (new builds): the Personal ledger is only on
   /// this phone, so the server asks it for every Personal read.
+  /// This app draws Sara's layout (titles, bullets, tables, bold): the
+  /// server keeps its marks. Older apps get the same reply as plain lines.
+  static const richHeader = {'x-fyona-sara-rich': '1'};
   static const personalDeviceHeader = 'x-fyona-device-sara';
   static const personalDeviceValue = 'personal';
 
@@ -311,7 +315,7 @@ class AiService {
       ApiEndpoints.aiContinue,
       options: Options(
         receiveTimeout: const Duration(minutes: 3),
-        headers: {personalDeviceHeader: personalDeviceValue},
+        headers: {personalDeviceHeader: personalDeviceValue, ...richHeader},
       ),
       data: {
         'state': state,
@@ -411,6 +415,7 @@ class AiService {
           headers: {
             if (deviceRoutes != null) 'x-fyona-device-sara': '1',
             if (personal) personalDeviceHeader: personalDeviceValue,
+            ...richHeader,
           },
         ),
         data: formData,

@@ -1231,7 +1231,7 @@ class ToolExecutor {
   Future<ToolExecutionResult> _createBankAccount(Map<String, dynamic> p) async {
     final bankName = p['bank_name'] as String? ?? '';
     final currency = p['currency'] as String? ?? 'SAR';
-    final openingBalance = _toDouble(p['opening_balance']) ?? 0;
+    final openingBalance = _toDouble(p['opening_balance'] ?? p['balance']) ?? 0;
     // Same bank + currency may legitimately exist twice as جاري AND توفير
     // (the banks screen allows it); only the same TYPE is a duplicate.
     final rawType = '${p['account_type'] ?? ''}'.trim().toLowerCase();
@@ -2190,7 +2190,9 @@ class ToolExecutor {
     final budget = PersonalBudget(
       id: '',
       name: name,
-      periodType: 'monthly',
+      // The form's four periods; anything else is the monthly default.
+      periodType: const {'daily', 'weekly', 'monthly', 'yearly'}.contains('${p['period'] ?? ''}'.trim().toLowerCase())
+          ? '${p['period']}'.trim().toLowerCase() : 'monthly',
       totalAmount: amount,
       currency: currency,
       budgetTypes: ['expenses'],

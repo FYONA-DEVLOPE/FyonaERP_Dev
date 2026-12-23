@@ -24,10 +24,10 @@ from app.domain.models.m5_models import AIQuery
 from app.domain.services.branch_service import decode_scope_token
 from app.domain.services.sara_model import client, options
 from app.domain.services.sara_subscriptions import load_context, subscription_reply, cross_section_reply, policy
-from app.domain.services.sara_presentation import currency_catalog, currency_name, present, conversation_policy, preview_fields
+from app.domain.services.sara_presentation import currency_catalog, currency_name, present, conversation_policy, preview_fields, mark_rich
 from app.domain.services.sara_screen_links import BUSINESS_FALLBACK_ROUTES, missing_open_action
 
-router = APIRouter(prefix='/business-sara', tags=['Business Sara'])
+router = APIRouter(prefix='/business-sara', tags=['Business Sara'], dependencies=[Depends(mark_rich)])
 
 # The history Sara sees is text only (earlier buttons are invisible to her):
 # every request for a screen must emit open_app_screen again, and no reply may
@@ -202,7 +202,8 @@ ALL_BRANCHES_DEVICE_RULE = (
     'عند أي تنبيه أو نصيحة اذكري اسم الفرع المعني بالضبط. إذا شملت النتيجة أكثر من فرع فاعرضي نتيجة كل فرع '
     'باسمه وملاحظته، ثم الإجمالي. لا تخلطي العملات. '
     'هذا الوضع قراءة واستشارة فقط: لا تجهزي ولا تنفذي أي عملية (إضافة، سحب، تحويل، تعديل، حذف)، '
-    'وإذا طلب المستخدم عملية فاطلبي منه الانتقال إلى الفرع المطلوب لتنفيذها.'
+    'وإذا طلب المستخدم عملية فاطلبي منه الانتقال إلى الفرع المطلوب لتنفيذها — في سطر واحد، '
+    'ولا تجمعي بيانات العملية ولا تسألي عن حقولها في هذا الوضع.'
 )
 
 
@@ -252,7 +253,7 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
         'المستخدم يزوّد الفعلي فقط. بعده استخدمي prepare_reconciliation، حتى في المتابعة الثانية أو الثالثة؛ '
         'لا تعتمدي رصيد نظام من ذاكرة المحادثة أو من المستخدم. فحص المطابقة لا يساوي الأرصدة تلقائيًا؛ '
         'اعتماد المساواة عملية مستقلة تحتاج زر تأكيدها. '
-        + ('أنت الآن في جميع الفروع: استشارة وقراءة فقط. التنفيذ ممنوع.' if scope.all_mode else
+        + ('أنت الآن في جميع الفروع: استشارة وقراءة فقط. التنفيذ ممنوع، ولا تسألي عن حقول أي عملية: سطر واحد يطلب الانتقال للفرع.' if scope.all_mode else
            f'أنت في الفرع {scope.branch_id} فقط. لا تغيري الفرع ولا تقرئي فرعًا آخر.')
         + '\nدليل API المتاح:\n' + '\n'.join(f'{key}: {spec.get("summary", "")}' for key, spec in endpoints.items())
     )
@@ -275,13 +276,15 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
                'متاح عبر PUT /products/{product_id} بعد قراءة المنتج؛ والباركود والوحدات والأسعار لها مساراتها.')
     prompt += '\n' + conversation_policy(language)
     prompt += policy(subscription_context)
-    from app.domain.services import system_now
+    from app.domain.services import system_now, sara_forms
     prompt += await system_now.user_maintenance_rule(db, 'business', language)
+    prompt += sara_forms.prompt('business', language)
     prompt += '\nالعملات الكاملة المتاحة للتخصيص: ' + ', '.join(currency_catalog())
     prompt += ('\nأدوات أساسية: get_currency_catalog لقراءة الكتالوج والتفعيل، get_exchange_rate لجلب السعر تلقائيًا. '
         'لتخصيص العملات استخدمي PUT /business/project-settings مع enabled_currencies دون تغيير غير المطلوب. '
         'الدين الافتتاحي موجود عبر POST /merchant-links/party/opening-debt. إنشاء البنك مع رصيده الافتتاحي '
-        'عبر POST /banking/accounts وحقل balance. هذه ميزات موجودة؛ اقرئي schema ولا تقولي إنها غير مدعومة. '
+        'عبر POST /banking/accounts بالحقول bank_name وcurrency وbalance وaccount_type فقط. '
+        'هذه ميزات موجودة؛ اقرئي schema ولا تقولي إنها غير مدعومة. '
         'اقرئي البنوك قبل السؤال عن الحساب؛ لا تفترضي أن قائمة العملات المفعلة هي كل العملات. '
         'العمليات المفعلة تشمل كل واجهات الكتالوج، مع حدود الصلاحيات والمخزون والرصيد العادية.')
     if device and scope.all_mode:
@@ -315,6 +318,7 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
                                 if m.get('role') == 'user'), '')
     confirmation_retry = False
     reconciliation_retry = False
+    form_retry = False
     forced_tool = None
     force_tool = False
     for step in range(steps):
@@ -353,7 +357,17 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
             if wants_action and claims_ready and confirmation_retry:
                 return {'text': ('The operation has not been prepared yet. Please specify any missing details.' if language == 'en' else 'لم يتم تجهيز عملية قابلة للتنفيذ بعد. وضّح البيانات الناقصة لنراجعها.'),
                         'actions': actions, 'pending_tools': []}
+            correction = None if form_retry else sara_forms.review(asked, message.content)
+            if correction:
+                # A field no screen of the app has, or a split that does not
+                # add up (owner 23-12): redone once before the user sees it.
+                form_retry = True
+                messages.append({'role': 'assistant', 'content': message.content,
+                    **({'reasoning_content': message.reasoning_content} if getattr(message, 'reasoning_content', None) else {})})
+                messages.append({'role': 'system', 'content': correction})
+                continue
             reply = message.content or ('What would you like to do?' if language == 'en' else 'حدد طلبك وسأساعدك.')
+            reply = sara_forms.keep_answer(messages, reply)
             return {'text': present(reply, language),
                     'actions': with_screen_button(actions, asked, reply, language), 'pending_tools': []}
         messages.append({'role': 'assistant', 'content': message.content,
@@ -387,9 +401,12 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
                     on_device(args['method'], args['path'])
                     if args['method'] not in ('POST', 'PUT', 'PATCH', 'DELETE'):
                         raise HTTPException(422, detail='نوع العملية غير صالح')
+                    if name == 'prepare_operation':
+                        args['body'] = sara_forms.fill(args['method'], args['path'], args.get('body') or {})
                     return {'text': 'Review the details, then confirm. Nothing has been executed yet.' if language == 'en' else 'راجع تفاصيل العملية ثم أكد التنفيذ. لم تُنفذ بعد.',
                             'actions': actions, 'pending_tools': [{'tool': 'business_operation',
-                            'params': {'summary': args['summary'], 'details': args.get('body', {}),
+                            'params': {'summary': args['summary'],
+                                       'details': sara_forms.visible(args['method'], args['path'], args.get('body', {})),
                                        'device_call': {'method': args['method'], 'path': args['path'],
                                                        'params': args.get('params') or {},
                                                        'body': args.get('body') or {}}}}]}
@@ -406,7 +423,8 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
                     if not result or not result.get('rate'):
                         result = {'error': 'لا يوجد سعر صرف موثق لهذه العملتين. لا تنفذ ولا تخترع سعرًا.'}
                 elif name == 'operation_schema':
-                    result = schema_for(request.app, args['method'], args['path'])
+                    result = sara_forms.business_schema(args['method'], args['path'],
+                        schema_for(request.app, args['method'], args['path']))
                 elif name == 'app_read':
                     result = await call_api(request, 'GET', args['path'], args.get('params'))
                 elif name == 'open_app_screen':
@@ -424,12 +442,15 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
                     resolve(request.app, args['method'], args['path'])
                     if args['method'] not in ('POST', 'PUT', 'PATCH', 'DELETE'):
                         raise HTTPException(422, detail='نوع العملية غير صالح')
+                    if name == 'prepare_operation':
+                        args['body'] = sara_forms.fill(args['method'], args['path'], args.get('body') or {})
                     if args['method'] == 'POST' and args['path'] == '/banking/transfer':
                         args = await prepare_bank_quote(request, args, language)
                     if args['method'] == 'POST' and args['path'] == '/reconciliation/bank/check':
                         args = await prepare_reconciliation_snapshot(request, args)
                     await check_enabled(request, args['path'], args.get('body', {}), args['method'])
-                    fields = await operation_preview(request, args.get('body', {}), language)
+                    fields = await operation_preview(request, sara_forms.visible(
+                        args['method'], args['path'], args.get('body', {})), language)
                     if args.get('reconciliation_accounts'):
                         fields = []
                         for account in args['reconciliation_accounts']:
@@ -447,8 +468,8 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
                         settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
                     return {'text': 'Review the details, then confirm. Nothing has been executed yet.' if language == 'en' else 'راجع تفاصيل العملية ثم أكد التنفيذ. لم تُنفذ بعد.',
                             'actions': actions, 'pending_tools': [{'tool': 'business_operation',
-                            'params': {'token': token, 'summary': args['summary'],
-                                       'fields': fields, 'details': args.get('body', {})}}]}
+                            'params': {'token': token, 'summary': args['summary'], 'fields': fields,
+                                       'details': sara_forms.visible(args['method'], args['path'], args.get('body', {}))}}]}
                 else:
                     result = {'error': 'أداة غير متاحة'}
             except HTTPException as error:

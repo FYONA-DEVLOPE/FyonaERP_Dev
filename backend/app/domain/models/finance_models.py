@@ -9,8 +9,10 @@ from pydantic import BaseModel, ConfigDict, field_validator
 
 class BankAccountCreate(BaseModel):
     bank_name: str
-    account_name: str
-    account_number: str
+    # The app's form has the bank's name only (owner 23-12): the account
+    # takes that name, and no screen asks for an account number.
+    account_name: str = ""
+    account_number: str = ""
     iban: Optional[str] = None
     currency: str = "SAR"
     account_type: str = "checking"

@@ -15,4 +15,7 @@ def options(query):
     hard = classify_difficulty(query) != 'low'
     return {'model': settings.SARA_MODEL, 'max_tokens': 4096 if hard else 2048,
             'reasoning_effort': 'medium' if hard else 'low',
+            # Forms are filled the same way every time (owner 23-12): the
+            # provider's default of 1.0 made her skip or add questions.
+            'temperature': 0.3,
             'extra_body': {'thinking': {'type': 'enabled' if hard else 'disabled'}}}

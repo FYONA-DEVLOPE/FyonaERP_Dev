@@ -5,6 +5,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 import '../../../../core/theme/app_colors.dart';
+import 'sara_rich_text.dart';
 
 enum SaraVisualState { ready, thinking, typing, executing, success, error }
 
@@ -296,12 +297,17 @@ class SaraWordReveal extends StatefulWidget {
 class _SaraWordRevealState extends State<SaraWordReveal> {
   Timer? _timer;
   late List<String> _words;
+  late String _plain;
+  late bool _rich;
   int _visible = 0;
   bool _finished = false;
   @override
   void initState() {
     super.initState();
-    _words = RegExp(r'\S+\s*').allMatches(widget.text).map((m) => m[0]!).toList();
+    // Revealed as plain words; the drawn layout appears when she is done.
+    _plain = saraPlainText(widget.text);
+    _rich = saraHasLayout(widget.text);
+    _words = RegExp(r'\S+\s*').allMatches(_plain).map((m) => m[0]!).toList();
     _visible = widget.animate ? 0 : _words.length;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -333,8 +339,10 @@ class _SaraWordRevealState extends State<SaraWordReveal> {
   @override
   Widget build(BuildContext context) => GestureDetector(onTap: _finish,
     child: AnimatedSize(duration: const Duration(milliseconds: 90), alignment: AlignmentDirectional.topStart,
-      child: Text.rich(TextSpan(children: [
-        TextSpan(text: _visible >= _words.length ? widget.text : _words.take(_visible).join()),
+      child: _rich && _visible >= _words.length
+          ? SaraRichText(text: widget.text, style: widget.style, direction: widget.direction)
+          : Text.rich(TextSpan(children: [
+        TextSpan(text: _visible >= _words.length ? _plain : _words.take(_visible).join()),
         if (_visible < _words.length) WidgetSpan(alignment: PlaceholderAlignment.middle,
           child: Padding(padding: const EdgeInsetsDirectional.only(start: 4), child: SizedBox(width: 5, height: 13,
             child: DecoratedBox(decoration: BoxDecoration(color: AppColors.primary.withAlpha(145), borderRadius: BorderRadius.circular(3)))))),

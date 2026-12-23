@@ -115,8 +115,10 @@ def test_pended_schemas_match_flutter_contract():
     req, opts = _backend_schema("update_debt")
     assert req == {"debt_id"} and "person_name" in opts
     assert "name" not in opts
+    # The bank form's four fields are all asked (owner 23-12), and the
+    # opening balance travels under the name the phone reads.
     req, _ = _backend_schema("create_bank_account")
-    assert req == {"bank_name", "currency"}
+    assert req == {"bank_name", "currency", "opening_balance", "account_type"}
 
 
 def test_backend_executed_tools_all_have_handlers():

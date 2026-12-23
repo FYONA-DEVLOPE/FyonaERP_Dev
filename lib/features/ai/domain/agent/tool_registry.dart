@@ -307,9 +307,9 @@ class AgentToolRegistry {
       params: [
         ParamSchema(name: 'bank_name', type: ParamType.string, required: true, descriptionAr: 'اسم البنك', descriptionEn: 'Bank name'),
         ParamSchema(name: 'currency', type: ParamType.string, required: true, descriptionAr: 'العملة', descriptionEn: 'Currency', allowedValues: ['SAR', 'USD', 'EUR', 'GBP', 'YER', 'YER_OLD', 'YER_NEW', 'AED', 'EGP']),
-        ParamSchema(name: 'opening_balance', type: ParamType.number, required: false, descriptionAr: 'الرصيد الابتدائي', descriptionEn: 'Opening balance', defaultValue: 0),
+        ParamSchema(name: 'opening_balance', type: ParamType.number, required: true, descriptionAr: 'الرصيد الافتتاحي', descriptionEn: 'Opening balance'),
         ParamSchema(name: 'notes', type: ParamType.string, required: false, descriptionAr: 'ملاحظات', descriptionEn: 'Notes'),
-        ParamSchema(name: 'account_type', type: ParamType.string, required: false, descriptionAr: 'نوع الحساب: جاري أو توفير', descriptionEn: 'Account type: checking or savings', allowedValues: ['checking', 'savings'], defaultValue: 'checking'),
+        ParamSchema(name: 'account_type', type: ParamType.string, required: true, descriptionAr: 'نوع الحساب: جاري أو توفير', descriptionEn: 'Account type: checking or savings', allowedValues: ['checking', 'savings'], defaultValue: 'checking'),
       ],
     ),
     ToolDefinition(
@@ -513,6 +513,7 @@ class AgentToolRegistry {
         ParamSchema(name: 'category', type: ParamType.string, required: false, descriptionAr: 'الفئة', descriptionEn: 'Category'),
         ParamSchema(name: 'categories', type: ParamType.string, required: false, descriptionAr: 'الأصناف داخل نفس الميزانية كنص JSON: [{"name":"طيران","amount":300000}] — الباقي يبقى بدون تصنيف', descriptionEn: 'Categories inside the same budget as a JSON string: [{"name":"flights","amount":300000}]'),
         ParamSchema(name: 'currency', type: ParamType.string, required: false, descriptionAr: 'العملة', descriptionEn: 'Currency code (e.g. SAR, USD, YER_OLD, YER_NEW)', defaultValue: 'SAR'),
+        ParamSchema(name: 'period', type: ParamType.string, required: false, descriptionAr: 'المدة: يومية/أسبوعية/شهرية/سنوية', descriptionEn: 'Period: daily, weekly, monthly or yearly', allowedValues: ['daily', 'weekly', 'monthly', 'yearly']),
         ParamSchema(name: 'month', type: ParamType.number, required: false, descriptionAr: 'الشهر', descriptionEn: 'Month', min: 1, max: 12),
         ParamSchema(name: 'year', type: ParamType.number, required: false, descriptionAr: 'السنة', descriptionEn: 'Year'),
         ParamSchema(name: 'notes', type: ParamType.string, required: false, descriptionAr: 'ملاحظات', descriptionEn: 'Notes'),

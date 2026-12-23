@@ -197,7 +197,7 @@ class ParameterCollector {
       case 'target_amount':
         return 'كم المبلغ المستهدف؟';
       case 'opening_balance':
-        return 'كم الرصيد الابتدائي؟';
+        return 'كم الرصيد الافتتاحي؟ (اكتب 0 إذا لا يوجد)';
       case 'balance':
         return 'كم الرصيد الجديد؟';
       case 'notes':
@@ -264,7 +264,7 @@ class ParameterCollector {
       case 'target_amount':
         return 'What is the target amount?';
       case 'opening_balance':
-        return 'What is the opening balance?';
+        return 'What is the opening balance? (0 if none)';
       case 'balance':
         return 'What is the new balance?';
       case 'notes':

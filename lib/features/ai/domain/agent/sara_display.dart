@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../../../core/utils/currency_formatter.dart';
 import 'sara_currency_names.dart';
 
@@ -30,7 +32,34 @@ const saraFieldLabels = <String, String>{
   'new_name': 'الاسم الجديد', 'name_ar': 'الاسم بالعربية', 'name_en': 'الاسم بالإنجليزية',
   'new_name_ar': 'الاسم العربي الجديد', 'new_name_en': 'الاسم الإنجليزي الجديد',
   'base_amount': 'المبلغ الأساسي', 'node_type': 'نوع البند',
+  'account_type': 'نوع الحساب', 'period': 'المدة', 'frequency': 'التكرار', 'tx_type': 'النوع',
+  'debt_type': 'اتجاه الدين', 'deadline': 'تاريخ الهدف', 'operation': 'العملية',
 };
+
+/// Choices as the app's own screens name them.
+const _saraValuesAr = <String, String>{
+  'income': 'دخل', 'expense': 'مصروف', 'transfer': 'تحويل', 'deposit': 'إيداع', 'withdraw': 'سحب',
+  'checking': 'جاري', 'savings': 'توفير', 'daily': 'يومية', 'weekly': 'أسبوعية', 'monthly': 'شهرية',
+  'yearly': 'سنوية', 'payable': 'دين عليّ', 'receivable': 'دين لي',
+};
+const _saraValuesEn = <String, String>{'payable': 'I owe', 'receivable': 'Owed to me'};
+
+/// A budget's sections ({name, amount}) as rows: one section, one amount.
+List<MapEntry<String, String>> _sectionRows(Object? raw, String? currency, bool arabic) {
+  Object? list = raw;
+  if (raw is String) {
+    try { list = jsonDecode(raw); } catch (_) { return const []; }
+  }
+  if (list is! List) return const [];
+  return [
+    for (final c in list)
+      if (c is Map && '${c['name'] ?? ''}'.trim().isNotEmpty)
+        MapEntry('${c['name']}'.trim(), [
+          '${c['amount'] ?? c['allocated_amount'] ?? ''}',
+          if (currency != null && currency.isNotEmpty) saraCurrencyLabel(currency, arabic: arabic),
+        ].join(' ').trim()),
+  ];
+}
 
 /// `*_name` params that name what the operation acts on (always shown;
 /// other `*_name` keys only label their `*_id`).
@@ -43,12 +72,16 @@ List<MapEntry<String, String>> saraDetailRows(Map<String, dynamic> params, {requ
   final rows = <MapEntry<String, String>>[];
   for (final e in params.entries) {
     if (e.value == null || e.key == 'token' || e.key == 'idempotency_key' || e.key.endsWith('_name') && !_shownNames.contains(e.key)) continue;
+    if (e.key == 'categories') {
+      rows.addAll(_sectionRows(e.value, params['currency']?.toString(), arabic));
+      continue;
+    }
     var value = e.value.toString();
     if (e.key.endsWith('_id')) {
       value = '${params[e.key.replaceFirst(RegExp(r'_id$'), '_name')] ?? (arabic ? 'محدد في حسابك' : 'Selected account')}';
     }
     if (e.key.contains('currency')) value = saraCurrencyLabel(value, arabic: arabic);
-    if (arabic) value = {'income': 'دخل', 'expense': 'مصروف', 'transfer': 'تحويل' }[value] ?? value;
+    value = (arabic ? _saraValuesAr : _saraValuesEn)[value] ?? value;
     rows.add(MapEntry(arabic ? saraFieldLabels[e.key] ?? 'تفصيل العملية' : e.key.replaceAll('_', ' '), value));
   }
   return rows;
