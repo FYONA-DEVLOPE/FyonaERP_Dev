@@ -159,6 +159,31 @@ async def test_card_hidden_until_paid_then_refund(pg):
         assert ref.status == "refunded"
 
 
+async def test_commission_is_on_what_was_really_paid_after_a_discount(pg):
+    """Owner 23-12: with the administration's discount running the marketer's
+    commission is on the discounted price that was paid, never on the price
+    before it; a later price change simply pays on the new price."""
+    from app.domain.entities.payment_entities import StripePayment
+    from app.domain.services.partners import core, hooks
+    async with S(pg)() as s:
+        p = await _partner(s)
+        org, u = await _user(s, "+966500000023")
+        # «اشتراك التاجر» 89$ with 20% off → the card is charged 71.20$.
+        pay = StripePayment(id=uuid.uuid4(), user_id=u.id, organization_id=org.id, amount=71.2,
+                            base_amount=89.0, currency="USD", period="yearly", status="pending",
+                            plan_name="desktop")
+        s.add(pay)
+        await s.commit()
+        await hooks.on_card_started(s, p, payment=pay, product="desktop", plan_key="desktop")
+        await s.commit()
+        await hooks.on_card_paid(s, pay)
+        ref = await core.find(s, "desktop_stripe", str(pay.id))
+        assert ref.status == "approved" and ref.amount == Decimal("71.2")
+        rate = Decimal(str(ref.rate_percent))
+        assert rate > 0 and ref.commission == (Decimal("71.2") * rate / 100).quantize(Decimal("0.01"))
+        assert ref.commission < Decimal("89") * rate / 100
+
+
 async def test_card_code_typed_last_before_paying_counts(pg):
     """Owner 17-12c: the code is typed on the card screen after «ادفع الآن».
     An unpaid attempt opened with one code follows the code typed last; once

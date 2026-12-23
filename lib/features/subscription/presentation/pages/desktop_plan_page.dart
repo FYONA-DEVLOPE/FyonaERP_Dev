@@ -321,6 +321,39 @@ String deskAmount(Object? price) {
   return v == v.roundToDouble() ? '${v.toInt()}' : v.toStringAsFixed(2);
 }
 
+/// While the administration's discount runs (owner 23-12): the price
+/// before it, crossed, and the percent — beside the price being charged.
+List<Widget> deskDiscountMark(Map plan) {
+  final was = plan['base_price'], now = plan['price'];
+  if (was is! num || now is! num || was <= now) return const [];
+  final pct = plan['discount_percent'];
+  return [
+    const SizedBox(width: 12),
+    Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Text(
+        deskAmount(was),
+        key: const ValueKey('desk-plan-was'),
+        style: DeskGlass.text(16, weight: FontWeight.w700, alpha: 0.6).copyWith(
+          decoration: TextDecoration.lineThrough,
+          decorationColor: Colors.white70,
+        ),
+      ),
+    ),
+    if (pct is num && pct > 0) ...[
+      const SizedBox(width: 8),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 5),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          decoration: BoxDecoration(color: DeskGlass.rose, borderRadius: BorderRadius.circular(999)),
+          child: Text('-${pct.toInt()}%', style: DeskGlass.text(12.5, weight: FontWeight.w900)),
+        ),
+      ),
+    ],
+  ];
+}
+
 class _PlanCard extends StatelessWidget {
   const _PlanCard({
     required this.plan,
@@ -401,6 +434,7 @@ class _PlanCard extends StatelessWidget {
                   child: Text('${plan['currency'] ?? 'USD'}',
                       style: DeskGlass.text(14, weight: FontWeight.w800).copyWith(color: DeskGlass.rose)),
                 ),
+                ...deskDiscountMark(plan),
               ],
             ),
           ),

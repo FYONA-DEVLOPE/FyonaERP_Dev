@@ -23,7 +23,7 @@ import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../data/payment_methods_config.dart';
 import '../providers/subscription_providers.dart';
 import '../widgets/desk_card_fields.dart';
-import 'desktop_plan_page.dart' show DeskGlassTopBar, deskAmount;
+import 'desktop_plan_page.dart' show DeskGlassTopBar, deskAmount, deskDiscountMark;
 
 enum _Method { bank, card }
 
@@ -988,6 +988,7 @@ class _Summary extends StatelessWidget {
                     ).copyWith(color: DeskGlass.rose),
                   ),
                 ),
+                ...deskDiscountMark(plan),
               ],
             ),
           ),

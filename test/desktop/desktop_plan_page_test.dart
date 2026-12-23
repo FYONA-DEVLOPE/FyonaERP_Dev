@@ -120,6 +120,71 @@ void main() {
     expect(find.byKey(const ValueKey('desk-plan-days-left')), findsOneWidget);
     expect(find.textContaining('40'), findsWidgets);
     expect(find.byKey(const ValueKey('desk-plan-renew')), findsOneWidget);
+    expect(find.byKey(const ValueKey('desk-plan-was')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  // Owner 23-12: the administration's discount on the computer plan — the
+  // price charged, the price before it crossed, and the percent.
+  testWidgets('a running discount shows the old price crossed and the percent', (
+    tester,
+  ) async {
+    await tester.runAsync(() => AppLocalizations.preload('ar'));
+    tester.view.physicalSize = const Size(1093, 614);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final connectivity = ConnectivityService(debugOnline: true);
+    addTearDown(connectivity.dispose);
+    final end = DateTime.now().add(const Duration(days: 40, hours: 2));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          connectivityServiceProvider.overrideWithValue(connectivity),
+          subscriptionStatusProvider.overrideWith(
+            (ref) async => {
+              'edition': 'desktop',
+              'desktop': {
+                'active': true,
+                'end_date': end.toIso8601String(),
+                'plan': {
+                  'price': 71.2,
+                  'base_price': 89.0,
+                  'discount_percent': 20,
+                  'currency': 'USD',
+                  'duration_days': 365,
+                  'name_ar': 'اشتراك التاجر',
+                  'features_ar': ['قسم الأعمال كاملاً على الكمبيوتر'],
+                  'trial': {'days': 7},
+                },
+              },
+            },
+          ),
+          myInvitationsProvider.overrideWith(
+            (ref) async => <Map<String, dynamic>>[],
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.lightTheme,
+          locale: const Locale('ar'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: const DesktopPlanPage(),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 300));
+    for (var i = 0; i < 5 && find.byKey(const ValueKey('desk-plan-days-left')).evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(tester.takeException(), isNull, reason: 'fits a 1093x614 window');
+    expect(find.text('71.20'), findsOneWidget);
+    final was = tester.widget<Text>(find.byKey(const ValueKey('desk-plan-was')));
+    expect(was.data, '89');
+    expect(was.style?.decoration, TextDecoration.lineThrough);
+    expect(find.text('-20%'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 1));
   });
