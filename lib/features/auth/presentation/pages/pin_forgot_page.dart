@@ -416,6 +416,8 @@ class _PinForgotPageState extends ConsumerState<PinForgotPage> {
           challenge: ch,
           destination: _phone,
           onVerify: (code) async {
+            // Checked now, while the code is fresh (owner 23-12).
+            await api.passwordResetCheck(ch.challengeId, code);
             if (!mounted) return;
             setState(() {
               _resetCode = code;

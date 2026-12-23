@@ -341,6 +341,24 @@ async def password_start(body: PhoneIn, request: Request, db: AsyncSession = Dep
         _fail(exc)
 
 
+class CodeIn(BaseModel):
+    challenge_id: str
+    code: str = Field(..., min_length=4, max_length=8)
+
+
+@router.post("/auth/password/check")
+async def password_check(body: CodeIn, db: AsyncSession = Depends(get_db)):
+    """The reset code, checked while it is fresh (owner 23-12): a WhatsApp
+    code lives one minute at its provider — less than typing a new password
+    takes. It stays good for /auth/password/verify; nothing changes here."""
+    try:
+        await _peek(db, body.challenge_id, "partner_reset", "partner_reset")
+        await engine.prove(db, body.challenge_id, body.code, purposes={"partner_reset"})
+        return ok({"ok": True})
+    except (core.PartnerError, AuthError, OtpError) as exc:
+        _fail(exc)
+
+
 @router.post("/auth/password/verify")
 async def password_verify(body: VerifyIn, db: AsyncSession = Depends(get_db)):
     try:

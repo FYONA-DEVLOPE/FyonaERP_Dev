@@ -921,13 +921,15 @@ async def _provider_confirms(db: AsyncSession, ch: OtpChallenge, code: str):
     return "expired" if expired else False
 
 
-async def verify(db: AsyncSession, challenge_id, code: str, *,
-                 purposes: Iterable[str]) -> tuple[OtpChallenge, Optional[dict], Optional[str]]:
-    """Check a code. Wrong codes are COMMITTED (attempts survive the error).
+async def _checked(db: AsyncSession, challenge_id, code: str, purposes: Iterable[str]) -> OtpChallenge:
+    """The challenge, locked, with [code] proven right — or the error.
 
-    Returns (challenge, payload, phone_e164) — the challenge is marked
-    verified in the caller's transaction (consumed together with the
-    account change it authorizes).
+    A code the provider made itself lives only as long as the provider says
+    (SMS.to WhatsApp: one minute) and can be asked about once. So the moment
+    the provider confirms it, that is WRITTEN (committed) on the challenge:
+    the same code stays good for the challenge's own lifetime, whatever
+    happens next — the user taking his time to type a new password, or the
+    step after the code failing and being tried again (owner 23-12).
     """
     ch = await get(db, challenge_id, lock=True)
     if ch is None or ch.purpose not in set(purposes):
@@ -945,7 +947,7 @@ async def verify(db: AsyncSession, challenge_id, code: str, *,
     if ch.status_reason == "denied":
         raise OtpError("otp_denied", 403)
     clean = "".join(c for c in (code or "") if c.isdigit())
-    matched = len(clean) == 6 and code_matches(str(ch.id), clean, ch.code_hmac)
+    matched = 4 <= len(clean) <= 8 and code_matches(str(ch.id), clean, ch.code_hmac)
     if not matched and 4 <= len(clean) <= 8:
         verdict = await _provider_confirms(db, ch, clean)
         if verdict == "expired":
@@ -953,6 +955,15 @@ async def verify(db: AsyncSession, challenge_id, code: str, *,
             await db.commit()
             raise OtpError("otp_provider_expired", 410)
         matched = verdict is True
+        if matched:
+            # Kept at once: from now on this code is the challenge's code.
+            ch.code_hmac = code_hmac(str(ch.id), clean)
+            await db.commit()
+            # The lock again, on the row as it is NOW (never a kept copy):
+            # of two requests with the same code, one spends it.
+            await db.refresh(ch, with_for_update=True)
+            if ch.status in TERMINAL:
+                raise OtpError("otp_already_used", 409)
     if not matched:
         ch.attempts += 1
         left = max(ch.max_attempts - ch.attempts, 0)
@@ -966,6 +977,30 @@ async def verify(db: AsyncSession, challenge_id, code: str, *,
         await _event(db, ch.id, "wrong_code")
         await db.commit()
         raise OtpError("otp_invalid_code", 400, extra={"attempts_left": left})
+    return ch
+
+
+async def prove(db: AsyncSession, challenge_id, code: str, *, purposes: Iterable[str]) -> OtpChallenge:
+    """The code is right — said now, spent later. For a flow that asks for
+    the code on one screen and uses it on the next (a new password): the
+    code is checked while it is fresh, and [verify] accepts it afterwards.
+    A wrong code counts as an attempt exactly as in [verify]."""
+    ch = await _checked(db, challenge_id, code, purposes)
+    await _event(db, ch.id, "code_proven", ch.channel)
+    await db.commit()
+    return ch
+
+
+async def verify(db: AsyncSession, challenge_id, code: str, *,
+                 purposes: Iterable[str]) -> tuple[OtpChallenge, Optional[dict], Optional[str]]:
+    """Check a code. Wrong codes are COMMITTED (attempts survive the error).
+
+    Returns (challenge, payload, phone_e164) — the challenge is marked
+    verified in the caller's transaction (consumed together with the
+    account change it authorizes).
+    """
+    ch = await _checked(db, challenge_id, code, purposes)
+    now = utcnow()
     payload = decrypt_json(ch.payload_enc)
     phone = decrypt(ch.target_enc)
     ch.status = "verified"

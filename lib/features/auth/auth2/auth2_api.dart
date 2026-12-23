@@ -194,6 +194,11 @@ abstract class Auth2Api {
   /// reset). Throws [Auth2Exception] on a wrong password.
   Future<void> reauth(String password);
 
+  /// The code of «نسيت كلمة السر», checked the moment it is typed (owner
+  /// 23-12): it stays good for the new-password screen. Throws on a wrong
+  /// or expired code, exactly like the other code screens.
+  Future<void> passwordResetCheck(String challengeId, String code);
+
   /// AuthResponse when the server signs the user in, null for a plain "ok".
   /// With [nonce]/[signature] (this device asked for the code) the server
   /// signs this device in directly.
@@ -673,6 +678,18 @@ class DioAuth2Api implements Auth2Api {
         'phone_e164': phoneE164,
         'device': device.toJson(),
       }));
+
+  @override
+  Future<void> passwordResetCheck(String challengeId, String code) async {
+    try {
+      await _post('$_p/password/reset/check', {'challenge_id': challengeId, 'code': code});
+    } on Auth2Exception catch (e) {
+      // A server from before this check: the code is checked with the
+      // password, as it was.
+      if (e.statusCode == 404 && !e.code.startsWith('otp_')) return;
+      rethrow;
+    }
+  }
 
   @override
   Future<Auth2Authenticated?> passwordReset({

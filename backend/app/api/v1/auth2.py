@@ -1671,6 +1671,26 @@ async def password_forgot(body: ForgotIn, request: Request, db: AsyncSession = D
         _raise(err)
 
 
+class ResetCheckIn(BaseModel):
+    challenge_id: str
+    code: str
+
+
+@router.post("/password/reset/check")
+async def password_reset_check(body: ResetCheckIn, db: AsyncSession = Depends(get_db)):
+    """The code screen of «نسيت كلمة السر» (owner 23-12): the code is
+    checked the moment it is typed, while it is fresh, and stays good for
+    the new-password screen that follows — a WhatsApp code lives one minute
+    at its provider, less than typing a password takes. Nothing changes on
+    the account here; the same code is spent by /password/reset."""
+    try:
+        await _peek_payload(db, body.challenge_id, "password_reset", "password_reset")
+        await engine.prove(db, body.challenge_id, body.code, purposes={"password_reset"})
+        return {"ok": True}
+    except (AuthError, OtpError) as err:
+        _raise(err)
+
+
 @router.post("/password/reset")
 async def password_reset(body: ResetIn, request: Request, db: AsyncSession = Depends(get_db)):
     try:

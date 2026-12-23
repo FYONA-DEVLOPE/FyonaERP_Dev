@@ -298,7 +298,16 @@ void main() {
     await pumpFor(tester);
     expect(h.api.last('passwordForgot').args['phone'], '+967771234567');
 
+    // Owner 23-12: the code is checked on ITS screen, while it is fresh —
+    // a code that is over never reaches the new-password screen.
+    h.api.resetCheckError = const Auth2Exception(code: 'otp_provider_expired', statusCode: 410);
     await _typeCode(tester, '123456');
+    expect(h.router.routerDelegate.currentConfiguration.uri.path, isNot(RouteNames.resetPassword));
+    expect(h.api.last('passwordResetCheck').args['code'], '123456');
+    expect(find.byKey(const Key('new_password_input')), findsNothing);
+    h.api.resetCheckError = null;
+    await _typeCode(tester, '123456');
+    expect(h.api.last('passwordResetCheck').args, {'id': 'ch-reset', 'code': '123456'});
     expect(h.router.routerDelegate.currentConfiguration.uri.path, RouteNames.resetPassword);
     await tester.enterText(find.byKey(const Key('new_password_input')), 'NewSecret#1');
     await tester.enterText(find.byKey(const Key('confirm_input')), 'NewSecret#1');

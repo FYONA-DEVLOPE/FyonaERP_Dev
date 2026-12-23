@@ -54,6 +54,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
   void dispose() {
     _timer?.cancel();
     _phone.dispose();
+    _newPassFocus.dispose();
     for (final c in [_name, _pass, _pass2, _code, _newPass]) {
       c.dispose();
     }
@@ -85,6 +86,30 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       if (mounted) setState(() => _error = e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  // Reset: the code is checked the moment he moves on to the new password,
+  // while it is fresh (owner 23-12: a WhatsApp code lives one minute).
+  String? _provenCode;
+  late final FocusNode _newPassFocus = FocusNode()
+    ..addListener(() {
+      if (_newPassFocus.hasFocus) _proveCode();
+    });
+
+  Future<void> _proveCode() async {
+    final code = _code.text.trim();
+    if (_mode != _Mode.reset || _challenge == null || code.length < 4 || code == _provenCode) return;
+    try {
+      await ref.read(apiProvider).post('/partners/auth/password/check', {'challenge_id': _challenge, 'code': code});
+      _provenCode = code;
+      if (mounted && _error != null) setState(() => _error = null);
+    } on ApiError catch (e) {
+      // An older server has no such check: the code goes with the password.
+      if (e.offline || (e.status == 404 && e.code != 'otp_not_found')) return;
+      if (mounted) setState(() => _error = e.message);
+    } catch (_) {
+      // No network now: «حفظ» will say so.
     }
   }
 
@@ -247,7 +272,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     if (_mode == _Mode.reset) ...[
                       const SizedBox(height: 12),
                       TextField(
+                        key: const ValueKey('reset-new-password'),
                         controller: _newPass,
+                        focusNode: _newPassFocus,
                         obscureText: !_show,
                         decoration: InputDecoration(
                           labelText: ref.tr('newPassword'),

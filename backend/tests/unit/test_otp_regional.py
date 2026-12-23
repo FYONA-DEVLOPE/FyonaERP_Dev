@@ -338,6 +338,41 @@ class TestProviderCodes:
         assert await self._verify(env, cid, self.WA_CODE) == "ok"
         assert (await _ch(env, cid)).status == "verified"
 
+    @staticmethod
+    async def _prove(env, cid, code):
+        async with env.factory() as db:
+            try:
+                await engine.prove(db, cid, code, purposes=["password_reset"])
+                return "ok"
+            except OtpError as exc:
+                await db.rollback()
+                return exc.code
+
+    async def test_code_proven_on_its_screen_stays_good_for_the_next(self, env, net, codes):
+        """Owner 23-12: «نسيت كلمة السر» — the code was right, then the
+        new-password screen said it had expired: WhatsApp's code lives one
+        minute at SMS.to and was only asked about with the password."""
+        cid = await self._wa_sent(env, net=net)
+        assert await self._prove(env, cid, "000000") == "otp_invalid_code"   # a wrong code is still wrong
+        assert (await _ch(env, cid)).attempts == 1
+        assert await self._prove(env, cid, self.WA_CODE) == "ok"
+        assert (await _ch(env, cid)).status != "verified"                    # proven, not spent
+        codes["wa_expired"] = True                                           # the minute is over while he types
+        asked = len(self._confirms(net))
+        assert await self._verify(env, cid, "111111") == "otp_provider_expired"  # another code is not the proven one
+        assert await self._verify(env, cid, self.WA_CODE) == "ok"
+        assert len(self._confirms(net)) == asked + 1                         # only the wrong one was asked about
+        assert (await _ch(env, cid)).status == "verified"
+        assert await self._verify(env, cid, self.WA_CODE) == "otp_already_used"
+
+    async def test_a_step_that_fails_after_the_code_can_be_tried_again(self, env, net, codes):
+        cid = await self._wa_sent(env, net=net)
+        async with env.factory() as db:
+            await engine.verify(db, cid, self.WA_CODE, purposes=["password_reset"])
+            await db.rollback()                                              # what followed the code failed
+        assert (await _ch(env, cid)).status != "verified"
+        assert await self._verify(env, cid, self.WA_CODE) == "ok"            # SMS.to is not asked twice
+
     async def test_never_on_format_or_delivery(self, env, net, codes):
         cid = await self._wa_sent(env, net=net)  # WhatsApp DELIVERED
         assert await self._verify(env, cid, "123456") == "otp_invalid_code"

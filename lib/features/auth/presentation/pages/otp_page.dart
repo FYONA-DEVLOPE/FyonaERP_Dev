@@ -44,6 +44,8 @@ class OtpPage extends ConsumerWidget {
           final r = await service.socialPhoneVerify(challenge.challengeId, code);
           await notifier.completeAuth2(r, usageMode: 'personal');
         case OtpPurpose.passwordReset:
+          // Checked now, while the code is fresh (owner 23-12).
+          await api.passwordResetCheck(challenge.challengeId, code);
           ref.read(auth2FlowProvider.notifier).state =
               flow.copyWith(resetCode: code);
           if (context.mounted) context.go(RouteNames.resetPassword);

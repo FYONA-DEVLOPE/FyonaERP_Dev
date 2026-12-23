@@ -511,6 +511,15 @@ class FakeAuth2Api implements Auth2Api {
   }
 
   @override
+  Future<void> passwordResetCheck(String challengeId, String code) async {
+    calls.add(ApiCall('passwordResetCheck', {'id': challengeId, 'code': code}));
+    final err = resetCheckError;
+    if (err != null) throw err;
+  }
+
+  Auth2Exception? resetCheckError;
+
+  @override
   Future<Auth2Authenticated?> passwordReset({
     required String challengeId,
     required String code,
