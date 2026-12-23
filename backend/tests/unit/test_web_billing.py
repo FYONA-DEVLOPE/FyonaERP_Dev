@@ -393,3 +393,112 @@ def test_visible_push_has_apns_sound_and_wake():
     assert m.android.notification.channel_id
     m2 = _build_message("tok", title="t", body="b", data={})
     assert m2.apns.headers is None and m2.apns.payload.aps.sound == "sound_1.wav"
+
+
+# ── The computer plan on the site (owner 23-12) ──
+
+async def _controls(env, **values):
+    from app.domain.services.admin_settings_service import AdminSettingsService
+    async with env.factory() as db:
+        await AdminSettingsService(db).save_controls(values)
+        await db.commit()
+
+
+class TestComputerPlanOnTheSite:
+    async def test_listed_with_the_admin_price_and_discount(self, env):
+        await _controls(env, desktop={"price": 89, "currency": "USD"})
+        r = await env.client.get("/web-billing/plans", params={"currency": "usd"})
+        assert r.status_code == 200, r.text
+        plan = next(p for p in r.json()["plans"] if p["key"] == "desktop")
+        assert plan["id"] == "desktop" and plan["platform"] == "computer"
+        assert plan["amount"] == 89.0 and plan["currency"] == "USD" and "base_amount" not in plan
+        assert r.json()["plans"][-1]["key"] == "desktop"
+        await _controls(env, discounts={"desktop": {"percent": 20, "starts_on": "2020-01-01",
+                                                    "ends_on": "2099-01-01"}})
+        r = await env.client.get("/web-billing/plans", params={"currency": "usd"})
+        plan = next(p for p in r.json()["plans"] if p["key"] == "desktop")
+        assert (plan["amount"], plan["base_amount"], plan["discount_percent"]) == (71.2, 89.0, 20)
+        # The app's own page reads the same price.
+        r = await env.client.get("/desktop/plan")
+        data = r.json()["data"]
+        assert (data["price"], data["base_price"], data["discount_percent"]) == (71.2, 89.0, 20)
+        await _controls(env, desktop={"price": 89, "currency": "USD", "enabled": False})
+        r = await env.client.get("/web-billing/plans", params={"currency": "usd"})
+        assert all(p["key"] != "desktop" for p in r.json()["plans"])
+
+    async def test_phone_plans_show_their_discount_too(self, env):
+        await _controls(env, discounts={"business": {"percent": 50, "starts_on": "2020-01-01",
+                                                     "ends_on": "2099-01-01"}})
+        r = await env.client.get("/web-billing/plans", params={"currency": "usd"})
+        plans = {p["key"]: p for p in r.json()["plans"]}
+        if "business" in plans:
+            assert plans["business"]["discount_percent"] == 50
+            assert plans["business"]["base_amount"] > plans["business"]["amount"]
+        for key in ("personal", "premium"):
+            if key in plans:
+                assert "base_amount" not in plans[key]
+
+    async def test_a_number_without_an_account_cannot_buy_it(self, env):
+        r = await _start(env, phone=PHONE2)
+        assert r.status_code == 200 and r.json()["account"] == "none"
+        h = {"Authorization": f"Bearer {r.json()['token']}"}
+        r = await env.client.post("/web-billing/checkout", json={"plan_id": "desktop"}, headers=h)
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "account_required"
+
+    async def test_checkout_is_the_computer_payment_returning_to_the_site(self, env, monkeypatch):
+        from app.domain.services.desktop_stripe import DesktopStripe
+        _, _, signed = await _signed_in(env)
+        seen = {}
+
+        async def fake_checkout(self, user, org, cfg, *, currency=None, success_url=None,
+                                cancel_url=None, ui_mode="hosted", return_url=None):
+            seen.update(price=cfg["price"], currency=currency, success=success_url, ui=ui_mode,
+                        user=user.id, org=org.id)
+            return {"checkout_url": "https://checkout.stripe.com/c/pay/d", "session_id": "cs_d",
+                    "plan_name": cfg["name_ar"], "display_amount": cfg["price"],
+                    "display_currency": "USD"}
+
+        async def never(self, *a, **k):
+            raise AssertionError("a phone plan payment was opened for the computer plan")
+
+        monkeypatch.setattr(DesktopStripe, "create_checkout", fake_checkout)
+        monkeypatch.setattr(PaymentService, "create_checkout_session", never)
+        await _controls(env, desktop={"price": 89, "currency": "USD"})
+        h = {"Authorization": f"Bearer {signed['token']}"}
+        r = await env.client.post("/web-billing/checkout",
+                                  json={"plan_id": "desktop", "currency": "usd"}, headers=h)
+        assert r.status_code == 200, r.text
+        assert r.json()["amount"] == 89.0 and r.json()["plan_name"] == "اشتراك التاجر"
+        assert seen["success"] == "https://erp.fyonacompany.com/pay/done?session_id={CHECKOUT_SESSION_ID}"
+        assert seen["currency"] == "usd" and seen["ui"] == "hosted"
+        await _controls(env, desktop={"price": 89, "currency": "USD", "enabled": False})
+        r = await env.client.post("/web-billing/checkout", json={"plan_id": "desktop"}, headers=h)
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "plan_unavailable"
+        r = await env.client.post("/web-billing/checkout", json={"plan_id": "computer"}, headers=h)
+        assert r.status_code == 422
+
+    async def test_paid_computer_plan_shows_as_active_and_its_payment_is_read(self, env):
+        import json
+        from app.domain.entities.auth_entities import Organization, User
+        from app.domain.entities.payment_entities import StripePayment
+        from app.domain.services import desktop_edition as desk
+        p_auth, _, signed = await _signed_in(env)
+        h = {"Authorization": f"Bearer {signed['token']}"}
+        assert all(a["key"] != "desktop" for a in signed["active"])
+        async with env.factory() as db:
+            user = (await db.execute(select(User))).scalars().first()
+            org = await db.get(Organization, user.organization_id)
+            desk.activate(org, 365)
+            db.add(StripePayment(user_id=user.id, organization_id=org.id, provider="stripe",
+                                 plan_id=None, plan_name="desktop", period="yearly", amount=89.0,
+                                 amount_minor=8900, currency="USD", status="paid", mode="test",
+                                 stripe_payment_intent_id="pi_computer_1",
+                                 metadata_=json.dumps({"kind": "desktop", "days": 365, "activated": True})))
+            await db.commit()
+        r = await env.client.get("/web-billing/me", headers=h)
+        assert [a["key"] for a in r.json()["active"] if a["key"] == "desktop"] == ["desktop"]
+        r = await env.client.get("/web-billing/payment", params={"payment_intent": "pi_computer_1"}, headers=h)
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["status"] == "paid" and body["plan_name"] == "desktop" and body["renew_ask"] is False
+        assert body["auto_renew"] is None and any(a["key"] == "desktop" for a in body["active"])

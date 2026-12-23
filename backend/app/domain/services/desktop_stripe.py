@@ -69,27 +69,71 @@ class DesktopStripe(PaymentService):
     async def stripe_open(self) -> bool:
         return await self._enabled()
 
-    async def _new_payment(self, user: User, org: Organization, cfg: dict):
-        """The computer plan's charge at the admin price, as a pending
-        payment row + the metadata every Stripe object of it carries."""
-        if not await self._enabled():
-            raise StripeNotConfiguredError("الدفع بالبطاقة متوقف حالياً")
+    async def _charge_for(self, cfg: dict, currency: Optional[str] = None):
+        """What a payment made now charges: the price after the admin's
+        discount, and what the yearly renewal will charge (the admin's own
+        price: a discount is for the first payment only)."""
         price = float(cfg.get("price") or 0)
         if price <= 0:
             raise ValueError("سعر اشتراك الكمبيوتر غير محدد من الإدارة")
         base_cur = str(cfg.get("currency") or "USD").upper()
-        # The plan-shaped object _resolve_charge reads (price, currency, no
-        # Stripe price): same FX / minimum-amount rules as the phone plans.
-        plan = SimpleNamespace(id=None, name=cfg.get("name_ar") or "desktop",
-                               price_yearly=price, price_monthly=None, currency=base_cur,
-                               stripe_price_id_yearly=None, stripe_price_id_monthly=None,
-                               code=KIND)
-        target = base_cur.lower() if base_cur.lower() in self.STRIPE_ALLOWED_CURRENCIES else "usd"
-        charge = await self._resolve_charge(plan, "yearly", target)
+
+        def shaped(amount: float):
+            # The plan-shaped object _resolve_charge reads (price, currency, no
+            # Stripe price): same FX / minimum-amount rules as the phone plans.
+            return SimpleNamespace(id=None, name=cfg.get("name_ar") or "desktop",
+                                   price_yearly=amount, price_monthly=None, currency=base_cur,
+                                   stripe_price_id_yearly=None, stripe_price_id_monthly=None,
+                                   code=KIND)
+        target = (currency or "").lower() or (
+            base_cur.lower() if base_cur.lower() in self.STRIPE_ALLOWED_CURRENCIES else "usd")
+        charge = await self._resolve_charge(shaped(price), "yearly", target)
+        full = None
+        base_price = float(cfg.get("base_price") or 0)
+        if base_price > price:
+            full = await self._resolve_charge(shaped(base_price), "yearly", target)
+        return charge, full, price, base_cur
+
+    async def web_plan(self, cfg: dict, currency: str) -> Optional[dict]:
+        """The computer plan as the company site lists it (owner 23-12), at
+        the price a payment made now would charge; None while it is not sold."""
+        if not cfg.get("enabled", True):
+            return None
+        try:
+            charge, full, price, base_cur = await self._charge_for(cfg, currency)
+        except (ValueError, StripeNotConfiguredError):
+            return None
+
+        def shown(c: dict) -> float:
+            minor = self.STRIPE_CURRENCY_MINOR_UNITS.get(c["currency"], 100)
+            return round(float(c.get("display_amount") or float(c["amount_minor"]) / minor), 2)
+        out = {"id": KIND, "key": KIND, "name": cfg["name_ar"], "name_en": cfg["name_en"],
+               "amount": shown(charge),
+               "currency": (charge.get("display_currency") or charge["currency"]).upper(),
+               "period": "yearly", "platform": "computer",
+               "duration_days": int(cfg.get("duration_days") or 365),
+               "features_ar": list(cfg.get("features_ar") or []),
+               "features_en": list(cfg.get("features_en") or [])}
+        if full is not None and shown(full) > out["amount"]:
+            out.update(base_amount=shown(full), discount_percent=int(cfg.get("discount_percent") or 0))
+        return out
+
+    async def _new_payment(self, user: User, org: Organization, cfg: dict,
+                           currency: Optional[str] = None, web_key: Optional[str] = None):
+        """The computer plan's charge at the admin price, as a pending
+        payment row + the metadata every Stripe object of it carries."""
+        if not await self._enabled():
+            raise StripeNotConfiguredError("الدفع بالبطاقة متوقف حالياً")
+        charge, full, price, base_cur = await self._charge_for(cfg, currency)
         amount_minor = int(charge["amount_minor"])
         currency = charge["currency"]
         minor_units = self.STRIPE_CURRENCY_MINOR_UNITS.get(currency, 100)
         days = int(cfg.get("duration_days") or 365)
+        notes = {"kind": KIND, "days": days}
+        if full is not None and full["currency"] == currency and int(full["amount_minor"]) > amount_minor:
+            notes["renew_minor"] = int(full["amount_minor"])
+        if web_key:
+            notes["channel"] = "web"
 
         customer_id = await self.get_or_create_customer(user, org)
         payment = StripePayment(
@@ -102,7 +146,8 @@ class DesktopStripe(PaymentService):
             base_currency=(charge.get("base_currency") or base_cur).upper(),
             exchange_rate=charge["exchange_rate"],
             fx_source=charge.get("fx_source") or charge["source"],
-            metadata_=json.dumps({"kind": KIND, "days": days}),
+            idempotency_key=web_key,
+            metadata_=json.dumps(notes),
         )
         self.db.add(payment)
         await self.db.flush()
@@ -146,13 +191,81 @@ class DesktopStripe(PaymentService):
             "saves_card": True,
         }
 
-    async def create_checkout(self, user: User, org: Organization, cfg: dict) -> dict:
-        """Fallback only (a PC without WebView2): Stripe's hosted page."""
-        payment, meta, charge, customer_id, price, base_cur = await self._new_payment(user, org, cfg)
+    async def web_intent(self, user: User, org: Organization, cfg: dict, currency: str) -> dict:
+        """The company site's card fields (owner 23-12): the same payment as
+        inside the app, answered in the site's own shape. One open payment
+        per (account, price): reloading the page never opens a second one."""
+        from app.domain.services.web_checkout import REUSE_WINDOW, WEB_KEY_PREFIX, _OPEN, _now
+        if not await self._enabled():
+            raise StripeNotConfiguredError("الدفع بالبطاقة متوقف حالياً")
+        charge, _full, _price, _cur = await self._charge_for(cfg, currency)
+        stripe = await self._stripe()
+        name = cfg.get("name_ar") or KIND
+
+        def out(intent, row) -> dict:
+            return {"status": "ready", "client_secret": intent.client_secret, "saves_card": True,
+                    "payment_intent": intent.id, "ref": str(row.id), "amount": row.amount,
+                    "currency": row.currency, "plan_name": name}
+        rows = (await self.db.execute(
+            select(StripePayment).where(
+                StripePayment.user_id == user.id, StripePayment.plan_name == desk.PLAN_KEY,
+                StripePayment.status == "pending",
+                StripePayment.amount_minor == int(charge["amount_minor"]),
+                StripePayment.currency == charge["currency"].upper(),
+                StripePayment.idempotency_key.like(f"{WEB_KEY_PREFIX}%"),
+                StripePayment.stripe_payment_intent_id.isnot(None),
+                StripePayment.created_at > _now() - REUSE_WINDOW,
+            ).order_by(StripePayment.created_at.desc()).limit(1))).scalars().all()
+        for row in rows:
+            try:
+                intent = stripe.PaymentIntent.retrieve(row.stripe_payment_intent_id)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("desktop_web_intent_retrieve_failed", error=str(exc))
+                break
+            state = getattr(intent, "status", "")
+            if state == "succeeded":
+                await self._on_payment_intent_succeeded(intent)
+                return {"status": "paid", "payment_intent": intent.id, "ref": str(row.id)}
+            if state == "processing":
+                return {"status": "processing", "payment_intent": intent.id, "ref": str(row.id)}
+            if state in _OPEN:
+                return out(intent, row)
+            row.status = "canceled"
+        from uuid import uuid4
+        payment, meta, _charge, customer_id, _p, _c = await self._new_payment(
+            user, org, cfg, currency, web_key=f"{WEB_KEY_PREFIX}{uuid4().hex}")
+        intent = stripe.PaymentIntent.create(
+            amount=payment.amount_minor, currency=payment.currency.lower(),
+            customer=customer_id, setup_future_usage="off_session",
+            payment_method_types=["card"],
+            description="FYONA ERP — Merchant Subscription (Computer, yearly)",
+            metadata={**meta, "fyona_channel": "web_desktop"},
+            idempotency_key=f"desk-intent-{payment.id}",
+        )
+        payment.stripe_payment_intent_id = intent.id
+        await self.db.commit()
+        logger.info("desktop_web_intent_created", org_id=str(org.id), payment_id=str(payment.id),
+                    amount_minor=payment.amount_minor, currency=payment.currency)
+        return out(intent, payment)
+
+    async def create_checkout(self, user: User, org: Organization, cfg: dict, *,
+                              currency: Optional[str] = None, success_url: Optional[str] = None,
+                              cancel_url: Optional[str] = None, ui_mode: str = "hosted",
+                              return_url: Optional[str] = None) -> dict:
+        """Stripe's own page: the app's fallback (a PC without WebView2) and
+        the company site's (hosted, or embedded in its page)."""
+        payment, meta, charge, customer_id, price, base_cur = await self._new_payment(
+            user, org, cfg, currency)
         amount_minor = payment.amount_minor
         currency = payment.currency.lower()
         stripe = await self._stripe()
         name = f"FYONA — {cfg.get('name_en') or 'Merchant Subscription'} (Computer, yearly)"
+        if ui_mode == "embedded":
+            page = {"ui_mode": "embedded", "return_url": return_url}
+        else:
+            api = f"{settings.API_BASE_URL}{settings.API_PREFIX}/payments/stripe"
+            page = {"success_url": success_url or f"{api}/return?session_id={{CHECKOUT_SESSION_ID}}",
+                    "cancel_url": cancel_url or f"{api}/cancel"}
         session = stripe.checkout.Session.create(
             mode="payment", payment_method_types=["card"], locale="auto",
             customer=customer_id,
@@ -163,8 +276,7 @@ class DesktopStripe(PaymentService):
             # Saved on the customer for the automatic renewal (owner 11-12).
             payment_intent_data={"setup_future_usage": "off_session", "metadata": meta},
             client_reference_id=str(user.id),
-            success_url=f"{settings.API_BASE_URL}{settings.API_PREFIX}/payments/stripe/return?session_id={{CHECKOUT_SESSION_ID}}",
-            cancel_url=f"{settings.API_BASE_URL}{settings.API_PREFIX}/payments/stripe/cancel",
+            **page,
             metadata=meta,
         )
         payment.stripe_checkout_session_id = session.id
@@ -172,7 +284,10 @@ class DesktopStripe(PaymentService):
         logger.info("desktop_checkout_created", org_id=str(org.id), payment_id=str(payment.id),
                     amount_minor=amount_minor, currency=currency)
         return {
-            "checkout_url": session.url,
+            "checkout_url": getattr(session, "url", None),
+            "session_id": session.id,
+            "client_secret": getattr(session, "client_secret", None) if ui_mode == "embedded" else None,
+            "plan_name": cfg.get("name_ar") or KIND,
             "payment_id": str(payment.id),
             "amount": payment.amount,
             "currency": payment.currency,
@@ -320,8 +435,11 @@ class DesktopStripe(PaymentService):
                 pass
         sub = stripe.Subscription.create(
             customer=customer, default_payment_method=method,
+            # A discount is for the first payment: the renewal charges the
+            # administration's own price of that day.
             items=[{"price_data": {"currency": payment.currency.lower(),
-                                   "unit_amount": int(payment.amount_minor),
+                                   "unit_amount": int(_meta(payment).get("renew_minor")
+                                                      or payment.amount_minor),
                                    "product": await self._product_id(stripe),
                                    "recurring": {"interval": "year"}}}],
             trial_end=int(end.timestamp()), proration_behavior="none",
@@ -395,6 +513,23 @@ class DesktopStripe(PaymentService):
             if desk.plan_entry(org).get("stripe_subscription_id") == getattr(stripe_sub, "id", None):
                 desk.set_auto_renew(org, None)
                 await self.db.commit()
+
+    async def set_web_auto_renew(self, payment: StripePayment, org: Organization,
+                                 wanted: bool) -> Optional[str]:
+        """The site's «renew automatically» answer for a paid computer plan:
+        "on" | None (off) | "failed"."""
+        if org is None or payment.status != "paid":
+            return "failed"
+        if not wanted:
+            await self.stop_auto_renew(org)
+            return None
+        if not await self.auto_renew_state(org):
+            end = desk.paid_entry(org)
+            end = desk._aware(end.get("end_date")) if end else None
+            if end is None:
+                return "failed"
+            await self._start_renewal(payment, org, end)
+        return "on" if await self.auto_renew_state(org) else "failed"
 
     # ── Auto-renew switch ──
     async def auto_renew_state(self, org: Organization) -> Optional[str]:

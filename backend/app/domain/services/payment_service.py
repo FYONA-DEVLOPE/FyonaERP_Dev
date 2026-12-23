@@ -345,6 +345,10 @@ class PaymentService:
         try:
             if not base_amount or base_amount <= 0:
                 return base_amount
+            # The computer plan arrives already priced (its own discount);
+            # ``_skip_discount``: the price before the discount is asked for.
+            if getattr(self, "_skip_discount", False) or getattr(plan, "code", None) == "desktop":
+                return base_amount
             from app.api.v1.admin import _settings_svc
             ctrl = await _settings_svc(self.db).get_controls()
             discounts = ctrl.get("discounts") or {}

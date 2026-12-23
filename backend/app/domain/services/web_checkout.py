@@ -63,10 +63,22 @@ class WebCheckout(PaymentService):
             amount = float(quote.get("amount") or 0)
             if amount <= 0:
                 continue
-            out.append({"id": str(plan.id), "key": key, "name": plan.name,
-                        "name_en": plan.name_en, "amount": round(amount, 2),
-                        "currency": (quote.get("currency") or currency).upper(),
-                        "period": "yearly"})
+            item = {"id": str(plan.id), "key": key, "name": plan.name,
+                    "name_en": plan.name_en, "amount": round(amount, 2),
+                    "currency": (quote.get("currency") or currency).upper(),
+                    "period": "yearly", "platform": "phone"}
+            # While the admin's discount runs: the price before it (23-12).
+            try:
+                self._skip_discount = True
+                full = round(float((await self._quote_plan(plan, "yearly", currency)).get("amount") or 0), 2)
+            except (ValueError, StripeNotConfiguredError):
+                full = 0
+            finally:
+                self._skip_discount = False
+            if full > item["amount"]:
+                item.update(base_amount=full,
+                            discount_percent=int(round((1 - item["amount"] / full) * 100)))
+            out.append(item)
         return out
 
     # ── PaymentIntent for the card fields ──

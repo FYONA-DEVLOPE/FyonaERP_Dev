@@ -370,12 +370,46 @@ def project_status(result: dict, org, cfg: dict, *, pending: Optional[dict] = No
     return out
 
 
+def discount_percent(controls: Any, now=None) -> int:
+    """The administration's active discount on the computer plan (0 = none):
+    ``controls.discounts.desktop = {percent, starts_on, ends_on}``, the same
+    shape as the phone plans. Both days are inside the offer."""
+    try:
+        cfg = ((controls or {}).get("discounts") or {}).get(PLAN_KEY)
+        if not isinstance(cfg, dict):
+            return 0
+        percent = int(float(cfg.get("percent") or 0))
+        if percent <= 0 or percent >= 100:
+            return 0
+        today = (now or datetime.now(timezone.utc)).date().isoformat()
+        start, end = str(cfg.get("starts_on") or "")[:10], str(cfg.get("ends_on") or "")[:10]
+        if (start and today < start) or (end and today > end):
+            return 0
+        return percent
+    except (TypeError, ValueError, AttributeError):
+        return 0
+
+
+def with_discount(cfg: dict, percent: int) -> dict:
+    """The configuration a BUYER is charged from: ``price`` is the price
+    after the discount, ``base_price`` the administration's own price."""
+    price = float(cfg.get("price") or 0)
+    if percent <= 0 or price <= 0:
+        return cfg
+    out = dict(cfg)
+    out.update(base_price=price, discount_percent=int(percent),
+               price=round(price * (1 - percent / 100.0), 2))
+    return out
+
+
 def public_plan(cfg: dict) -> dict:
     return {
         "key": PLAN_KEY,
         "enabled": bool(cfg.get("enabled", True)),
         "name_ar": cfg["name_ar"], "name_en": cfg["name_en"],
         "price": cfg["price"], "currency": cfg["currency"],
+        # Only while a discount is running (owner 23-12).
+        "base_price": cfg.get("base_price"), "discount_percent": cfg.get("discount_percent"),
         "duration_days": cfg["duration_days"],
         "features_ar": cfg["features_ar"], "features_en": cfg["features_en"],
         "trial": {"enabled": bool(cfg["trial"]["enabled"]), "days": cfg["trial"]["days"]},
@@ -392,7 +426,7 @@ async def load_config(db) -> dict:
         controls = await AdminSettingsService(db).get_controls()
     except Exception:  # noqa: BLE001 - defaults keep the computer usable
         controls = {}
-    cfg = merged(controls.get("desktop"))
+    cfg = with_discount(merged(controls.get("desktop")), discount_percent(controls))
     _CACHE.update(cfg=cfg, at=time.monotonic())
     return cfg
 

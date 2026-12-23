@@ -161,7 +161,7 @@ class TestRecognisedNumber:
 class TestLivePrices:
     async def test_admin_price_change_shows_at_once(self, env, pay):
         plans, raw = await _plans(env)
-        assert raw["pay_ui"] == "elements" and set(plans) == {"personal", "business", "premium"}
+        assert raw["pay_ui"] == "elements" and set(plans) == {"personal", "business", "premium", "desktop"}
         async with env.factory() as db:
             plan = await db.get(Plan, __import__("uuid").UUID(plans["business"]["id"]))
             plan.price_yearly = 17.25
@@ -238,6 +238,101 @@ class TestCardFields:
         # A paid payment is never offered again: the next one is a new intent.
         third = await self._intent(env, token, plans["business"]["id"])
         assert third["payment_intent"] != first["payment_intent"]
+
+    async def test_computer_plan_paid_on_the_site_opens_the_computer_only(self, env, pay, monkeypatch):
+        """Owner 23-12: «اشتراك التاجر» is bought on the site too — the
+        admin's discounted price, activated once, renewing at the full price."""
+        from app.domain.services import desktop_edition as desk
+        from app.domain.services.admin_settings_service import AdminSettingsService
+        from app.domain.services.desktop_stripe import DesktopStripe
+        subs: list = []
+
+        class Subscription:
+            @staticmethod
+            def create(**kw):
+                subs.append(kw)
+                return SimpleNamespace(id=f"sub_{len(subs)}", **kw)
+
+            @staticmethod
+            def cancel(sub_id):
+                subs.append({"cancel": sub_id})
+
+            @staticmethod
+            def retrieve(_id):
+                return SimpleNamespace(status="canceled", metadata={})
+
+        pay.Subscription = Subscription
+        pay.Product = SimpleNamespace(create=lambda **_k: SimpleNamespace(id="prod_1"))
+
+        async def _stripe(self):
+            return pay
+
+        async def _yes(self):
+            return True
+
+        async def _customer(self, user, org, preferred_customer_id=None):
+            return "cus_1"
+
+        monkeypatch.setattr(DesktopStripe, "_stripe", _stripe)
+        monkeypatch.setattr(DesktopStripe, "_enabled", _yes)
+        monkeypatch.setattr(DesktopStripe, "get_or_create_customer", _customer)
+        async with env.factory() as db:
+            await AdminSettingsService(db).save_controls({
+                "desktop": {"price": 89, "currency": "USD"},
+                "discounts": {"desktop": {"percent": 20, "starts_on": "2020-01-01", "ends_on": "2099-01-01"}}})
+            await db.commit()
+        await register(env, DeviceKey())
+        token = (await _start(env)).json()["token"]
+        plans, _ = await _plans(env)
+        assert (plans["desktop"]["amount"], plans["desktop"]["base_amount"]) == (71.2, 89.0)
+
+        first = await self._intent(env, token, "desktop")
+        assert first["status"] == "ready" and first["amount"] == 71.2 and first["saves_card"] is True
+        assert first["publishable_key"] == "pk_test_abc" and first["plan_name"] == "اشتراك التاجر"
+        kw = pay.created[0]
+        assert kw["amount"] == 7120 and kw["customer"] == "cus_1" and kw["payment_method_types"] == ["card"]
+        assert kw["metadata"]["fyona_kind"] == "desktop"
+        again = await self._intent(env, token, "desktop")
+        assert again["payment_intent"] == first["payment_intent"] and len(pay.created) == 1
+
+        r = await env.client.get("/web-billing/payment", headers=_bearer(token),
+                                 params={"payment_intent": first["payment_intent"]})
+        assert r.json()["status"] == "pending" and r.json()["active"] == []
+
+        intent = pay.intents[first["payment_intent"]]
+        intent.payment_method, intent.customer = "pm_1", "cus_1"
+        pay.succeed(first["payment_intent"])
+        r = await env.client.get("/web-billing/payment", headers=_bearer(token),
+                                 params={"payment_intent": first["payment_intent"]})
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["status"] == "paid" and body["renew_ask"] is False and body["auto_renew"] == "on"
+        assert [a["key"] for a in body["active"]] == ["desktop"]
+        assert body["invoice"]["plan"] == "desktop" and body["invoice"]["amount"] == 71.2
+        # Only the computer opened; the phone sections stay as they were.
+        assert await _active(env) == {}
+        # The renewal is the administration's own price, not the offer.
+        assert subs[0]["items"][0]["price_data"]["unit_amount"] == 8900
+        async with env.factory() as db:
+            org = await db.get(Organization, (await _user(env)).organization_id)
+            end = desk.paid_entry(org)["end_date"]
+
+        # The webhook for the same payment arrives later: nothing is added.
+        async with env.factory() as db:
+            await WebCheckout(db)._on_payment_intent_succeeded(intent, "evt_d1")
+        async with env.factory() as db:
+            org = await db.get(Organization, (await _user(env)).organization_id)
+            assert desk.paid_entry(org)["end_date"] == end
+        assert len([x for x in subs if "items" in x]) == 1
+
+        # «لا» للتجديد التلقائي يوقفه، و«نعم» يعيده.
+        r = await env.client.post("/web-billing/auto-renew", headers=_bearer(token),
+                                  json={"payment_intent": first["payment_intent"], "consent": False})
+        assert r.status_code == 200 and r.json() == {"consent": False, "auto_renew": None}
+        assert subs[-1] == {"cancel": "sub_1"}
+        r = await env.client.post("/web-billing/auto-renew", headers=_bearer(token),
+                                  json={"payment_intent": first["payment_intent"], "consent": True})
+        assert r.json() == {"consent": True, "auto_renew": "on"}
 
     async def test_other_numbers_payment_is_not_visible(self, env, pay):
         await register(env, DeviceKey())

@@ -293,3 +293,36 @@ async def test_the_free_plan_never_asks_for_the_number_code(monkeypatch):
     with pytest.raises(HTTPException) as refused:
         await desk.require_workspace(_Db(), user_id="u", own_org_id="own", target_org_id="own", device_id="d1")
     assert refused.value.detail["code"] == "phone_verification_required"
+
+
+# ── The administration's discount on the computer plan (owner 23-12) ──
+
+def _offer(**kw):
+    return {"discounts": {"desktop": {"percent": 25, "starts_on": "2026-12-10",
+                                      "ends_on": "2026-12-20", **kw}}}
+
+
+@pytest.mark.parametrize("day,expected", [(9, 0), (10, 25), (15, 25), (20, 25), (21, 0)])
+def test_discount_runs_only_between_its_two_days(day, expected):
+    now = datetime(2026, 12, day, 23, 30, tzinfo=timezone.utc)
+    assert desk.discount_percent(_offer(), now) == expected
+
+
+@pytest.mark.parametrize("controls", [None, {}, {"discounts": None}, {"discounts": {"business": {"percent": 50}}},
+                                      {"discounts": {"desktop": {"percent": 0}}},
+                                      {"discounts": {"desktop": {"percent": 100}}},
+                                      {"discounts": {"desktop": {"percent": "x"}}},
+                                      {"discounts": {"desktop": "junk"}}])
+def test_no_discount_from_nothing_or_junk(controls):
+    assert desk.discount_percent(controls, NOW) == 0
+
+
+def test_buyer_price_keeps_the_admin_price_beside_it():
+    cfg = desk.merged({"price": 89})
+    priced = desk.with_discount(cfg, 20)
+    assert (priced["price"], priced["base_price"], priced["discount_percent"]) == (71.2, 89.0, 20)
+    assert cfg["price"] == 89.0 and "base_price" not in cfg
+    plan = desk.public_plan(priced)
+    assert (plan["price"], plan["base_price"], plan["discount_percent"]) == (71.2, 89.0, 20)
+    plain = desk.public_plan(desk.with_discount(cfg, 0))
+    assert plain["price"] == 89.0 and plain["base_price"] is None and plain["discount_percent"] is None

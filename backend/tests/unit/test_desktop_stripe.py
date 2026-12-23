@@ -287,3 +287,46 @@ async def test_card_payment_and_renewal_each_write_one_paid_invoice():
     assert len(invoices) == 2
     assert invoices[1].provider_payment_id == "in_9" and invoices[1].amount == 120.0
     assert "تجديد" in invoices[1].notes
+
+
+# ── Discount + the company site (owner 23-12) ──
+
+async def _same_currency(plan, period, target=None):
+    minor = int(round(float(plan.price_yearly) * 100))
+    return {"amount_minor": minor, "currency": (target or "usd").lower(),
+            "display_amount": float(plan.price_yearly), "display_currency": (target or "usd").upper(),
+            "base_amount": float(plan.price_yearly), "base_currency": "USD", "exchange_rate": 1.0,
+            "source": "same_currency"}
+
+
+@pytest.mark.asyncio
+async def test_site_lists_the_computer_plan_with_its_discount():
+    service = DesktopStripe(None)
+    service._resolve_charge = _same_currency
+    cfg = desk.with_discount(desk.merged({"price": 89}), 20)
+    plan = await service.web_plan(cfg, "usd")
+    assert (plan["id"], plan["key"], plan["platform"], plan["period"]) == ("desktop", "desktop", "computer", "yearly")
+    assert (plan["amount"], plan["base_amount"], plan["discount_percent"], plan["currency"]) == (71.2, 89.0, 20, "USD")
+    assert plan["features_ar"] and plan["features_en"] and plan["name"] == "اشتراك التاجر"
+    plain = await service.web_plan(desk.merged({"price": 89}), "usd")
+    assert plain["amount"] == 89.0 and "base_amount" not in plain and "discount_percent" not in plain
+    assert await service.web_plan(desk.merged({"price": 89, "enabled": False}), "usd") is None
+    assert await service.web_plan(desk.merged({"price": 0}), "usd") is None
+
+
+@pytest.mark.asyncio
+async def test_discounted_first_payment_renews_at_the_admin_price():
+    org, payment, db, service, fake, session = _setup()
+    payment.amount_minor = 7120
+    payment.metadata_ = json.dumps({"kind": "desktop", "days": 365, "renew_minor": 8900})
+    await service.activate_paid(session)
+    sub = next(c for c in fake.created if "items" in c)
+    assert sub["items"][0]["price_data"]["unit_amount"] == 8900
+
+
+@pytest.mark.asyncio
+async def test_the_phone_discount_never_touches_the_computer_price():
+    from app.domain.services.payment_service import PaymentService
+    service = PaymentService(None)
+    plan = SimpleNamespace(code="desktop", name="اشتراك الأعمال", name_en="Business", package_type=None)
+    assert await service._apply_plan_discount(plan, 89.0) == 89.0

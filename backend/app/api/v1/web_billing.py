@@ -23,7 +23,7 @@ card is taken by Stripe Elements (number, expiry, CVC) on a PaymentIntent.
 from __future__ import annotations
 
 import re
-from typing import Optional
+from typing import Literal, Optional, Union
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
@@ -38,6 +38,7 @@ from app.core.rate_limiter import RateLimiter
 from app.domain.entities.auth_entities import Organization, User
 from app.domain.entities.payment_entities import StripePayment
 from app.domain.services import auth2_service as a2
+from app.domain.services import desktop_edition as desk
 from app.domain.services.auth2_service import AuthError
 from app.domain.services.otp import engine
 from app.domain.services.otp.engine import OtpError
@@ -54,6 +55,10 @@ TOKEN_KIND = "web_billing"
 TOKEN_TTL = 30 * 60
 PAYLOAD_KIND = "web_billing"
 PAID_KEYS = ("personal", "business", "premium")
+# The computer plan «اشتراك التاجر» is sold on the site too (owner 23-12):
+# its id on the site is this word, never a row of the plans table.
+DESKTOP = desk.PLAN_KEY
+PlanRef = Union[UUID, Literal["desktop"]]
 CURRENCIES = ("usd", "sar", "aed", "yer")
 _DEVICE_ID = re.compile(r"^[A-Za-z0-9_-]{8,64}$")
 WEB_DEVICE = {"name": "موقع FYONA — صفحة الاشتراك", "model": "Web", "os": "Browser",
@@ -87,7 +92,7 @@ class VerifyIn(BaseModel):
 
 
 class IntentIn(BaseModel):
-    plan_id: UUID
+    plan_id: PlanRef
     currency: str = "usd"
 
 
@@ -97,7 +102,7 @@ class AutoRenewIn(BaseModel):
 
 
 class CheckoutIn(BaseModel):
-    plan_id: UUID
+    plan_id: PlanRef
     currency: str = "usd"
     # "embedded": Stripe's card form inside the site page (client_secret);
     # "hosted": the classic redirect to checkout.stripe.com (default, and the
@@ -215,6 +220,9 @@ async def _state(db: AsyncSession, subject: _Subject) -> dict:
         for key, value in active_subscriptions(org).items():
             if key in PAID_KEYS:
                 active.append({"key": key, "ends_at": value.get("end_date")})
+        paid = desk.paid_entry(org)
+        if paid is not None:
+            active.append({"key": DESKTOP, "ends_at": paid.get("end_date")})
     name = None
     if subject.level == "otp" and getattr(user, "full_name", None):
         name = (user.full_name or "").split(" ")[0]
@@ -260,6 +268,14 @@ async def plans(currency: str = Query("usd"), db: AsyncSession = Depends(get_db)
     service = WebCheckout(db)
     order = {k: i for i, k in enumerate(PAID_KEYS)}
     out = sorted(await service.web_plans(cur), key=lambda x: order.get(x["key"], 9))
+    try:
+        from app.domain.services.desktop_stripe import DesktopStripe
+        computer = await DesktopStripe(db).web_plan(await desk.load_config(db), cur)
+    except Exception as exc:  # noqa: BLE001 - the phone plans are still listed
+        logger.warning("web_billing_computer_plan_failed", error=str(exc))
+        computer = None
+    if computer is not None:
+        out.append(computer)
     return {"plans": out, "enabled": bool(await service._enabled()), "pay_ui": _pay_ui()}
 
 
@@ -359,6 +375,26 @@ async def me(authorization: Optional[str] = Header(None), db: AsyncSession = Dep
     return await _state(db, await _subject(db, authorization))
 
 
+async def _computer(db: AsyncSession, subject: _Subject):
+    """Who buys the computer plan on the site: an account with its own
+    store (the plan opens on that store's computers), while it is sold."""
+    if subject.user is None:
+        raise HTTPException(status_code=409, detail={"code": "account_required"})
+    user = subject.user
+    org = await db.get(Organization, user.organization_id) if user.organization_id else None
+    if org is None:
+        raise HTTPException(status_code=409, detail={"code": "no_organization"})
+    cfg = await desk.load_config(db)
+    if not cfg.get("enabled", True) or float(cfg.get("price") or 0) <= 0:
+        raise HTTPException(status_code=409, detail={"code": "plan_unavailable"})
+    from app.domain.services.desktop_stripe import DesktopStripe
+    return user, org, cfg, DesktopStripe(db)
+
+
+def _is_computer(row: StripePayment) -> bool:
+    return row.plan_name == DESKTOP and row.plan_id is None
+
+
 def _refused(exc: ValueError):
     if isinstance(exc, AlreadyPrepaid):
         raise HTTPException(status_code=409, detail={"code": "already_prepaid"})
@@ -381,7 +417,10 @@ async def intent(body: IntentIn, authorization: Optional[str] = Header(None),
         cur = "usd"
     service = WebCheckout(db)
     try:
-        if subject.user is None:
+        if body.plan_id == DESKTOP:
+            user, org, cfg, computer = await _computer(db, subject)
+            out = await computer.web_intent(user, org, cfg, cur)
+        elif subject.user is None:
             out = await service.intent_for_phone(subject.phone, body.plan_id, cur)
         else:
             user = subject.user
@@ -410,7 +449,12 @@ async def checkout(body: CheckoutIn, authorization: Optional[str] = Header(None)
     embedded = (body.ui or "").lower() == "embedded" and publishable is not None
     done = f"{base}/done?session_id={{CHECKOUT_SESSION_ID}}"
     try:
-        if subject.user is None:
+        if body.plan_id == DESKTOP:
+            user, org, cfg, computer = await _computer(db, subject)
+            result = await computer.create_checkout(
+                user, org, cfg, currency=cur, success_url=done, cancel_url=f"{base}?cancelled=1",
+                ui_mode="embedded" if embedded else "hosted", return_url=done if embedded else None)
+        elif subject.user is None:
             result = await WebCheckout(db).checkout_for_phone(
                 subject.phone, body.plan_id, cur, ui_mode="embedded" if embedded else "hosted",
                 success_url=done, cancel_url=f"{base}?cancelled=1",
@@ -461,6 +505,18 @@ async def auto_renew(body: AutoRenewIn, authorization: Optional[str] = Header(No
             StripePayment.stripe_payment_intent_id == body.payment_intent))).scalar_one_or_none()
     if row is None or row.status not in ("pending", "paid"):
         raise HTTPException(status_code=404, detail={"code": "payment_not_found"})
+    if _is_computer(row):
+        # The computer plan renews by itself with the card that paid (as in
+        # the app); the payer's «no» stops it, a later «yes» binds it again.
+        from app.domain.services.desktop_stripe import DesktopStripe
+        computer = DesktopStripe(db)
+        org = await db.get(Organization, row.organization_id)
+        try:
+            state = await computer.set_web_auto_renew(row, org, bool(body.consent))
+        except Exception as exc:  # noqa: BLE001 - the plan is active either way
+            logger.warning("web_auto_renew_failed", error=str(exc))
+            state = "failed"
+        return {"consent": bool(body.consent), "auto_renew": state}
     service = WebCheckout(db)
     row_id = row.id
     await service.set_auto_renew_consent(row, bool(body.consent))
@@ -511,6 +567,20 @@ async def payment_status(session_id: Optional[str] = Query(None, min_length=8, m
     row = (await db.execute(q)).scalar_one_or_none()
     if row is None:
         raise missing
+    if _is_computer(row):
+        from app.domain.services.desktop_stripe import DesktopStripe
+        org = await db.get(Organization, row.organization_id)
+        renew = None
+        try:
+            seen = await DesktopStripe(db).payment_status(str(row.id), org)
+            renew = "on" if seen.get("auto_renew") else None
+        except Exception as exc:  # noqa: BLE001 - the webhook still activates
+            logger.warning("web_billing_confirm_failed", error=str(exc))
+        row = await db.get(StripePayment, row.id)
+        return {"status": row.status, "plan_name": row.plan_name, "amount": row.amount,
+                "currency": row.currency, "prepaid": False,
+                "invoice": await service.invoice_for_payment(row),
+                "auto_renew": renew, "renew_ask": False, **await _state(db, subject)}
     if row.status == "pending":
         try:
             if row.stripe_checkout_session_id:
