@@ -193,6 +193,19 @@ class _Server implements HttpClientAdapter {
                 },
               ],
             },
+            {
+              'track': 'business_mobile',
+              'sections': [
+                {
+                  'id': 's2',
+                  'title_ar': 'شرح الفواتير',
+                  'title_en': 'Invoices',
+                  'videos': [
+                    {'id': 'v2', 'title_ar': 'فاتورة بيع جديدة', 'title_en': 'A new sale', 'youtube_id': 'dQw4w9WgXcQ', 'chapters': [], 'duration_sec': 95, 'thumb': ''},
+                  ],
+                },
+              ],
+            },
           ],
         });
       default:
@@ -733,8 +746,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(TutorialsPage), findsOneWidget);
     expect(find.byType(AppDrawer), findsNothing);
-    expect(find.text('شرح الديون'), findsOneWidget);
-    expect(find.text('تسجيل دين جديد'), findsOneWidget);
+    // Owner 23-12: opened from the Business section → its tutorials only.
+    expect(find.text('شرح الفواتير'), findsOneWidget);
+    expect(find.text('فاتورة بيع جديدة'), findsOneWidget);
+    expect(find.text('شرح الديون'), findsNothing);
     expect(fx.server.calls, contains('GET /tutorials'));
     expect(tester.takeException(), isNull);
   });
