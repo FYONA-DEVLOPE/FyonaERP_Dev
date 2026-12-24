@@ -64,4 +64,37 @@ void main() {
         ['main reply', 'confirm?', 'failed, retry']);
     await tmp.delete(recursive: true);
   });
+  test('a turn outlives its screen: «working» while Sara answers, the reply announced to the screen that opens meanwhile (owner 24-12)',
+      () async {
+    final tmp = await Directory.systemTemp.createTemp('sara_turn');
+    PathProviderPlatform.instance = _FakePathProvider(tmp);
+    const key = 'u2_business';
+    final p = ChatPersistence.instance;
+    final heard = <String>[];
+    final sub = p.changes.listen(heard.add);
+    expect(p.working(key), isFalse);
+    p.begin(key); // he sends, then leaves the chat
+    expect(p.working(key), isTrue, reason: 'a screen opened now shows her as still answering');
+    p.begin(key); // a second message sent before the first is answered
+    await p.appendMessage(key, ChatPersistMessage(id: 'a1', text: 'first answer', role: 'assistant', time: DateTime.now()));
+    p.end(key);
+    expect(p.working(key), isTrue, reason: 'one turn is still running');
+    await p.appendMessage(key, ChatPersistMessage(id: 'a2', text: 'second answer', role: 'assistant', time: DateTime.now()));
+    p.end(key);
+    await Future<void>.delayed(Duration.zero);
+    expect(p.working(key), isFalse);
+    expect(heard.where((k) => k == key).length, greaterThanOrEqualTo(2), reason: 'each finished turn tells the open screen to read again');
+    // what he reads on return is exactly what was written, in order — it never changes
+    final back = await p.loadMessages(key);
+    expect(back.map((m) => m.text).toList(), ['first answer', 'second answer']);
+    expect((await p.loadMessages(key)).map((m) => m.id).toList(), ['a1', 'a2']);
+    // the turn's own screen still open: nothing to announce
+    final before = heard.length;
+    p.begin(key);
+    p.end(key, announce: false);
+    await Future<void>.delayed(Duration.zero);
+    expect(heard.length, before);
+    await sub.cancel();
+    await tmp.delete(recursive: true);
+  });
 }
