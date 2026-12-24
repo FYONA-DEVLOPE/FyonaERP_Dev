@@ -23,7 +23,21 @@ def test_the_prompt_carries_every_form_and_the_rules():
     assert 'رقم حساب' in ar and 'آيبان' in ar           # named as forbidden
     assert 'بطاقة التأكيد في التطبيق هي التأكيد' in ar
     assert '| البند | المبلغ |' in ar and '## ' in ar   # the layout the app draws
-    assert 'ميزانية' in F.SECTION['business']['ar'] and 'القسم الشخصي' in F.SECTION['business']['ar']
+    assert 'ولا تذكر القسم الشخصي' in F.SECTION['business']['ar']
+    assert 'إلا إذا طلبها هو' in F.SECTION['personal']['ar']
+
+
+def test_each_section_keeps_to_itself():
+    # Business: the budget feature and the Personal section are never brought up.
+    assert F.review('عندي 5000 أوسع المحل', 'الخطة جاهزة، ولحفظها كميزانية افتح القسم الشخصي', 'business') == F.SECTION_NOTE['business']
+    assert F.review('عندي ميزانية 5000 أوسع المحل', 'هل أنشئ لك ميزانية بهذا التقسيم؟', 'business') == F.SECTION_NOTE['business']
+    assert F.review('عندي ميزانية 5000 أوسع المحل', '## رأيي\nالمبلغ 5000 يكفي لركن صغير.', 'business') is None
+    # Personal: a budget only when he named it, now or earlier in the chat.
+    assert F.review('حللي وضعي المالي', 'مصروفك 6150. هل أنشئ لك ميزانية؟', 'personal') == F.SECTION_NOTE['personal']
+    assert F.review('عندي ميزانية 1000 وأفتح مشروع قهوة', 'هل أنشئها لك ميزانية بهذا التقسيم؟', 'personal') is None
+    assert F.review('تمام أنشئيها', 'جهزت الميزانية، أكد البطاقة.', 'personal', history='عندي ميزانية 1000') is None
+    assert F.review('كم رصيدي', 'رصيدك 4200. فواتيرك في قسم الأعمال.', 'personal') == F.SECTION_NOTE['personal']
+    assert F.review('حللي وضعي', 'ميزانية البيت تجاوزت حدها بـ 300.', 'personal') is None   # his own data
 
 
 def test_schema_as_the_screen_shows_it():
@@ -105,3 +119,52 @@ def test_an_older_app_gets_plain_lines_and_a_new_one_the_layout():
         assert '## تقسيم المبلغ' in rich and '| إيجار | 300 ريال سعودي |' in rich and '**مهمة**' in rich
     finally:
         P._rich.reset(token)
+
+
+def test_drawings_reach_each_app_as_it_can_show_them():
+    from app.domain.services import sara_presentation as P
+    reply = ('يكفي.\n:::donut توزيع المبلغ\n| الإيجار | 300 ريال |\n| المعدات | 700 ريال |\n:::\n'
+             ':::steps الطريقة\n| افتح البنوك | اضغط إضافة |\n| اكتب الاسم | |\n:::\nتمام.')
+    for lang in ('ar', 'en'):
+        assert ':::donut' in F.LAYOUT[lang] and 'steps' in F.LAYOUT[lang]
+    # level 2: as written
+    token = P._rich.set(2)
+    assert P.present(reply) == reply
+    # level 1 (an app that draws tables only): a title and a table, steps as numbered lines
+    P._rich.set(1)
+    one = P.present(reply)
+    assert ':::' not in one and '## توزيع المبلغ' in one and '| البند | القيمة |' in one and '| الإيجار | 300 ريال |' in one
+    assert '1. **افتح البنوك**: اضغط إضافة' in one and '2. **اكتب الاسم**' in one
+    # level 0: plain lines, every row kept
+    P._rich.set(0)
+    zero = P.present(reply)
+    assert not any(m in zero for m in (':::', '|', '##', '**'))
+    assert '• الإيجار: 300 ريال' in zero and '• المعدات: 700 ريال' in zero and 'افتح البنوك' in zero
+    P._rich.reset(token)
+    # the split guard still reads a drawing's rows
+    assert F.split_error('عندي 1000 قسمها لمشروع', ':::donut x\n| أ | 300 |\n| ب | 300 |\n| ج | 300 |\n:::') == (900.0, 1000.0)
+
+
+def test_the_split_is_always_drawn():
+    table = '## تقسيم المبلغ\n| البند | المبلغ |\n| حبوب | 400 ريال |\n| مطحنة | 400 ريال |\n| احتياطي | 200 ريال |\n| **المجموع** | **1,000 ريال** |\nتمام؟'
+    out = F.draw('عندي 1000 أفتح مشروع قهوة', table)
+    assert out.startswith(':::donut تقسيم المبلغ\n| حبوب | 400 ريال |') and '| احتياطي | 200 ريال |\n:::\nتمام؟' in out
+    assert 'المجموع' not in out and '## ' not in out
+    # a table that only repeats the drawing is dropped, the drawing stays once
+    both = table.replace('تمام؟', '') + '\n:::donut توزيع\n| حبوب | 400 ريال |\n| مطحنة | 400 ريال |\n| احتياطي | 200 ريال |\n:::\nتمام؟'
+    out = F.draw('عندي 1000 أفتح مشروع قهوة', both)
+    assert out.count('| حبوب | 400 ريال |') == 1 and out.count(':::donut') == 1 and '## تقسيم' not in out
+    assert F.split_error('عندي 1000 أفتح مشروع قهوة', out) is None
+    # not a split: balances stay a table; three columns stay a table
+    balances = '| الحساب | الرصيد |\n| الراجحي | 4,200 |\n| الكاش | 650 |\n| الأهلي | 100 |'
+    assert F.draw('كم رصيدي', balances) == balances
+    wide = '| أ | ب | ج |\n| x | 1 | 2 |\n| y | 3 | 4 |\n| z | 5 | 6 |'
+    assert F.draw('قسم المبلغ 1000', wide) == wide
+    assert F.collects_in_all_branches('سعر الشراء للمنتج؟') and not F.collects_in_all_branches('اختر الفرع أولاً ثم اطلبها، تمام؟')
+
+
+def test_debt_direction_said_is_never_asked():
+    note = F.review('سجلي دين علي لمحمد 500 ريال سعودي', 'وش نوع الدين؟ دين عليك لمحمد ولا دين لك عنده؟', 'personal')
+    assert note and 'payable' in note
+    assert 'receivable' in F.review('سجلي دين لي عند خالد 200', 'اتجاه الدين؟', 'personal')
+    assert F.review('سجلي دين 500', 'وش نوع الدين؟ دين عليك ولا لك؟', 'personal') is None

@@ -305,7 +305,7 @@ ADVISOR = {
         "هل المبلغ يكفي وما الحجم المناسب له. (2) ثلاث إلى خمس نصائح عملية خاصة بهذا المشروع بالذات، لا كلام عام. "
         "(3) جدول تقسيم للمبلغ على بنود المشروع ومعه احتياطي طوارئ: اجمع البنود قبل الإرسال — مجموع صفوف الجدول نفسها يساوي "
         "المبلغ بالضبط، ولا يبقى «متبقي» خارج الجدول. "
-        "(4) سؤال واحد في الآخر يعرض الخطوة التنفيذية المتاحة في هذا القسم (انظر أدناه) — وإذا طلبها من البداية أو وافق فنفّذ فوراً.\n"
+        "(4) نفّذ ما طلبه هو فقط: إن طلب تنفيذاً من هذا القسم فنفّذه فوراً، وإن طلب رأياً أو تقسيماً فاكتفِ به. لا تعرض عليه ميزة أو شاشة أو قسماً لم يطلبه (انظر أدناه).\n"
         "- النصيحة تُبنى على أرقام المستخدم الحقيقية حين تكون متاحة (أرصدته، مصاريفه، مبيعاته، مخزونه، ديونه): "
         "اقرأها أولاً ثم انصح. لا تخترع رقماً من عنده، ولا تَعِد بربح مضمون، وقل «تقديري» عن أي رقم سوق.\n"
         "- سؤال الوضع أو التحليل أو «وين أوفر / ايش أسوي»: اقرأ الأرقام أولاً، ثم اعرضها هي نفسها في جدول (الدخل، المصروف، "
@@ -320,8 +320,9 @@ ADVISOR = {
         "home businesses and more: their real cost lines, what eats the capital, where a beginner loses.\n"
         "- When the user gives an amount and a project or goal: (1) one frank line: is the amount enough and what size "
         "fits it; (2) three to five practical tips for THIS project, nothing generic; (3) a table splitting the amount "
-        "over the project's lines, adding up exactly to the amount, with an emergency reserve; (4) one closing question "
-        "offering the step this section can really carry out (see below) — and when he asked for it from the start or agrees, do it at once.\n"
+        "over the project's lines, adding up exactly to the amount, with an emergency reserve; (4) do only what he asked: "
+        "an action of this section is carried out at once, an opinion or a split stays an opinion or a split. Never offer a "
+        "feature, screen or section he did not ask for (see below).\n"
         "- Advice rests on the user's own figures when they are available: read them first. Never invent a figure of "
         "his, never promise profit, and call any market figure an estimate.\n"
         "- A question about his position, an analysis or «where do I save / what should I do»: read the figures first, show "
@@ -335,23 +336,31 @@ ADVISOR = {
 SECTION = {
     'personal': {
         'ar': "\nفي القسم الشخصي تنفّذ: حسابات البنوك، الإيداع والسحب والتحويل، الميزانيات بأقسامها، أهداف الادخار، "
-              "الديون وسدادها، المعاملات المتكررة. خطة المشروع أو المصروف تتحول هنا إلى «ميزانية» بأقسامها: "
-              "اختم الخطة بسؤال «هل أنشئها لك ميزانية بهذا التقسيم؟».\n",
+              "الديون وسدادها، المعاملات المتكررة. تفعل ما طلبه المستخدم فقط وحسب طلبه: لا تذكر الميزانية ولا تعرض إنشاءها "
+              "ولا أي ميزة أخرى إلا إذا طلبها هو أو ذكرها بنفسه. إذا ذكر «ميزانية» مع مبلغ (مثل «عندي ميزانية 1000 ريال "
+              "وأبغى أفتح مشروع كذا») فخطّط معه وقسّم المبلغ ثم اسأله «هل أنشئها لك ميزانية بهذا التقسيم؟»، وإذا طلب "
+              "إنشاءها من البداية أو وافق فأنشئها فوراً بأقسامها. لا تذكر قسم الأعمال ولا ما فيه.\n",
         'en': "\nIn the Personal section you carry out: bank accounts, deposits, withdrawals and transfers, budgets with "
-              "their sections, savings goals, debts and their payments, recurring transactions. A project or spending "
-              "plan becomes a «budget» with its sections here.\n",
+              "their sections, savings goals, debts and their payments, recurring transactions. Do only what the user asked: "
+              "never mention a budget, offer to create one, or offer any other feature unless he asked for it or named it "
+              "himself. When he names a «budget» with an amount, plan with him, split the amount, then ask whether to create "
+              "it as a budget with that split; when he asked for it from the start or agrees, create it at once. Never "
+              "mention the Business section or what it has.\n",
     },
     'business': {
-        'ar': "\nقسم الأعمال ليس فيه شاشة «ميزانية»: خطة المشروع هنا تُعرض كجدول ونصائح، وتنفّذ منها ما في هذا الفرع فقط "
-              "(بنوك وصناديق، منتجات وتصنيفات، عملاء وموردون، فواتير بيع وشراء، مرتجعات، مصروفات، موظفون ورواتب، "
-              "مطابقة). لا تعرض «حفظ الخطة» أو «إنشاء خطة مشروع» هنا — غير موجود؛ اختم بعرض خطوة حقيقية من هذا الفرع "
-              "(مثل إضافة تصنيف ومنتجاته، أو تسجيل مصروف)، ولحفظها كميزانية قل إنها في القسم الشخصي.\n"
+        'ar': "\nفي قسم الأعمال تنفّذ ما في هذا الفرع فقط: بنوك وصناديق، منتجات وتصنيفات، عملاء وموردون، فواتير بيع "
+              "وشراء، مرتجعات، مصروفات، موظفون ورواتب، مطابقة. هذه وحدها مميزات هذا القسم: لا تذكر «ميزانية» كميزة أو "
+              "شاشة، لا تعرض إنشاءها أو حفظ خطة، ولا تذكر القسم الشخصي ولا توجّه إليه أبداً. إذا قال «عندي ميزانية كذا» "
+              "فهي مبلغ: سمّه «المبلغ» أو «رأس المال» وقسّمه في جدول مع نصائحك ثم توقف. إذا طلب صراحة شيئاً ليس من "
+              "مميزات هذا القسم فقل في سطر واحد «هذا غير متاح في قسم الأعمال» ولا تزد. تفعل ما طلبه فقط وحسب طلبه.\n"
               "لسؤال «كيف وضع المحل»: اقرأ تقرير الفرع (/business-reports/home) والبنوك والمنتجات والعملاء والموردين ثم أجب بالأرقام.\n",
-        'en': "\nThe Business section has no «budget» screen: a project plan is shown here as a table with advice, and you "
-              "carry out only what this branch has (banks and cash, products and categories, customers and suppliers, "
-              "sale and purchase invoices, returns, expenses, employees and salaries, reconciliation). To keep it as a "
-              "budget, tell him that lives in the Personal section. Never offer to «save the plan» here — there is no such "
-              "thing; close with a real step of this branch.\n"
+        'en': "\nIn the Business section you carry out only what this branch has: banks and cash, products and categories, "
+              "customers and suppliers, sale and purchase invoices, returns, expenses, employees and salaries, "
+              "reconciliation. These alone are this section's features: never name a «budget» as a feature or screen, never "
+              "offer to create one or to save a plan, and never mention or point to the Personal section. «I have a budget "
+              "of X» is an amount: call it «the amount» or «capital», split it in a table with your advice, then stop. When "
+              "he plainly asks for something this section does not have, say in one line it is not available in Business, "
+              "nothing more. Do only what he asked.\n"
               "For «how is the shop doing»: read the branch report (/business-reports/home), banks, products, customers and "
               "suppliers, then answer with the figures.\n",
     },
@@ -367,6 +376,16 @@ LAYOUT = {
         "- لأي أرقام متعددة (تقسيم مبلغ، مقارنة، أرصدة، بنود): جدول بهذا الشكل بالضبط، عمودان أو ثلاثة:\n"
         "| البند | المبلغ |\n| الإيجار | 300 ريال سعودي |\n"
         "- الرقم المهم بين نجمتين: **1,000 ريال سعودي**. لا تستخدم أي رموز أخرى ولا إيموجي.\n"
+        "- الرسم (التطبيق يرسمه ملوّناً): حين يوضّح الرسم الفكرة أكثر من الكلام ارسم بدل الجدول، بهذا الشكل بالضبط — سطر يبدأ "
+        "بـ «:::» ثم نوع الرسم ثم عنوانه، ثم صفوف جدول، ثم سطر «:::»:\n"
+        ":::donut توزيع المبلغ\n| الإيجار | 300 ريال سعودي |\n| المعدات | 700 ريال سعودي |\n:::\n"
+        "  الأنواع ومتى تُستخدم: donut = تقسيم مبلغ أو حصص من كلّ (| البند | المبلغ |). bars = مقارنة بنود أو ترتيبها "
+        "(| البند | القيمة |). line = تغيّر رقم عبر فترات، من فترتين إلى ثماني (| الفترة | القيمة |). cards = الأرقام "
+        "الرئيسية للوضع مثل الدخل والمصروف والصافي (| التسمية | القيمة | ملاحظة قصيرة |). progress = التقدم نحو هدف أو "
+        "حد ميزانية (| الاسم | الحالي | الهدف |). steps = شرح طريقة أو مراحل خطة أو كيف يعمل شيء (| عنوان الخطوة | شرحها في سطر |).\n"
+        "  قواعد الرسم: رسم واحد أو رسمان في الرد على الأكثر. لا ترسم وتكرر الأرقام نفسها في جدول. أرقام الرسم هي أرقام "
+        "المستخدم الحقيقية أو تقسيمك لمبلغه فقط، ولا رسم بأرقام مخترعة. إذا طلب شرح موضوع ليفهمه فاشرحه برسم steps "
+        "أو bars أو donut مناسب مع سطرين من الكلام. الرد من سطر واحد وسؤال الحقل الناقص بلا رسم.\n"
         "- سؤال الحقل الناقص: سطر واحد فقط، بلا عناوين ولا جداول.\n"
         "- لا تكرر في الكلام ما ستعرضه بطاقة التأكيد، ولا تشرح ما لم يُطلب.\n"),
     'en': (
@@ -377,6 +396,16 @@ LAYOUT = {
         "- Several figures (a split, a comparison, balances): a table exactly like this, two or three columns:\n"
         "| Item | Amount |\n| Rent | 300 SAR |\n"
         "- The figure that matters between two asterisks: **1,000 SAR**. No other symbols, no emoji.\n"
+        "- Drawings (the app draws them in colour): when a drawing explains better than words, draw instead of a table, "
+        "exactly like this — a line starting with «:::», the kind, its title, then table rows, then a line «:::»:\n"
+        ":::donut Amount split\n| Rent | 300 SAR |\n| Equipment | 700 SAR |\n:::\n"
+        "  Kinds: donut = a split or shares of a whole (| item | amount |). bars = comparing or ranking items "
+        "(| item | value |). line = a figure over two to eight periods (| period | value |). cards = the key figures "
+        "(| label | value | short note |). progress = progress to a goal or budget limit (| name | now | target |). "
+        "steps = explaining a method, a plan's stages or how something works (| step title | one line |).\n"
+        "  Rules: one or two drawings a reply at most. Never draw and repeat the same figures in a table. Figures are "
+        "the user's real ones or your split of his amount only. Asked to explain something, explain it with a fitting "
+        "drawing and two lines of words. No drawing in a one-line reply or a question for a missing field.\n"
         "- A question for a missing field: one line only, no titles or tables.\n"
         "- Do not repeat what the confirmation card will show; do not explain what was not asked.\n"),
 }
@@ -526,11 +555,129 @@ def split_error(query: str, reply: str):
     return (total, near[0]) if near else None
 
 
-def review(query: str, reply: str):
+_OTHER_SECTION = {
+    # Business never brings up the budget or the Personal section (owner 24-12).
+    'business': re.compile(r'القسم الشخصي|قسم الشخصي|(?:أنشئ|انشئ|إنشاء|انشاء|احفظ|حفظ|شاشة|قسم|تنشئ|نحفظ)\S*\s+(?:لك\s+|ها\s+|ك\s+)?(?:ال)?ميزاني'
+                           r'|كميزاني|Personal section|create (?:a|the) budget', re.I),
+    'personal': re.compile(r'قسم الأعمال|قسم الاعمال|Business section', re.I),
+}
+_BUDGET_WORD = re.compile(r'ميزاني|budget', re.I)
+_BUDGET_OFFER = re.compile(r'(?:أنشئ|انشئ|إنشاء|انشاء|أسوي|اسوي|أجهز|اجهز|نسوي|تنشئ)\S*\s+(?:لك\s+)?(?:ال)?ميزاني|كميزاني|create (?:a|the) budget', re.I)
+SECTION_NOTE = {
+    'business': ('ردك ذكر الميزانية كميزة أو القسم الشخصي، وهذا ممنوع في قسم الأعمال. أعد الرد نفسه بدون أي ذكر لهما، '
+                 'واكتفِ بما طلبه المستخدم. Your reply named the budget feature or the Personal section; resend it without either.'),
+    'personal': ('ردك ذكر قسم الأعمال أو عرض ميزانية لم يطلبها المستخدم. أعد الرد نفسه مكتفياً بما طلبه فقط. '
+                 'Your reply named the Business section or offered a budget he did not ask for; resend it with only what he asked.'),
+}
+
+
+def other_section(section, query: str, reply: str) -> bool:
+    """She brought up what belongs to the other section, or (Personal) a
+    budget nobody asked for."""
+    text = str(reply or '')
+    rule = _OTHER_SECTION.get(section)
+    if not rule:
+        return False
+    if section == 'business':
+        # He named his personal money himself: saying it is not here is the answer.
+        return bool(rule.search(text)) and not re.search(r'شخصي|personal', str(query or ''), re.I)
+    if rule.search(text) and not re.search(r'أعمال|اعمال|business', str(query or ''), re.I):
+        return True
+    # His existing budgets are his data and may be read out; OFFERING one he never named is not.
+    return bool(_BUDGET_OFFER.search(text)) and not _BUDGET_WORD.search(str(query or ''))
+
+
+def _row(line):
+    raw = str(line).strip()
+    if not (raw.startswith('|') and raw.endswith('|') and len(raw) > 2):
+        return None
+    return [c.strip() for c in raw.strip('|').split('|')]
+
+
+def draw(query: str, reply: str) -> str:
+    """The split of his amount is always DRAWN (owner 24-12), whatever the
+    model chose: a split table becomes a donut, and a table that only repeats
+    a drawing's figures is dropped."""
+    lines = str(reply or '').split('\n')
+    drawn, inside = [], False
+    for line in lines:                      # figures already in a drawing
+        if line.strip().startswith(':::'):
+            inside = bool(line.strip().strip(':').strip())
+            if inside:
+                drawn.append([])
+            continue
+        cells = _row(line) if inside else None
+        if cells and len(cells) > 1 and _numbers(cells[1]):
+            drawn[-1].append(_numbers(cells[1])[0])
+    out, i, inside = [], 0, False
+    plan = bool(query and _PLAN.search(str(query)))
+    while i < len(lines):
+        raw = lines[i].strip()
+        if raw.startswith(':::'):
+            inside = bool(raw.strip(':').strip())
+            out.append(lines[i]); i += 1
+            continue
+        if inside or _row(lines[i]) is None:
+            out.append(lines[i]); i += 1
+            continue
+        table = []
+        while i < len(lines) and _row(lines[i]) is not None:
+            table.append(lines[i]); i += 1
+        rows = [_row(x) for x in table]
+        rows = [r for r in rows if not all(re.fullmatch(r':?-{2,}:?', c or '--') for c in r)]
+        body = [r for r in rows if len(r) == 2 and _numbers(r[1].replace('**', '')) and not _TOTAL_ROW.search(r[0])]
+        others = [r for r in rows if r not in body and not _TOTAL_ROW.search(r[0])]
+        figures = [_numbers(r[1].replace('**', ''))[0] for r in body]
+        simple = len(body) >= 3 and len(others) <= 1 and all(f >= 0 for f in figures)
+        if simple and any(sorted(d) == sorted(figures) for d in drawn):
+            while out and not out[-1].strip():
+                out.pop()
+            if out and out[-1].lstrip().startswith('#') and i < len(lines):
+                nxt = next((x.strip() for x in lines[i:] if x.strip()), '')
+                if nxt.startswith(':::'):
+                    out.pop()               # its title goes with the table
+            continue
+        if simple and plan:
+            title = ''
+            while out and not out[-1].strip():
+                out.pop()
+            if out and out[-1].lstrip().startswith('#'):
+                title = out.pop().lstrip('#').replace('**', '').strip()
+            out.append(':::donut ' + (title or ('توزيع المبلغ' if re.search(r'[\u0600-\u06FF]', reply) else 'Amount split')))
+            out.extend('| ' + r[0].replace('**', '') + ' | ' + r[1].replace('**', '') + ' |' for r in body)
+            out.append(':::')
+            continue
+        out.extend(table)
+    return re.sub(r'\n{3,}', '\n\n', '\n'.join(out)).strip()
+
+
+ALL_BRANCHES_NOTE = ('أنت في وضع «جميع الفروع»: قراءة ونصيحة فقط. لا تسأل عن أي حقل ولا تجهّز عملية. أعد الرد في سطر واحد: '
+                     'التنفيذ يكون من داخل الفرع، فليختر الفرع ثم يطلبها. '
+                     'All branches is read and advice only: ask for no field; say in one line to pick the branch first.')
+
+
+def collects_in_all_branches(reply: str) -> bool:
+    text = str(reply or '').strip()
+    return len(text) < 400 and bool(re.search(r'[؟?]', text)) and not re.search(r'اختر\s+(?:ال)?فرع|ادخل\s+(?:ال)?فرع|من داخل (?:ال)?فرع|pick the branch|select a branch', text)
+
+
+_DEBT_SAID = re.compile(r'(دين\s+عل[يى]ّ?(?!ك)|عل[يى]ّ?\s+دين|استلفت|اقترضت|مديون\s+ل|I owe|borrowed)|(دين\s+لي\b|لي\s+عند|سل[ّ]?فت|أقرضت|اقرضت|owes me|I lent)', re.I)
+_DEBT_ASKED = re.compile(r'نوع الدين|اتجاه الدين|دين عليك .{0,25}(?:ولا|أو|أم|او|ام) .{0,10}لك|دين لك .{0,25}(?:ولا|أو|أم|او|ام) .{0,10}عليك|owed to you or', re.I)
+
+
+def review(query: str, reply: str, section=None, history: str = ''):
     """What must be corrected in this reply before the user sees it, as a
-    note for the model — or None."""
+    note for the model — or None. `history` is what the user said earlier in
+    this conversation (a budget he named there is still his request)."""
     if off_form(reply):
         return OFF_FORM_NOTE
+    if section and other_section(section, f'{history} {query}', reply):
+        return SECTION_NOTE[section]
+    said = _DEBT_SAID.search(f'{history} {query}')
+    if said and _DEBT_ASKED.search(str(reply or '')) and len(str(reply or '')) < 200:
+        way = 'payable (دين عليه)' if said.group(1) else 'receivable (دين له)'
+        return (f'اتجاه الدين مذكور في كلامه: {way}. لا تسأل عنه؛ أكمل بالحقل الناقص التالي أو جهّز العملية الآن. '
+                f'The debt direction is in his words: {way}. Do not ask it; go on.')
     wrong = split_error(query, reply)
     if wrong:
         return (f'مجموع بنود جدول التقسيم {wrong[0]:g} ولا يساوي المبلغ {wrong[1]:g}. أعد الرد نفسه بجدول مجموع صفوفه '

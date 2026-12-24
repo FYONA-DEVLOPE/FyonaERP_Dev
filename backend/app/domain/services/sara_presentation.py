@@ -28,17 +28,58 @@ def currency_name(code, language='ar'):
 # An app that draws Sara's layout (titles, bullets, tables, bold) says so
 # with this header; an older app gets the same reply as plain lines.
 RICH_HEADER = 'x-fyona-sara-rich'
-_rich = contextvars.ContextVar('sara_rich', default=False)
+# 0 = plain lines · 1 = titles, points, tables · 2 = drawings too.
+_rich = contextvars.ContextVar('sara_rich', default=0)
+DRAWINGS = ('bars', 'donut', 'line', 'steps', 'cards', 'progress')
+_DRAW = re.compile(r'^:{3,}\s*([A-Za-z]+)?\s*(.*)$')
 
 
 async def mark_rich(request: Request):
-    _rich.set((request.headers.get(RICH_HEADER) or '').strip() == '1')
+    value = (request.headers.get(RICH_HEADER) or '').strip()
+    _rich.set(int(value) if value in ('1', '2') else 0)
+
+
+def undrawn(text):
+    """A drawing as its title and a table (steps as numbered lines), for an
+    app that draws tables but not drawings."""
+    out, kind, step, headed = [], None, 0, False
+    arabic = bool(re.search(r'[\u0600-\u06FF]', str(text or '')))
+    for line in str(text or '').split('\n'):
+        raw = line.strip()
+        m = _DRAW.match(raw)
+        if m:
+            kind, step, headed = (m[1] or '').lower() or None, 0, False
+            title = (m[2] or '').replace('**', '').strip()
+            if kind and title:
+                out.append('## ' + title)
+            continue
+        if kind and raw.startswith('|') and raw.endswith('|') and len(raw) > 1:
+            cells = [c.strip() for c in raw.strip('|').split('|')]
+            if all(re.fullmatch(r':?-{2,}:?', c or '--') for c in cells):
+                continue
+            if kind == 'steps':
+                step += 1
+                rest = ' — '.join(c for c in cells[1:] if c)
+                out.append(f'{step}. **{cells[0]}**' + (f': {rest}' if rest else ''))
+                continue
+            if not headed:
+                headed = True
+                head = (['البند', 'الحالي', 'الهدف'] if arabic else ['Item', 'Now', 'Target']) if kind == 'progress' \
+                    else (['البند', 'القيمة'] if arabic else ['Item', 'Value'])
+                head += [''] * (len(cells) - len(head))
+                out.append('| ' + ' | '.join(head[:max(len(cells), 2)]) + ' |')
+            out.append(raw)
+            continue
+        if raw:
+            kind = None
+        out.append(line)
+    return '\n'.join(out)
 
 
 def plain(text):
     """Sara's layout marks as plain lines, for an app that cannot draw them."""
     out, table = [], 0
-    for line in str(text or '').split('\n'):
+    for line in undrawn(text).split('\n'):
         raw = line.strip()
         if raw.startswith('|') and raw.endswith('|') and len(raw) > 1:
             cells = [c.replace('**', '').strip() for c in raw.strip('|').split('|')]
@@ -59,8 +100,11 @@ def plain(text):
 
 
 def present(text, language='ar'):
-    if not _rich.get():
+    level = _rich.get()
+    if not level:
         text = plain(text)
+    elif level < 2:
+        text = undrawn(text)
     if language == 'en':
         return text
     text = re.sub(r'(?<![\w-])(?:[A-Z]{3}|YER_OLD|YER_NEW)(?![\w-])',

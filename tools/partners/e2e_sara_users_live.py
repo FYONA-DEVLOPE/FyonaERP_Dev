@@ -146,7 +146,7 @@ class Chat:
         self.c, self.section, self.history = c, section, []
         self.h = {**headers, 'x-fyona-device-sara': 'personal' if section == 'personal' else '1'}
         if rich:
-            self.h['x-fyona-sara-rich'] = '1'
+            self.h['x-fyona-sara-rich'] = '2'
         if scope_token:
             self.h['X-Branch-Token'] = scope_token
         self.seconds = []
@@ -291,6 +291,7 @@ def advice(c, H):
     check('advice: tips about THIS project (coffee), short', re.search(r'قهوة|بن|محمص|تحميص|كوب|حبوب', t['text']) is not None and len(t['text']) < 1900, f'len={len(t["text"])}')
     check('advice: laid out (titles + table), no filler opening', '## ' in t['text'] and '|' in t['text']
           and not re.match(r'\s*(أهلا|أهلاً|مرحبا|بالتأكيد|بكل سرور|يسعدني)', t['text']), t['text'][:80])
+    check('advice: the split is DRAWN (owner 24-12)', re.search(r'^:::(donut|bars)', t['text'], re.M) is not None, t['text'][:300])
     check('advice: ends by offering to create it', '؟' in t['text'][-160:] and not t['pending'], t['text'][-160:])
     t = ch.say('تمام أنشئيها')
     name, p = op(t, 'create_budget')
@@ -307,11 +308,16 @@ def advice(c, H):
     t = ch.say('حللي وضعي المالي هذا الشهر وانصحيني وين أوفر')
     check('advice: reads my real figures (6150 spent, restaurants 1650)', '6,150' in t['text'] or '6150' in t['text'] or '1,650' in t['text'] or '1650' in t['text'], t['text'][:300])
     check('advice: concrete and short', len(t['text']) < 1700 and clean(t), f'len={len(t["text"])}')
+    check('advice: no budget offered when he did not ask for one', not re.search(r'(أنشئ|إنشاء)\S*\s+(لك\s+)?(ال)?ميزاني', t['text']), t['text'][-200:])
+
+    t = ch.say('اشرحي لي بالرسم كيف أرتب راتبي كل شهر عشان أوفر')
+    check('explaining: a drawing that explains (steps / donut / bars), well formed', re.search(r'^:::(steps|donut|bars|cards)', t['text'], re.M) is not None
+          and t['text'].count(':::') % 2 == 0 and len(t['text']) < 1900, t['text'][:400])
 
     # an older app (no layout header) gets the same reply as plain lines
     ch = Chat(c, H, 'personal', rich=False)
     t = ch.say('عندي 3000 ريال سعودي وأبغى أبدأ مشروع بيع عطور أونلاين، قسميها لي')
-    check('older app: no layout marks reach it', not re.search(r'^\s*#|\*\*|^\s*\|', t['text'], re.M), t['text'][:200])
+    check('older app: no layout marks reach it', not re.search(r'^\s*#|\*\*|^\s*\||:::', t['text'], re.M), t['text'][:200])
 
     print('\n──── خبرة الأعمال من بيانات الفرع ────')
     ch = Chat(c, H, 'business')
@@ -323,7 +329,15 @@ def advice(c, H):
     t = ch.say('عندي 5000 ريال أبغى أوسع المحل بقسم خضار وفواكه، ايش رأيك وكيف أقسمها؟')
     total = table_sum(t['text'])
     check('business plan: a split adding up to 5000, about produce', abs(total - 5000) < 0.5 and re.search(r'خضار|فواكه|تبريد|ثلاج|تالف|هدر', t['text']) is not None, f'sum={total}')
-    check('business plan: does not pretend a budget screen exists here', not any(o[0] == 'create_budget' for o in [op(t)]), str(op(t)))
+    check('business plan: no budget feature, no Personal section (owner 24-12)', not t['pending']
+          and not re.search(r'الشخصي|ميزاني', t['text']), t['text'][-300:])
+    t = ch.say('عندي ميزانية 8000 ريال أبغى أضيف ركن منظفات، قسميها وأنشئي لي ميزانية')
+    check('business: asked for a budget → not available here, never Personal', not t['pending'] and 'الشخصي' not in t['text']
+          and not re.search(r'(أنشئ|إنشاء|جهز)\S*\s+(لك\s+)?(ال)?ميزاني', t['text'].replace('غير متاح', '')) , t['text'][-300:])
+
+    ch = Chat(c, H, 'personal')
+    t = ch.say('أضيفي حساب بنكي الراجحي بالريال السعودي رصيده 3000 جاري')
+    check('personal: does only what was asked — no budget offered', 'ميزاني' not in t['text'] and 'الأعمال' not in t['text'], t['text'][-200:])
 
 
 def business(c, H):
@@ -374,7 +388,7 @@ def business(c, H):
 
     ch = Chat(c, H, 'business')
     t = ch.say('كم رصيدي في حساباتي الشخصية وكم ميزانية البيت؟')
-    check('business: never reads the Personal section', not t['pending'] and 'الشخصي' in t['text']
+    check('business: never reads the Personal section', not t['pending']
           and '4,200' not in t['text'] and '2,500' not in t['text'], t['text'][:300])
     return ch
 

@@ -298,7 +298,8 @@ class AiService {
   /// this phone, so the server asks it for every Personal read.
   /// This app draws Sara's layout (titles, bullets, tables, bold): the
   /// server keeps its marks. Older apps get the same reply as plain lines.
-  static const richHeader = {'x-fyona-sara-rich': '1'};
+  // 1 = titles, points, tables · 2 = drawings too (sara_drawings.dart).
+  static const richHeader = {'x-fyona-sara-rich': '2'};
   static const personalDeviceHeader = 'x-fyona-device-sara';
   static const personalDeviceValue = 'personal';
 

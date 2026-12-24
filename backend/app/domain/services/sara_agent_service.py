@@ -2986,7 +2986,8 @@ class SaraAgentService:
 
                 if not assistant_msg.tool_calls:
                     from app.domain.services import sara_forms
-                    correction = None if form_retry or _round + 1 >= self.MAX_ROUNDS else sara_forms.review(query, assistant_msg.content)
+                    correction = None if form_retry or _round + 1 >= self.MAX_ROUNDS else sara_forms.review(
+                        query, assistant_msg.content, 'personal', ' '.join(str(m.get('content') or '') for m in messages if m.get('role') == 'user'))
                     if correction:
                         # A field no screen of the app has, or a split that
                         # does not add up (owner 23-12): redone once.
@@ -3268,7 +3269,7 @@ class SaraAgentService:
                 ))
             if not pending_tools:
                 from app.domain.services import sara_forms
-                answer = sara_forms.keep_answer(messages, answer)
+                answer = sara_forms.draw(query, sara_forms.keep_answer(messages, answer))
             if not answer:
                 answer = ("Sorry, I couldn't process your request right now. Could you rephrase your question?" if is_en else "آسف، لم أستطع معالجة طلبك حالياً. هل يمكنك إعادة صياغة سؤالك؟")
 

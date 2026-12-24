@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import 'sara_drawings.dart';
 
 /// Sara's reply, drawn (owner 23-12-2026: «ترتيب النصوص بشكل رسومي وواضح»).
 ///
 /// The server sends a small layout — nothing else is understood:
-///   `## title` · `- point` · `1. step` · `| cell | cell |` rows · `**bold**`.
+///   `## title` · `- point` · `1. step` · `| cell | cell |` rows · `**bold**`
+///   · `:::kind title` drawings (bars, donut, line, steps, cards, progress).
 /// Anything else is an ordinary paragraph, so a plain reply looks as before.
 
 sealed class SaraBlock {
@@ -34,6 +36,15 @@ class SaraTable extends SaraBlock {
   final List<List<String>> rows;
 }
 
+/// A drawing: `:::kind title`, table rows, `:::` (see sara_drawings.dart).
+class SaraDraw extends SaraBlock {
+  const SaraDraw(this.kind, this.title, this.rows);
+  final String kind;
+  final String title;
+  final List<List<String>> rows;
+}
+
+final _draw = RegExp(r'^:{3,}\s*([A-Za-z]+)?\s*(.*)$');
 final _title = RegExp(r'^#{1,4}\s*(.+?)\s*#*$');
 final _point = RegExp(r'^[-*•]\s+(.+)$');
 final _step = RegExp(r'^(\d{1,2})[.)\-]\s+(.+)$');
@@ -53,6 +64,32 @@ List<SaraBlock> saraBlocks(String text) {
   while (i < lines.length) {
     final line = lines[i].trim();
     if (line.isEmpty) { i++; continue; }
+    final d = _draw.firstMatch(line);
+    if (d != null) {
+      i++;
+      final kind = (d[1] ?? '').toLowerCase();
+      if (kind.isEmpty) continue; // a stray closing mark
+      final rows = <List<String>>[];
+      while (i < lines.length) {
+        final raw = lines[i].trim();
+        if (raw.isEmpty) { i++; continue; }
+        final c = _cells(raw);
+        if (c == null) break;
+        if (!c.every((x) => _rule.hasMatch(x.isEmpty ? '--' : x))) rows.add(c);
+        i++;
+      }
+      if (i < lines.length && RegExp(r'^:{3,}\s*$').hasMatch(lines[i].trim())) i++;
+      final title = _bare(d[2] ?? '');
+      if (rows.isEmpty) {
+        if (title.isNotEmpty) blocks.add(SaraTitle(title));
+      } else if (saraDrawingKinds.contains(kind)) {
+        blocks.add(SaraDraw(kind, title, rows));
+      } else {
+        if (title.isNotEmpty) blocks.add(SaraTitle(title));
+        blocks.add(SaraTable(null, rows));
+      }
+      continue;
+    }
     final cells = _cells(line);
     if (cells != null) {
       final rows = <List<String>>[];
@@ -102,6 +139,13 @@ String saraPlainText(String text) {
       case SaraTitle(:final text): out.add(text);
       case SaraParagraph(:final text): out.add(_bare(text));
       case SaraPoint(:final text, :final number): out.add('${number == null ? '•' : '$number.'} ${_bare(text)}');
+      case SaraDraw(:final title, :final rows):
+        if (title.isNotEmpty) out.add(title);
+        for (final r in rows) {
+          final c = r.where((x) => x.isNotEmpty).map(_bare).toList();
+          if (c.isEmpty) continue;
+          out.add('• ${c.first}${c.length > 1 ? ': ${c.sublist(1).join(' — ')}' : ''}');
+        }
       case SaraTable(:final rows):
         for (final r in rows) {
           final c = r.where((x) => x.isNotEmpty).map(_bare).toList();
@@ -175,6 +219,11 @@ class SaraRichText extends StatelessWidget {
               )),
               Expanded(child: Text.rich(TextSpan(children: _inline(text, style)), textDirection: direction, style: style)),
             ]),
+          ));
+        case SaraDraw(:final kind, :final title, :final rows):
+          children.add(Padding(
+            padding: EdgeInsets.only(top: first ? 0 : 8, bottom: 4),
+            child: SaraDrawing(kind: kind, title: title, rows: rows, style: style, direction: direction),
           ));
         case SaraTable(:final head, :final rows):
           children.add(Padding(

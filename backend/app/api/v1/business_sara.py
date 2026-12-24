@@ -357,7 +357,10 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
             if wants_action and claims_ready and confirmation_retry:
                 return {'text': ('The operation has not been prepared yet. Please specify any missing details.' if language == 'en' else 'لم يتم تجهيز عملية قابلة للتنفيذ بعد. وضّح البيانات الناقصة لنراجعها.'),
                         'actions': actions, 'pending_tools': []}
-            correction = None if form_retry else sara_forms.review(asked, message.content)
+            correction = None if form_retry else sara_forms.review(asked, message.content, 'business', ' '.join(str(m.get('content') or '') for m in messages if m.get('role') == 'user'))
+            if not correction and not form_retry and scope.all_mode \
+                    and sara_forms.collects_in_all_branches(message.content):
+                correction = sara_forms.ALL_BRANCHES_NOTE
             if correction:
                 # A field no screen of the app has, or a split that does not
                 # add up (owner 23-12): redone once before the user sees it.
@@ -367,7 +370,7 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
                 messages.append({'role': 'system', 'content': correction})
                 continue
             reply = message.content or ('What would you like to do?' if language == 'en' else 'حدد طلبك وسأساعدك.')
-            reply = sara_forms.keep_answer(messages, reply)
+            reply = sara_forms.draw(asked, sara_forms.keep_answer(messages, reply))
             return {'text': present(reply, language),
                     'actions': with_screen_button(actions, asked, reply, language), 'pending_tools': []}
         messages.append({'role': 'assistant', 'content': message.content,
