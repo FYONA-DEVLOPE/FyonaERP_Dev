@@ -670,18 +670,38 @@ async def _any_delivered(db: AsyncSession, ch: OtpChallenge) -> bool:
         OtpDelivery.result == "delivered").limit(1)))
 
 
+# WhatsApp said «delivered» but the person says nothing came (owner 24-12: a
+# marketer in Yemen, both codes «delivered» in 15 s, neither seen — WhatsApp on
+# another phone, or a receipt that is simply wrong). «Delivered» is the
+# provider's word, not his: this long after the send he may ask for ONE SMS.
+SMS_AFTER_DELIVERED_SECONDS = 25
+
+
+async def _delivered_unseen(db: AsyncSession, ch: OtpChallenge, now: datetime) -> bool:
+    if ch.status != "delivered" or ch.channel != WA or ch.purpose not in SMS_PURPOSES:
+        return False
+    base = _aw(ch.last_sent_at) or _aw(ch.created_at) or now
+    if (now - base).total_seconds() < SMS_AFTER_DELIVERED_SECONDS:
+        return False
+    return not await db.scalar(select(OtpDelivery.id).where(
+        OtpDelivery.challenge_id == ch.id, OtpDelivery.cycle == (ch.resend_count or 0),
+        OtpDelivery.channel == SMS, OtpDelivery.status != "skipped").limit(1))
+
+
 async def can_request_sms(db: AsyncSession, ch: OtpChallenge, now: Optional[datetime] = None) -> bool:
-    """An extra SMS the user may ask for: only once the automatic cycle has
-    stopped without reaching them (while it runs, SMS comes by itself)."""
+    """An extra SMS the user may ask for: once the automatic cycle has
+    stopped without reaching them (while it runs, SMS comes by itself), or
+    when WhatsApp reported «delivered» and the code is still not entered."""
     now = now or utcnow()
     if ch.purpose not in REQUESTED_SMS_PURPOSES or ch.status in TERMINAL:
         return False
-    if ch.status != "failed" or ch.status_reason not in CYCLE_STOP_REASONS:
-        return False
     if ch.channel == "device" or _aw(ch.expires_at) <= now:
         return False
-    if await _any_delivered(db, ch):
-        return False
+    if not await _delivered_unseen(db, ch, now):
+        if ch.status != "failed" or ch.status_reason not in CYCLE_STOP_REASONS:
+            return False
+        if await _any_delivered(db, ch):
+            return False
     if not _ready(SMS, decrypt(ch.target_enc)):
         return False
     if await _cycle_sends(db, ch) >= MAX_SENDS:
@@ -1166,7 +1186,7 @@ async def _step_once(db: AsyncSession, ch: OtpChallenge) -> bool:
         finished = await _follow_up(db, ch, d, now)
         await db.commit()
         return finished and ch.status not in DELIVERED
-    if await _any_delivered(db, ch):
+    if ch.status_reason != "user_requested_sms" and await _any_delivered(db, ch):
         ch.next_action_at = None
         await db.commit()
         return False

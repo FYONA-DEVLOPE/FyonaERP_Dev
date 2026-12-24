@@ -80,7 +80,39 @@ class TestHappyPath:
         await drain(env)
         ch = await _get(env, cid)
         assert ch.status == "delivered"
-        assert env.sms.sent == [] and await _sms_rows(env, cid) == 0
+        assert env.sms.sent == [] and await _sms_rows(env, cid) == 0   # never by itself
+
+    async def test_delivered_on_whatsapp_but_unseen_one_sms_on_request(self, env):
+        """Owner 24-12: a marketer in Yemen got «delivered» twice and saw
+        nothing; his SMS request was refused. «Delivered» is the provider's
+        word: after a short wait he may ask for ONE SMS of the same code."""
+        cid = await _start(env, purpose="partner_signup")
+        await drain(env)
+        await _wa_status(env, (await _get(env, cid)).wa_message_id, "delivered")
+        assert (await _view(env, cid))["can_request_sms"] is False       # too early
+        async with env.factory() as db:
+            with pytest.raises(OtpError) as e:
+                await engine.resend(db, await engine.get(db, cid), "sms")
+        assert e.value.code == "sms_not_allowed"
+        env.clock.advance(engine.SMS_AFTER_DELIVERED_SECONDS + 1)
+        assert (await _view(env, cid))["can_request_sms"] is True
+        async with env.factory() as db:
+            await engine.resend(db, await engine.get(db, cid, lock=True), "sms")
+            await db.commit()
+        await drain(env)
+        assert len(env.sms.sent) == 1 and env.sms.sent[0]["to"] == PHONE
+        assert env.sms.sent[0]["code"] == env.wa.sent[0]["code"]          # the same code
+        assert (await _view(env, cid))["can_request_sms"] is False       # one only
+        async with env.factory() as db:
+            ch, _payload, _phone = await engine.verify(db, cid, env.sms.sent[0]["code"], purposes={"partner_signup"})
+            await db.commit()
+        assert (await _get(env, cid)).status == "verified"
+
+    async def test_read_on_whatsapp_never_sms(self, env):
+        cid = await _start(env)
+        await drain(env)
+        await _wa_status(env, (await _get(env, cid)).wa_message_id, "read")
+        env.clock.advance(120)
         assert (await _view(env, cid))["can_request_sms"] is False
 
     async def test_code_is_hashed_not_stored_plain(self, env):
