@@ -1920,6 +1920,20 @@ const List<HelpEntry> kHelpBusiness = [
     en: 'Prints a test page to check the printer works.',
   ),
   HelpEntry(
+    id: 'b.print.defaults',
+    keys: ['printDefaults', 'printDefaultsSave', 'printDefaultsFollow'],
+    icon: Icons.tune_rounded,
+    ar: 'تحفظ الطابعة والمقاس واللون وعدد النسخ كإعدادات افتراضية، وتشغّل أو توقف الطباعة المباشرة بعد إصدار الفاتورة.',
+    en: 'Saves the printer, size, colour and copies as defaults, and turns direct printing after issuing an invoice on or off.',
+  ),
+  HelpEntry(
+    id: 'b.print.direct',
+    keys: ['printDirect'],
+    icon: Icons.bolt_rounded,
+    ar: 'وهي شغالة: زر الطباعة بعد إصدار الفاتورة يطبع فوراً بالإعدادات الافتراضية. وقّفها لو تبغى تدخل مركز الطباعة كل مرة.',
+    en: 'When on, the print button after issuing an invoice prints at once with the default settings. Turn it off to open the print centre every time.',
+  ),
+  HelpEntry(
     id: 'b.print.now',
     keys: ['printNow'],
     icon: Icons.print_rounded,

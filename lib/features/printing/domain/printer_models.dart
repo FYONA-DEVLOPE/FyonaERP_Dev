@@ -226,6 +226,21 @@ class PrintPrefs {
       );
 }
 
+/// The default print settings of a branch on this device (owner 24-12-2026).
+///
+/// Until the user sets them himself ([byUser] false) they ARE the settings
+/// of the last print. [direct] — on unless he turns it off — makes the print
+/// button of the «invoice issued» window print at once with these settings.
+class PrintDefaults {
+  final PrintPrefs prefs;
+  final bool direct;
+  final bool byUser;
+  const PrintDefaults({this.prefs = const PrintPrefs(), this.direct = true, this.byUser = false});
+
+  /// Can the «invoice issued» window print without opening the print centre?
+  bool get ready => direct && prefs.printer != null;
+}
+
 /// Stage of a print job, in order.
 enum PrintStage { preparing, connecting, sending, finishing, done, failed }
 

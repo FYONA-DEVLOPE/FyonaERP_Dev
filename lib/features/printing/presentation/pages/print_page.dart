@@ -57,6 +57,7 @@ class _InvoicePrintPageState extends ConsumerState<InvoicePrintPage> {
   int _copies = 1;
   bool _autoCut = true;
   bool _color = true;
+  PrintDefaults _defaults = const PrintDefaults();
   bool _loadingPrefs = true;
   bool _scanning = false;
 
@@ -86,10 +87,13 @@ class _InvoicePrintPageState extends ConsumerState<InvoicePrintPage> {
 
   Future<void> _init() async {
     final service = ref.read(printServiceProvider);
-    final prefs = await service.loadPrefs();
+    final defaults = await service.loadDefaults();
+    // His own defaults open the centre; without them, the last print does.
+    final prefs = defaults.byUser ? defaults.prefs : await service.loadPrefs();
     final saved = await service.savedPrinters();
     if (!mounted) return;
     setState(() {
+      _defaults = defaults;
       _paper = prefs.paper;
       _copies = prefs.copies;
       _autoCut = prefs.autoCut;
@@ -142,6 +146,108 @@ class _InvoicePrintPageState extends ConsumerState<InvoicePrintPage> {
   void _persist() {
     ref.read(printServiceProvider).savePrefs(PrintPrefs(
         printer: _selected, paper: _paper, copies: _copies, autoCut: _autoCut, color: _color));
+  }
+
+  // ── Default settings (owner 24-12-2026) ──
+
+  Future<void> _openDefaults() async {
+    final l10n = AppLocalizations.of(context);
+    final service = ref.read(printServiceProvider);
+    await showFyDialog<void>(
+      context: context,
+      builder: (c) => StatefulBuilder(builder: (c, set) {
+        final d = _defaults;
+        final shown = d.byUser ? d.prefs : PrintPrefs(printer: _selected, paper: _paper, copies: _copies, autoCut: _autoCut, color: _color);
+        Future<void> save(PrintDefaults next) async {
+          await service.saveDefaults(next);
+          final fresh = await service.loadDefaults();
+          if (!mounted) return;
+          setState(() => _defaults = fresh);
+          set(() {});
+        }
+
+        Widget line(IconData icon, String label, String value) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(children: [
+                Icon(icon, size: 18, color: AppColors.primary),
+                const SizedBox(width: 8),
+                Text(label, style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 12.5), fontWeight: FontWeight.w700, color: AppColors.textSecondary)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(value,
+                      textAlign: TextAlign.end,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 13), fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+                ),
+              ]),
+            );
+
+        return AlertDialog(
+          backgroundColor: AppColors.surface,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+          title: Text(l10n.translate('printDefaults'),
+              style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 16), fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text(l10n.translate(d.byUser ? 'printDefaultsMine' : 'printDefaultsAuto'),
+                    style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 12), height: 1.5, color: AppColors.textSecondary)),
+                const SizedBox(height: 8),
+                line(Icons.print_rounded, l10n.translate('printDefaultPrinter'), shown.printer?.name ?? l10n.translate('printDefaultNone')),
+                line(shown.paper.icon, l10n.translate('printPaperSize'), l10n.translate(shown.paper.labelKey)),
+                if (!shown.paper.isThermal)
+                  line(Icons.palette_outlined, l10n.translate('printColorTitle'), l10n.translate(shown.color ? 'printColor' : 'printMono')),
+                line(Icons.copy_all_rounded, l10n.translate('printCopies'), '${shown.copies}'),
+                const Divider(height: 22),
+                SwitchListTile.adaptive(
+                  key: const Key('print_direct'),
+                  contentPadding: EdgeInsets.zero,
+                  activeThumbColor: AppColors.primary,
+                  value: d.direct,
+                  onChanged: (v) => save(PrintDefaults(prefs: d.prefs, direct: v, byUser: d.byUser)),
+                  title: Text(l10n.translate('printDirect'),
+                      style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 13.5), fontWeight: FontWeight.w800, color: AppColors.textPrimary)),
+                  subtitle: Text(l10n.translate(d.direct ? 'printDirectOn' : 'printDirectOff'),
+                      style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 11.5), height: 1.45, color: AppColors.textSecondary)),
+                ),
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  key: const Key('print_defaults_save'),
+                  onPressed: _selected == null
+                      ? null
+                      : () => save(PrintDefaults(
+                          direct: d.direct,
+                          byUser: true,
+                          prefs: PrintPrefs(printer: _selected, paper: _paper, copies: _copies, autoCut: _autoCut, color: _color))),
+                  style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.primary, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                  icon: const Icon(Icons.check_rounded, size: 18),
+                  label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(l10n.translate('printDefaultsSave'),
+                          style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 13), fontWeight: FontWeight.w800))),
+                ),
+                if (d.byUser)
+                  TextButton(
+                    key: const Key('print_defaults_follow'),
+                    onPressed: () => save(PrintDefaults(direct: d.direct)),
+                    child: Text(l10n.translate('printDefaultsFollow'),
+                        style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 12.5), fontWeight: FontWeight.w700, color: AppColors.textSecondary)),
+                  ),
+              ]),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(c),
+              child: Text(l10n.translate('close'), style: const TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w800, color: AppColors.primary)),
+            ),
+          ],
+        );
+      }),
+    );
   }
 
   String _templateId() => '${widget.isReturn ? 'return_' : ''}${_paper.templateId}';
@@ -395,6 +501,20 @@ class _InvoicePrintPageState extends ConsumerState<InvoicePrintPage> {
                   fontWeight: FontWeight.w800,
                   color: AppColors.textPrimary)),
         ]),
+        actions: [
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: 8),
+            child: TextButton.icon(
+              key: const Key('print_defaults'),
+              onPressed: _loadingPrefs ? null : _openDefaults,
+              style: TextButton.styleFrom(foregroundColor: AppColors.primary, padding: const EdgeInsets.symmetric(horizontal: 8)),
+              icon: const Icon(Icons.tune_rounded, size: 18),
+              label: Text(l10n.translate('printDefaults'),
+                  maxLines: 1,
+                  style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 12), fontWeight: FontWeight.w800)),
+            ),
+          ),
+        ],
       ),
       body: _loadingPrefs
           ? const Center(child: CircularProgressIndicator())

@@ -26,6 +26,8 @@ class PrintService {
 
   Future<PrintPrefs> loadPrefs() => store.load();
   Future<void> savePrefs(PrintPrefs prefs) => store.save(prefs);
+  Future<PrintDefaults> loadDefaults() => store.defaults();
+  Future<void> saveDefaults(PrintDefaults d) => store.saveDefaults(d);
   Future<List<PrinterDevice>> savedPrinters() => store.saved();
   Future<void> forget(String id) => store.forget(id);
 

@@ -26,6 +26,7 @@ class PrinterStore {
   /// branch that has none of its own yet starts from them. The printer
   /// itself stays per branch.
   static const _kLastUsed = 'print_last_settings_v1';
+  static String _kUser(String scope) => 'print_user_defaults_v1:$scope';
 
   // Older single-printer keys (one printer for the whole device).
   static const _kOldPrinter = 'biz_print_printer';
@@ -144,6 +145,50 @@ class PrinterStore {
           'color': prefs.color,
         }));
     if (prefs.printer != null) await remember(prefs.printer!);
+  }
+
+  static Map<String, dynamic> _json(PrintPrefs prefs) => {
+        if (prefs.printer != null) 'printer': prefs.printer!.toJson(),
+        'paper': prefs.paper.name,
+        'copies': prefs.copies,
+        'autoCut': prefs.autoCut,
+        'color': prefs.color,
+      };
+
+  /// The default settings: the user's own when he saved them, otherwise
+  /// the settings of the last print.
+  Future<PrintDefaults> defaults() async {
+    final p = await SharedPreferences.getInstance();
+    final raw = p.getString(_kUser(_scope()));
+    var direct = true;
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final j = Map<String, dynamic>.from(jsonDecode(raw) as Map);
+        direct = j['direct'] != false;
+        if (j['byUser'] == true) {
+          return PrintDefaults(
+            direct: direct,
+            byUser: true,
+            prefs: PrintPrefs(
+              printer: j['printer'] is Map ? PrinterDevice.fromJson(Map<String, dynamic>.from(j['printer'] as Map)) : null,
+              paper: PrintPaper.values.firstWhere((x) => x.name == j['paper'], orElse: () => PrintPaper.thermal80),
+              copies: (j['copies'] as num?)?.toInt().clamp(1, 999) ?? 1,
+              autoCut: j['autoCut'] != false,
+              color: j['color'] != false,
+            ),
+          );
+        }
+      } catch (_) {}
+    }
+    return PrintDefaults(prefs: await load(), direct: direct);
+  }
+
+  /// [byUser] false keeps only the direct switch: the settings go back to
+  /// following the last print.
+  Future<void> saveDefaults(PrintDefaults d) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_kUser(_scope()), jsonEncode({'direct': d.direct, 'byUser': d.byUser, if (d.byUser) ..._json(d.prefs)}));
+    if (d.byUser && d.prefs.printer != null) await remember(d.prefs.printer!);
   }
 
   PrintPrefs _legacy(SharedPreferences p) {

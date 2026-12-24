@@ -13,6 +13,7 @@ import '../../../../shared/widgets/invoice_success_mark.dart';
 import '../../../invoices/data/invoice_design_models.dart';
 import '../../../invoices/presentation/pdf/invoice_pdf.dart';
 import '../../../invoices/presentation/providers/invoice_design_provider.dart';
+import '../../../printing/presentation/direct_print.dart';
 import '../../../printing/presentation/pages/print_page.dart';
 import '../../../core_business/data/local_directory/directory_pilot.dart';
 import '../providers/returns_providers.dart';
@@ -105,6 +106,14 @@ class _ReturnSuccessDialogState extends ConsumerState<ReturnSuccessDialog> {
   Future<void> _openPrint() async {
     final r = await _detail();
     if (r == null || !mounted) return;
+    final direct = await DirectPrint.ready(ref);
+    if (!mounted) return;
+    if (direct != null) {
+      DirectPrint.start(context, direct, invoice: _printMap(r), isPurchase: !widget.isSale, isReturn: true, localPresets: _localPresets);
+      Navigator.pop(context);
+      context.go(RouteNames.dashboard);
+      return;
+    }
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => InvoicePrintPage(
