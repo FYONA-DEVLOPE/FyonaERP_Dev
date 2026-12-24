@@ -137,8 +137,14 @@ abstract final class SaraDeviceLoop {
       }
     }
 
-    if (encode(result).length <= limit) return result;
-    final copy = _strip(result) as Map<String, dynamic>;
+    // Long lists are cut by count first, without measuring anything: a big
+    // ledger used to be turned to text again and again on the screen's own
+    // thread until it fitted, and the app stood still (24-12, «FYONA ERP
+    // isn't responding» on sending to Sara).
+    final long = _long(result, rowCap);
+    if (!long && encode(result).length <= limit) return result;
+    final copy = _cap(_strip(result), rowCap) as Map<String, dynamic>;
+    if (long && encode(copy).length <= limit) return copy;
     for (var pass = 0; pass < 40 && encode(copy).length > limit; pass++) {
       final target = _largestList(copy, encode);
       if (target == null) break;
@@ -161,6 +167,39 @@ abstract final class SaraDeviceLoop {
       };
     }
     return copy;
+  }
+
+  /// No list Sara reads in one round is longer than this many rows.
+  static const rowCap = 120;
+
+  static bool _long(Object? value, int rows) {
+    if (value is Map) return value.values.any((v) => _long(v, rows));
+    if (value is List) return value.length > rows || value.any((v) => _long(v, rows));
+    return false;
+  }
+
+  static Object? _cap(Object? value, int rows) {
+    if (value is Map<String, dynamic>) {
+      final notes = <String, dynamic>{};
+      for (final entry in value.entries.toList()) {
+        final v = entry.value;
+        if (v is List && v.length > rows) {
+          notes['${entry.key}_coverage'] = {
+            'shown': rows,
+            'total': v.length,
+            'note': 'partial: only the first $rows of ${v.length} rows are included. '
+                'Say so, or ask with filters (search, branch, period, per_page).',
+          };
+          value[entry.key] = [for (final item in v.take(rows)) _cap(item, rows)];
+        } else {
+          value[entry.key] = _cap(v, rows);
+        }
+      }
+      value.addAll(notes);
+      return value;
+    }
+    if (value is List) return [for (final item in value) _cap(item, rows)];
+    return value;
   }
 
   static Object? _strip(Object? value) {

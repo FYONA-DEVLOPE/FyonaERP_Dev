@@ -168,3 +168,41 @@ def test_debt_direction_said_is_never_asked():
     assert note and 'payable' in note
     assert 'receivable' in F.review('سجلي دين لي عند خالد 200', 'اتجاه الدين؟', 'personal')
     assert F.review('سجلي دين 500', 'وش نوع الدين؟ دين عليك ولا لك؟', 'personal') is None
+
+
+# Owner 24-12-2026: «ما هي العملة التي تريدها للحساب؟» came back although he
+# had answered, and «جيب وعملة قديم ورصيد 20000 توفير» was not read as the
+# whole form.
+def test_a_question_already_answered_is_caught():
+    talk = [
+        {'role': 'user', 'content': 'افتح حساب بنك'},
+        {'role': 'assistant', 'content': 'ما هي العملة التي تريدها للحساب؟'},
+        {'role': 'user', 'content': 'قديم'},
+    ]
+    assert F.asked_again(talk, 'ما هي العملة التي تريدها للحساب؟')
+    assert F.asked_again(talk, 'ما العملة التي تريدها لهذا الحساب؟')
+    assert F.review('قديم', 'ما هي العملة التي تريدها للحساب؟', 'business', '', talk) == F.REPEAT_NOTE
+    # the next field is a new question, and a long answer is not a question
+    assert not F.asked_again(talk, 'كم الرصيد الافتتاحي؟')
+    assert F.review('قديم', 'كم الرصيد الافتتاحي؟', 'business', '', talk) is None
+    # asked once and not yet answered: nothing to catch
+    assert not F.asked_again(talk[:2], 'ما هي العملة التي تريدها للحساب؟')
+
+
+def test_the_rules_teach_unordered_answers_and_spoken_words():
+    for section in ('personal', 'business'):
+        ar = F.rules(section, 'ar')
+        assert 'جيب وعملة قديم ورصيد 20000 توفير' in ar and 'YER_OLD' in ar and 'لا ترسل السؤال نفسه مرتين' in ar
+        assert 'Never send the same question twice' in F.rules(section, 'en')
+
+
+def test_an_answer_to_her_question_is_read_with_thought():
+    from app.domain.services import sara_model
+    asked = [{'role': 'system', 'content': 's'}, {'role': 'user', 'content': 'افتح حساب'},
+             {'role': 'assistant', 'content': 'ما اسم البنك؟'}, {'role': 'user', 'content': 'جيب'}]
+    assert sara_model.options('جيب', asked)['extra_body']['thinking']['type'] == 'enabled'
+    # a later round of the same turn (her tool call has no text) keeps thinking
+    later = asked + [{'role': 'assistant', 'content': None, 'tool_calls': [{}]}, {'role': 'tool', 'content': '{}'}]
+    assert sara_model.options('جيب', later)['extra_body']['thinking']['type'] == 'enabled'
+    assert sara_model.options('رصيد 20000', [])['extra_body']['thinking']['type'] == 'enabled'
+    assert sara_model.options('مرحبا', [{'role': 'user', 'content': 'مرحبا'}])['extra_body']['thinking']['type'] == 'disabled'

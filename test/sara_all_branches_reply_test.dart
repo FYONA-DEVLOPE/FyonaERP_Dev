@@ -78,7 +78,7 @@ void main() {
       expect(r.containsKey('success'), isTrue, reason: route);
     }
     final banks = await BusinessDeviceRouter.handle(container.read, method: 'GET', path: '/banking/accounts');
-    expect(banks['success'], isTrue);
+    expect(banks['success'], isTrue, reason: '$banks');
   });
 
   group('device loop always ends with a reply', () {

@@ -2977,7 +2977,7 @@ class SaraAgentService:
                 resp = await client.chat.completions.create(
                     messages=messages,
                     tools=personal_tools,
-                    **options(query),
+                    **options(query, messages),
                 )
 
                 assistant_msg = resp.choices[0].message
@@ -2987,7 +2987,7 @@ class SaraAgentService:
                 if not assistant_msg.tool_calls:
                     from app.domain.services import sara_forms
                     correction = None if form_retry or _round + 1 >= self.MAX_ROUNDS else sara_forms.review(
-                        query, assistant_msg.content, 'personal', ' '.join(str(m.get('content') or '') for m in messages if m.get('role') == 'user'))
+                        query, assistant_msg.content, 'personal', ' '.join(str(m.get('content') or '') for m in messages if m.get('role') == 'user'), messages)
                     if correction:
                         # A field no screen of the app has, or a split that
                         # does not add up (owner 23-12): redone once.

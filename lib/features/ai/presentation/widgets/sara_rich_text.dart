@@ -168,7 +168,9 @@ List<InlineSpan> _inline(String text, TextStyle style) {
     if (parts[i].isEmpty) continue;
     // An unpaired mark leaves the text as it is.
     final bold = i.isOdd && i < parts.length - 1;
-    spans.add(TextSpan(text: parts[i], style: bold ? style.copyWith(fontWeight: FontWeight.w800) : null));
+    spans.add(TextSpan(text: parts[i], style: bold
+        ? style.copyWith(fontWeight: FontWeight.w800, color: style.color?.withAlpha(255))
+        : null));
   }
   return spans;
 }
@@ -193,22 +195,24 @@ class SaraRichText extends StatelessWidget {
       switch (b) {
         case SaraTitle(:final text):
           children.add(Padding(
-            padding: EdgeInsets.only(top: first ? 0 : 10, bottom: 4),
+            // A heading the eye finds at once, in both themes: Sara's tone,
+            // heavier and a step larger, with air above it.
+            padding: EdgeInsets.only(top: first ? 0 : 14, bottom: 5),
             child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-              Container(width: 3, height: 15, decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(2))),
-              const SizedBox(width: 7),
+              Container(width: 3.5, height: 17, decoration: BoxDecoration(color: accent, borderRadius: BorderRadius.circular(2))),
+              const SizedBox(width: 8),
               Expanded(child: Text(text, textDirection: direction,
-                  style: style.copyWith(fontWeight: FontWeight.w800, fontSize: (style.fontSize ?? 14.5) + .5, height: 1.5))),
+                  style: style.copyWith(color: accent, fontWeight: FontWeight.w800, fontSize: (style.fontSize ?? 14.5) + 1.5, height: 1.45))),
             ]),
           ));
         case SaraParagraph(:final text):
           children.add(Padding(
-            padding: EdgeInsets.only(top: first ? 0 : 4),
+            padding: EdgeInsets.only(top: first ? 0 : 7),
             child: Text.rich(TextSpan(children: _inline(text, style)), textDirection: direction, style: style),
           ));
         case SaraPoint(:final text, :final number):
           children.add(Padding(
-            padding: EdgeInsets.only(top: first ? 0 : 3),
+            padding: EdgeInsets.only(top: first ? 0 : 6),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               SizedBox(width: number == null ? 14 : 20, child: Padding(
                 padding: EdgeInsets.only(top: number == null ? (style.fontSize ?? 14.5) * .62 : 0),

@@ -326,7 +326,7 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
             tools=TOOLS if not scope.all_mode else [t for t in TOOLS if t['function']['name'] not in ('prepare_operation', 'prepare_reconciliation')],
             **({'tool_choice': {'type': 'function', 'function': {'name': forced_tool}}} if forced_tool
                else {'tool_choice': 'required'} if force_tool and not scope.all_mode else {}),
-            **options(data.query))
+            **options(asked, messages))
         force_tool = False
         forced_tool = None
         message = response.choices[0].message
@@ -357,7 +357,7 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
             if wants_action and claims_ready and confirmation_retry:
                 return {'text': ('The operation has not been prepared yet. Please specify any missing details.' if language == 'en' else 'لم يتم تجهيز عملية قابلة للتنفيذ بعد. وضّح البيانات الناقصة لنراجعها.'),
                         'actions': actions, 'pending_tools': []}
-            correction = None if form_retry else sara_forms.review(asked, message.content, 'business', ' '.join(str(m.get('content') or '') for m in messages if m.get('role') == 'user'))
+            correction = None if form_retry else sara_forms.review(asked, message.content, 'business', ' '.join(str(m.get('content') or '') for m in messages if m.get('role') == 'user'), messages)
             if not correction and not form_retry and scope.all_mode \
                     and sara_forms.collects_in_all_branches(message.content):
                 correction = sara_forms.ALL_BRANCHES_NOTE

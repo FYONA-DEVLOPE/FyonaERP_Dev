@@ -162,7 +162,7 @@ class ExperienceMonitor {
     }
     // Something broke: do not wait a whole window to say so.
     if ((kind == 'exception' || kind == 'crash') && configured && _started && _soon == null) {
-      _soon = Timer(const Duration(seconds: 60), () {
+      _soon = Timer(Duration(seconds: kind == 'crash' ? 5 : 60), () {
         _soon = null;
         unawaited(flush());
       });
@@ -173,6 +173,20 @@ class ExperienceMonitor {
   /// may quote what the user was working on.
   void error(Object e, StackTrace? st, {bool screenLost = false}) {
     if (_off) return;
+    // A widget that fails on every frame must cost nothing here: turning
+    // each stack into text held the screen's own thread until Android
+    // declared the app not responding (24-12). A few per second are
+    // described; the rest of the burst is only counted.
+    final at = _clock();
+    if (_burstAt != null && at.difference(_burstAt!).inMilliseconds < 1000) {
+      if (++_burst > 3) {
+        _lastError?.count++;
+        return;
+      }
+    } else {
+      _burstAt = at;
+      _burst = 1;
+    }
     final lines = (st?.toString() ?? '').split('\n').where((l) => l.trim().isNotEmpty).take(12).toList();
     String? file, func;
     int? line;
@@ -192,7 +206,12 @@ class ExperienceMonitor {
         file: file,
         line: line,
         func: func);
+    _lastError = _problems['${screenLost ? 'crash' : 'exception'}|$_screen|${file == null ? '' : '${file.split('/').last}:$line'}'];
   }
+
+  DateTime? _burstAt;
+  int _burst = 0;
+  _Problem? _lastError;
 
   /// A request the server failed to answer (5xx). [path] is reduced to its
   /// shape: every number or id in it becomes `:id`.

@@ -120,6 +120,33 @@ class ChatPersistence {
   ChatPersistence._();
   static final ChatPersistence instance = ChatPersistence._();
 
+  /// Turns Sara is still answering, by conversation. The request belongs to
+  /// the app, not to the chat screen (owner 24-12): the user may leave and
+  /// come back — the screen that opens meanwhile shows her as working and
+  /// receives the reply the moment it is written here.
+  static final Map<String, int> _working = {};
+  final StreamController<String> _changes = StreamController<String>.broadcast();
+
+  /// A conversation key each time a reply was written while its screen was
+  /// closed, or its last running turn ended.
+  Stream<String> get changes => _changes.stream;
+
+  bool working(String conversation) => (_working[conversation] ?? 0) > 0;
+
+  void begin(String conversation) => _working[conversation] = (_working[conversation] ?? 0) + 1;
+
+  /// [announce]: the turn's own screen is closed, so whoever shows the
+  /// conversation now must read it again.
+  void end(String conversation, {bool announce = true}) {
+    final left = (_working[conversation] ?? 0) - 1;
+    if (left > 0) {
+      _working[conversation] = left;
+    } else {
+      _working.remove(conversation);
+    }
+    if (announce) _changes.add(conversation);
+  }
+
   // Per-user mutex for concurrent append/save (prevents lost updates)
   static final Map<String, Completer<void>> _locks = {};
 
@@ -234,6 +261,7 @@ class ChatPersistence {
         final trimmed = deduped.length > _maxMessages ? deduped.sublist(deduped.length - _maxMessages) : deduped;
         await file.writeAsString(jsonEncode(trimmed.map((m) => m.toJson()).toList()));
         ok = true;
+        _changes.add(userId);
       } catch (e) {
         debugPrint('ChatPersistence.appendMessage error: $e');
         ok = false;

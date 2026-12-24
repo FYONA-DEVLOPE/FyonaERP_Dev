@@ -166,6 +166,11 @@ async def lifespan(app: FastAPI):
     from app.core import online_presence as _online_presence
     _online_presence.task = asyncio.create_task(_online_presence.loop(async_session_factory))
     initialize_firebase()
+    # Sara's catalog of screens is built from the API description. Building
+    # it took seconds and used to happen inside the first Sara request of
+    # each worker, holding every other request meanwhile (24-12: «Timeout
+    # (0:00:03)» dumps after each deploy). Built once here, off the loop.
+    asyncio.create_task(asyncio.to_thread(app.openapi))
     try:
         async with async_session_factory() as session:
             added = await ensure_system_role_permissions(session)

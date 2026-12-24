@@ -108,6 +108,7 @@ B_REPORT = {'currency': 'SAR', 'sales_total': '21400.00', 'purchases_total': '16
             'top_products': [{'name': 'حليب طويل الأجل', 'quantity': 410, 'revenue': '2460.00'},
                              {'name': 'أرز بسمتي 5 كجم', 'quantity': 96, 'revenue': '3648.00'},
                              {'name': 'زيت دوار الشمس 1.5 لتر', 'quantity': 22, 'revenue': '374.00'}]}
+B_ENABLED = ['SAR']
 B_ROUTES = [
     'GET /banking/accounts', 'GET /banking/accounts/{id}', 'POST /banking/accounts', 'PUT /banking/accounts/{id}',
     'POST /banking/accounts/{id}/deposit', 'POST /banking/accounts/{id}/withdraw', 'POST /banking/transfer',
@@ -132,7 +133,7 @@ def business_phone(call: dict) -> dict:
         '/categories': [{'id': '66666666-6666-4666-8666-666666666661', 'name': 'مواد غذائية'}],
         '/employees': [], '/invoices': {'items': [], 'total': 0},
         '/business-reports/home': B_REPORT,
-        '/business/enabled-currencies': {'enabled': ['SAR'], 'base': 'SAR'},
+        '/business/enabled-currencies': {'enabled': B_ENABLED, 'base': B_ENABLED[0]},
         '/business/exchange-rate': {'rate': 1, 'from': 'SAR', 'to': 'SAR'},
     }.get(path)
     if data is None:
@@ -407,8 +408,74 @@ def all_branches(c, H, user_id, org_id):
     check('all branches: still reads and advises from the figures', not t['pending'] and any(x in t['text'] for x in ('21,400', '21400', '2,200', '2200', '4,200')), t['text'][:300])
 
 
+def asks_currency(text):
+    """A question FOR the currency (naming the known one back is fine)."""
+    import re
+    return bool(re.search(r'(?:بأي|باي|أي|اي|ما|ما هي|وش|ايش)\s+(?:هي\s+)?(?:ال)?عمل', text))
+
+
+def messy(c, H):
+    """The owner's screenshot (24-12): answers out of order, in his dialect,
+    several fields in one line — understood at once, nothing asked twice."""
+    print('\n════ كلام غير مرتب (كما يكتب التاجر) ════')
+    B_ENABLED[:] = ['YER_OLD', 'YER_NEW', 'SAR', 'USD']
+    ch = Chat(c, H, 'business')
+    t = ch.say('اريد اضيف بنك')
+    check('messy: asks the bank name first', 'اسم' in t['text'] and not t['pending'], t['text'][:200])
+    t = ch.say('ايش اسوي')
+    check('messy: «ايش اسوي» gets the same single question, in plain words', not t['pending'] and questions(t) <= 1 and len(t['text']) < 260, t['text'][:260])
+    t = ch.say('جيب وعملة قديم ورصيد 20000 توفير')
+    name, b = op(t, 'POST /banking/accounts')
+    check('messy: the owner\'s line → the bank is prepared at once', name == 'POST /banking/accounts' and 'جيب' in str(b.get('bank_name'))
+          and b.get('currency') == 'YER_OLD' and num(b.get('balance')) == 20000 and b.get('account_type') == 'savings',
+          t['text'][:200] + json.dumps(b, ensure_ascii=False))
+
+    ch = Chat(c, H, 'business')
+    t = ch.say('رصيد 5000 جاري بالدولار بنك الكريمي سجليه')
+    name, b = op(t, 'POST /banking/accounts')
+    check('messy: everything in one line, any order → prepared, no question', name == 'POST /banking/accounts' and 'الكريمي' in str(b.get('bank_name'))
+          and b.get('currency') == 'USD' and num(b.get('balance')) == 5000 and b.get('account_type') == 'checking',
+          t['text'][:200] + json.dumps(b, ensure_ascii=False))
+
+    ch = Chat(c, H, 'business')
+    ch.say('ضيفي بنك جديد')
+    t = ch.say('توفير والعملة سعودي')
+    check('messy: later fields given first → only the name is asked', 'اسم' in t['text'] and not asks_currency(t['text']) and not t['pending'] and questions(t) <= 1, t['text'][:200])
+    t = ch.say('العمقي')
+    check('messy: then only the opening balance (currency and type are known)', 'رصيد' in t['text'] and not asks_currency(t['text']) and not t['pending'] and questions(t) <= 1, t['text'][:200])
+    t = ch.say('ما فيه')
+    name, b = op(t, 'POST /banking/accounts')
+    check('messy: «ما فيه» = zero → prepared with what was said earlier', name == 'POST /banking/accounts' and 'العمقي' in str(b.get('bank_name'))
+          and b.get('currency') == 'SAR' and num(b.get('balance')) == 0 and b.get('account_type') == 'savings',
+          t['text'][:200] + json.dumps(b, ensure_ascii=False))
+
+    ch = Chat(c, H, 'business')
+    t = ch.say('ضيفي عميل رقمه 777123456 اسمه محمد علي')
+    name, b = op(t, 'POST /customers')
+    check('messy: customer, number before name → prepared', name == 'POST /customers' and 'محمد' in str(b.get('name')) and '777123456' in str(b.get('phone')),
+          t['text'][:200] + json.dumps(b, ensure_ascii=False))
+
+    ch = Chat(c, H, 'business')
+    ch.say('اضيفي بنك')
+    ch.say('الكريمي')
+    t = ch.say('جديد')
+    check('messy: «جديد» is the Aden rial, the next question is the balance', 'رصيد' in t['text'] and not t['pending'] and questions(t) <= 1, t['text'][:200])
+    t = ch.say('قلت لك الكريمي جديد، الرصيد 100 الف جاري')
+    name, b = op(t, 'POST /banking/accounts')
+    check('messy: a repeated, annoyed answer → prepared, never the first question again', name == 'POST /banking/accounts'
+          and b.get('currency') == 'YER_NEW' and num(b.get('balance')) == 100000 and b.get('account_type') == 'checking',
+          t['text'][:200] + json.dumps(b, ensure_ascii=False))
+
+    ch = Chat(c, H, 'personal')
+    t = ch.say('سجلي بنك توفير اسمه الكريمي فيه 300 الف قديم')
+    name, p = op(t, 'create_bank_account')
+    check('messy: personal, one line in dialect → prepared', name == 'create_bank_account' and p.get('currency') == 'YER_OLD'
+          and num(p.get('opening_balance')) == 300000 and p.get('account_type') == 'savings', t['text'][:200] + json.dumps(p, ensure_ascii=False))
+    B_ENABLED[:] = ['SAR']
+
+
 def main() -> int:
-    which = set(sys.argv[1:]) or {'personal', 'business', 'advice', 'all'}
+    which = set(sys.argv[1:]) or {'personal', 'business', 'advice', 'all', 'messy'}
     rows = sql("SELECT u.id, u.organization_id FROM users u WHERE u.role='owner' AND u.status='active' "
                "AND (u.tokens_valid_after IS NULL OR u.tokens_valid_after < now() - interval '1 minute') "
                "AND EXISTS (SELECT 1 FROM user_sessions us WHERE us.user_id=u.id AND us.is_active) "
@@ -433,6 +500,8 @@ def main() -> int:
             advice(c, H)
         if 'business' in which:
             business(c, H)
+        if 'messy' in which:
+            messy(c, H)
         if 'all' in which:
             all_branches(c, H, user_id, org_id)
     return E.summary()

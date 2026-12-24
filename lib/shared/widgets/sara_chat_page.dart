@@ -157,13 +157,13 @@ String? saraRouteLinkLabel(String route, {required bool arabic}) {
   return null;
 }
 
+/// Sara's reply as it is stored and drawn. Titles (`## `), bold (`**`),
+/// points, tables and drawings are her layout and stay (24-12: stripping
+/// them here left every reply as one grey block); only single-star italics,
+/// which the bubble does not draw, lose their stars.
 String _cleanMarkdown(String text) {
   return text
-    .replaceAll(RegExp(r'^###?\s*', multiLine: true), '')
-    .replaceAllMapped(RegExp(r'\*\*(.*?)\*\*'), (m) => m[1]!)
-    .replaceAllMapped(RegExp(r'\*(.*?)\*'), (m) => m[1]!)
-    .replaceAll(RegExp(r'^\s*[-*]\s', multiLine: true), '• ')
-    .replaceAll(RegExp(r'#+'), '')
+    .replaceAllMapped(RegExp(r'(?<![*\w])\*(?=[^\s*])([^*\n]+?)(?<=[^\s*])\*(?![*\w])'), (m) => m[1]!)
     .trim();
 }
 
@@ -283,6 +283,12 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
   final _audioPlayer = AudioPlayer();
   bool _busyFlag = false;
 
+  /// Turns this screen itself started and that are still running; replies
+  /// written by an earlier screen of the same conversation are read from
+  /// the store only while this is zero.
+  int _ownTurns = 0;
+  StreamSubscription<String>? _storeSub;
+
   /// A message sent while Sara is still answering is never dropped: it
   /// waits here and goes out the moment she is free.
   String? _queuedText;
@@ -361,6 +367,7 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
     WidgetsBinding.instance.addPostFrameCallback((_) => _gateConsent());
     _inputTransitionCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 300));
     _loadMessages();
+    _storeSub = ChatPersistence.instance.changes.listen(_storeChanged);
     _scrollCtrl.addListener(() {
       final max = _scrollCtrl.position.maxScrollExtent;
       final current = _scrollCtrl.position.pixels;
@@ -409,6 +416,7 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
       NavBarBackdrop.color.value = null;
     });
     _netSub?.cancel();
+    _storeSub?.cancel();
     _composerFocus.removeListener(_ambientFocusChanged);
     _composerFocus.dispose();
     _ambient.dispose();
@@ -597,6 +605,10 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
           }
         }
         _messagesLoaded = true;
+        if (_ownTurns == 0 && ChatPersistence.instance.working(key)) {
+          _busyFlag = true;
+          _assistantStatus = AssistantStatus.thinking;
+        }
       });
       _refreshWelcomeIfPersisted();
       _migratePersistedMedia();
@@ -607,7 +619,27 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
     }
   }
 
+  /// A reply was written for this conversation by a turn whose screen was
+  /// closed (the user left and came back), or that turn ended: show it now.
+  Future<void> _storeChanged(String key) async {
+    if (!mounted || _ownTurns > 0 || key != _conversationKey(_getUserId())) return;
+    final stillWorking = ChatPersistence.instance.working(key);
+    _messagesLoaded = false;
+    await _loadMessages();
+    if (!mounted) return;
+    setState(() {
+      _assistantStatus = stillWorking ? AssistantStatus.thinking : AssistantStatus.connected;
+      _busy = stillWorking;
+    });
+    if (!stillWorking) unawaited(_sounds.play(SaraSound.reply));
+    _scrollDown();
+  }
+
   Future<void> _saveMessages() async {
+    // A closed screen holds an old copy of the conversation: writing it
+    // would undo what the screen opened after it has shown and saved
+    // (24-12: «الجواب تغيّر بعد الرجوع»). Away, replies are appended only.
+    if (!mounted) return;
     final userId = _getUserId();
     final key = _conversationKey(userId);
     final conversationId = key;
@@ -1240,10 +1272,16 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
 
   Future<void> _sendBusiness(String message, {required int visualGeneration}) async {
     var effectGeneration = visualGeneration;
-    final api = ref.read(aiServiceProvider);
-    final network = ref.read(apiClientProvider);
+    // The turn belongs to the app, not to this screen (owner 24-12): the
+    // container outlives the page, so Sara's reads and her reply go on when
+    // the user leaves the chat; `ref` dies with dispose.
+    final read = ProviderScope.containerOf(context, listen: false).read;
+    final api = read(aiServiceProvider);
+    final network = read(apiClientProvider);
     final scope = BranchScope.token;
     final saveKey = _conversationKey(_getUserId());
+    _ownTurns++;
+    ChatPersistence.instance.begin(saveKey);
     final audio = _audioPath;
     final image = _pendingImage?.path;
     final query = message;
@@ -1263,13 +1301,13 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
     await _saveMessages();
     _scrollDown();
     try {
-      if (!mounted || BranchScope.token != scope) return;
+      if (BranchScope.token != scope) return;
       // Device-ledger branch: Sara's reads and operations are answered by
       // this phone (same APIs as the buttons), never by the server.
-      final deviceRoutes = ref.read(localCommerceBridgeProvider).active
+      final deviceRoutes = read(localCommerceBridgeProvider).active
           ? BusinessDeviceRouter.supportedRoutes
           // «جميع الفروع» on the device: every branch's data, reads only.
-          : ref.read(businessAllBranchesProvider) != null
+          : read(businessAllBranchesProvider) != null
           ? BusinessDeviceRouter.readRoutes
           : null;
       var response = audio != null || image != null
@@ -1286,14 +1324,14 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
         // branch's read can be slow and merged answers are large).
         final finished = await BusinessDeviceLoop.run(response,
           arabic: language != 'en',
-          alive: () => mounted && BranchScope.token == scope,
+          alive: () => BranchScope.token == scope,
           onRound: (round) {
             if (mounted && round > 0) setState(() => _assistantStatus = AssistantStatus.thinking);
           },
-          handle: (call) => BusinessDeviceRouter.handle(ref.read,
+          handle: (call) => BusinessDeviceRouter.handle(read,
               method: '${call['method'] ?? 'GET'}', path: '${call['path'] ?? ''}',
               params: call['params'] is Map ? Map<String, dynamic>.from(call['params'] as Map) : null,
-              screen: ref),
+              screen: mounted ? ref : null),
           resume: (state, results) => api.continueBusiness(state: state, results: results,
               deviceRoutes: deviceRoutes, language: language, screenCatalog: catalog));
         if (finished == null) return;
@@ -1308,14 +1346,22 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
             'No complete answer arrived. Rephrase or narrow the question.'),
             actions: response.actions, userQuery: response.userQuery);
       }
-      _ambient.responseReady(visualGeneration);
       if (!mounted) {
+        // The user left the chat: the reply is written to the conversation
+        // exactly as the screen would show it, with its screen buttons.
+        final arabic = language != 'en';
+        final text = saraDisplayText(_cleanMarkdown(response.text), arabic: arabic);
+        final buttons = saraEnsureScreenAction(userQuery: response.userQuery ?? query, reply: text,
+            actions: response.actions, arabic: arabic, business: true);
         await ChatPersistence.instance.appendMessage(saveKey, ChatPersistMessage(
           id: 'sara_${DateTime.now().microsecondsSinceEpoch}',
-          text: '${response.text}${response.pendingTools.isNotEmpty ? '\nلم يتم التنفيذ؛ أعد طلب العملية لتأكيدها.' : ''}',
-          role: 'assistant', time: DateTime.now()));
+          text: '$text${response.pendingTools.isNotEmpty ? (arabic ? '\nلم يتم التنفيذ؛ أعد طلب العملية لتأكيدها.' : '\nNothing was executed; ask again to confirm it.') : ''}',
+          role: 'assistant', time: DateTime.now(),
+          routeLink: SaraActionDispatcher.resolveRouteFromActions(buttons),
+          actions: buttons.map((a) => {'type': a.type.name, 'params': a.params, 'label': a.label}).toList()));
         return;
       }
+      _ambient.responseReady(visualGeneration);
       // A response can only be applied to the originating branch conversation.
       if (BranchScope.token != scope) {
         _addAssistantMessage(_toolText('تغير الفرع أثناء الطلب. ارجع للفرع الأصلي وأعد الطلب.', 'The branch changed. Return to the original branch and retry.'));
@@ -1373,7 +1419,7 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
         final deviceCall = params['device_call'];
         if (deviceCall is Map) {
           // Confirmed by the user: executed on this phone, like the button.
-          outcome = await BusinessDeviceRouter.handle(ref.read,
+          outcome = await BusinessDeviceRouter.handle(read,
               method: '${deviceCall['method']}', path: '${deviceCall['path']}',
               params: deviceCall['params'] is Map ? Map<String, dynamic>.from(deviceCall['params'] as Map) : null,
               body: deviceCall['body'] is Map ? Map<String, dynamic>.from(deviceCall['body'] as Map) : null,
@@ -1393,15 +1439,29 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
         await _saveMessages();
       }
     } catch (error) {
-      _ambient.error(generation: effectGeneration);
-      _flashOutcome(false);
-      if (mounted) setState(() => _addAssistantMessage(_friendlyError(error, AppLocalizations.of(context))));
+      if (mounted) {
+        _ambient.error(generation: effectGeneration);
+        _flashOutcome(false);
+        setState(() => _addAssistantMessage(_friendlyError(error, AppLocalizations.of(context))));
+      } else {
+        // Never silence: away or not, the question gets an answer.
+        try {
+          await ChatPersistence.instance.appendMessage(saveKey, ChatPersistMessage(
+            id: 'err_${DateTime.now().microsecondsSinceEpoch}',
+            text: language == 'en'
+                ? 'Your request could not be completed — please send it again.'
+                : 'تعذر إكمال طلبك — أرسله مرة أخرى.',
+            role: 'assistant', time: DateTime.now()));
+        } catch (_) {}
+      }
     } finally {
+      _ownTurns--;
       if (mounted) {
         setState(() { _busy = false; _assistantStatus = AssistantStatus.connected; });
         await _saveMessages();
         _scrollDown();
       }
+      ChatPersistence.instance.end(saveKey, announce: !mounted);
     }
   }
 
@@ -1783,6 +1843,8 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
           personalDevice: personalDevice);
     }
 
+    _ownTurns++;
+    ChatPersistence.instance.begin(bgSaveKey);
     _doQuery().then((resp) async {
       _ambient.responseReady(visualGeneration);
       // Reveal the returned response immediately; no simulated thinking delay.
@@ -1974,6 +2036,9 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
       _busy = false;
       _saveMessages();
       _scrollDown();
+    }).whenComplete(() {
+      _ownTurns--;
+      ChatPersistence.instance.end(bgSaveKey, announce: !mounted);
     });
   }
 
@@ -4717,7 +4782,9 @@ class _AssistantBubble extends StatelessWidget {
                       SaraWordReveal(text: text, animate: animate, direction: msgDir,
                           onStart: onRevealStart, onProgress: onRevealProgress, onComplete: onRevealComplete,
                           style: TextStyle(fontFamily: 'Cairo', fontSize: 14.5, color: _saraText(context), height: 1.75)),
-                        if (routeLink != null) ...[
+                        // One way to the screen, not two: the link row only when
+                        // no button of the reply already opens a screen.
+                        if (routeLink != null && !actions.any((a) => a.type == SaraActionType.openScreen)) ...[
                           const SizedBox(height: 10),
                           // A real link: names the screen it opens and goes
                           // straight to its route (with the record's id).

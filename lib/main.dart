@@ -13,6 +13,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:collection/collection.dart' show DeepCollectionEquality;
 import 'package:flutter/material.dart';
+import 'core/diagnostics/error_fallback.dart';
 import 'core/diagnostics/exit_report.dart';
 import 'core/backup/backup_providers.dart';
 import 'core/media/media_api.dart';
@@ -245,41 +246,7 @@ Future<void> main() async {
   ErrorWidget.builder = (FlutterErrorDetails details) {
     StartupLogger.error('ERROR_WIDGET', details.exception, details.stack);
     ExperienceMonitor.I.error(details.exception, details.stack, screenLost: true);
-    // Guarded to never itself throw (no Directionality/MediaQuery/Theme
-    // dependency): a fallback that crashes would just be black again.
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Material(
-        color: const Color(0xFFF2F3F6),
-        child: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.error_outline,
-                    size: 42, color: Color(0xFFAB0B27)),
-                const SizedBox(height: 12),
-                const Text('تعذّر عرض هذه الشاشة، حاول مرة أخرى',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                        fontFamily: 'Cairo',
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: Color(0xFF142430))),
-                const SizedBox(height: 6),
-                Text('الرمز: ${details.exception.runtimeType}',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                        fontFamily: 'Cairo',
-                        fontSize: 11,
-                        color: Color(0xFF6B7280))),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
+    return fyErrorFallback(details);
   };
 
   // Locale: fast, bounded — never block startup.
@@ -487,10 +454,9 @@ class _AppWithSyncState extends ConsumerState<_AppWithSync>
       try { ref.read(mediaUploaderProvider); } catch (_) {}
       // Continuous encrypted backups (only for spaces the user turned on).
       try { ref.read(backupSchedulerProvider); } catch (_) {}
-      // A freeze / crash last time: offer the system report (real cause).
-      Future.delayed(const Duration(seconds: 4), () {
-        if (mounted) ExitReport.checkAndOffer(() => rootNavigatorKey.currentContext);
-      });
+      // A freeze / crash last time: its report goes to the monitoring
+      // centre by itself — the user is never asked (owner 24-12).
+      Future.delayed(const Duration(seconds: 4), () => unawaited(ExitReport.sendSilently()));
     });
   }
 

@@ -283,6 +283,9 @@ def rules(section: str, language: str = 'ar') -> str:
         "- Never ask for anything outside the form: no account number, IBAN, card number, branch of the bank, holder name, tax number, address or e-mail. They do not exist in the app.\n"
         "- A field the user skips («none», «zero») takes its default; do not insist.\n"
         "- Read from the app what the app already knows (accounts, products, customers, rates) instead of asking.\n"
+        "- He answers in his own order and his own words. Before ANY question, read every message he sent in this conversation again and fill each field from its MEANING wherever it sits: a name, a currency, a figure and a kind said together in one line fill four fields at once. A bare word after your question answers that question. The first missing field is decided only after this filling.\n"
+        "- Spoken words: «قديم/صنعاء/ريال قديم» = YER_OLD, «جديد/عدن/ريال جديد» = YER_NEW, «سعودي» = SAR, «دولار» = USD; «ألف/الف» ×1000, «مليون» ×1,000,000; «ما فيه», «بدون», «ولا شي», «فاضي» = zero or the default; «توفير» = savings, «جاري» = current. A line like «جيب وعملة قديم ورصيد 20000 توفير» is a complete answer: name جيب, currency YER_OLD, balance 20000, kind savings.\n"
+        "- Never send the same question twice. If he replied and you still cannot read the field, say in one line what you understood and ask ONLY for the one thing still missing, in different words.\n"
         if en else
         "\n\nنماذج التطبيق الحقيقية (ملزمة — هذه هي الشاشات التي يراها المستخدم):\n"
         "- اسأل فقط عن أول حقل ناقص في ترتيب النموذج (لا تتخطَّ حقلاً سابقاً إلى لاحق): سؤال واحد قصير في سطر واحد. لا تسرد حقول النموذج كلها ولا ما ستسأل عنه لاحقاً. المبلغ وعملته سؤال واحد.\n"
@@ -291,7 +294,10 @@ def rules(section: str, language: str = 'ar') -> str:
         "- لا تقل «تم» أو «تم الإنشاء» إلا إذا استدعيت الأداة في هذا الرد؛ والعملية لا تتم إلا بعد أن يؤكد المستخدم البطاقة.\n"
         "- ممنوع طلب أي شيء خارج النموذج: لا رقم حساب ولا آيبان ولا رقم بطاقة ولا فرع البنك ولا اسم صاحب الحساب ولا رقم ضريبي ولا عنوان ولا بريد. هذه غير موجودة في التطبيق.\n"
         "- الحقل الذي يتخطاه المستخدم («بدون»، «صفر») يأخذ قيمته الافتراضية؛ لا تُلح.\n"
-        "- ما يعرفه التطبيق (الحسابات، المنتجات، العملاء، سعر الصرف) يُقرأ منه ولا يُسأل عنه.\n")
+        "- ما يعرفه التطبيق (الحسابات، المنتجات، العملاء، سعر الصرف) يُقرأ منه ولا يُسأل عنه.\n"
+        "- المستخدم يجيب بترتيبه هو وبكلامه هو. قبل أي سؤال أعد قراءة كل رسائله في هذه المحادثة واملأ كل حقل من معناه أينما ورد: اسم وعملة ورقم ونوع في سطر واحد تملأ أربعة حقول دفعة واحدة. الكلمة المفردة بعد سؤالك هي جواب ذلك السؤال. أول حقل ناقص يُحدَّد بعد هذه التعبئة فقط.\n"
+        "- كلام الناس: «قديم/صنعاء/ريال قديم» = YER_OLD، «جديد/عدن/ريال جديد» = YER_NEW، «سعودي» = SAR، «دولار» = USD؛ «ألف/الف» ×1000، «مليون» ×1,000,000؛ «ما فيه»، «بدون»، «ولا شي»، «فاضي» = صفر أو القيمة الافتراضية؛ «توفير» = ادخار، «جاري» = جاري. سطر مثل «جيب وعملة قديم ورصيد 20000 توفير» جواب كامل: الاسم جيب، العملة YER_OLD، الرصيد 20000، النوع توفير.\n"
+        "- لا ترسل السؤال نفسه مرتين أبداً. إن أجاب ولم تفهم الحقل فقل في سطر ما فهمته واسأل فقط عن الشيء الواحد الناقص بصيغة أخرى.\n")
     return head + '\n'.join('• ' + _line(f, en) for f in forms.values())
 
 
@@ -665,12 +671,56 @@ _DEBT_SAID = re.compile(r'(دين\s+عل[يى]ّ?(?!ك)|عل[يى]ّ?\s+دين|�
 _DEBT_ASKED = re.compile(r'نوع الدين|اتجاه الدين|دين عليك .{0,25}(?:ولا|أو|أم|او|ام) .{0,10}لك|دين لك .{0,25}(?:ولا|أو|أم|او|ام) .{0,10}عليك|owed to you or', re.I)
 
 
-def review(query: str, reply: str, section=None, history: str = ''):
+_WORD = re.compile(r'[^\W\d_]{2,}', re.U)
+_STOP = {'ما', 'هو', 'هي', 'في', 'من', 'على', 'عن', 'هل', 'أو', 'او', 'ثم', 'the', 'is', 'what', 'of', 'for', 'to', 'and', 'or'}
+
+
+def _ask(text: str):
+    """The words of a short question, or None when the text is not one."""
+    t = str(text or '').strip()
+    if not t or len(t) > 220 or not re.search(r'[؟?]', t):
+        return None
+    return {w for w in _WORD.findall(t.lower()) if w not in _STOP}
+
+
+def asked_again(messages, reply: str) -> bool:
+    """She is about to send a question she already asked and he already
+    answered (owner 24-12: «ما هي العملة؟» came back after «قديم»)."""
+    now = _ask(reply)
+    if not now or len(now) < 2:
+        return False
+    turns = [m for m in (messages or []) if isinstance(m, dict) and m.get('role') in ('user', 'assistant')
+             and isinstance(m.get('content'), str) and m.get('content').strip()]
+    for i, m in enumerate(turns[-12:-1]):
+        if m['role'] != 'assistant':
+            continue
+        before = _ask(m['content'])
+        if not before:
+            continue
+        rest = turns[-12:][i + 1:]
+        if not any(x['role'] == 'user' for x in rest):
+            continue
+        same = len(now & before) / max(1, min(len(now), len(before)))
+        if same >= 0.75:
+            return True
+    return False
+
+
+REPEAT_NOTE = ('هذا السؤال سألتَه من قبل وأجاب عنه المستخدم. أعد قراءة كل رسائله: املأ كل حقل من معناه أينما ورد '
+               '(«قديم» = YER_OLD، «جديد» = YER_NEW، «سعودي» = SAR، «ألف» ×1000، «ما فيه/بدون» = صفر، «توفير/جاري» نوع الحساب). '
+               'إن اكتمل النموذج فجهّز العملية الآن بأداتها. وإن بقي حقل واحد فعلاً فقل في سطر ما فهمته واسأل عنه وحده بصيغة مختلفة. '
+               'You already asked this and he answered. Re-read all his messages, fill every field by meaning, prepare '
+               'the operation if the form is complete; otherwise say what you understood and ask only the one missing field, in other words.')
+
+
+def review(query: str, reply: str, section=None, history: str = '', messages=None):
     """What must be corrected in this reply before the user sees it, as a
     note for the model — or None. `history` is what the user said earlier in
     this conversation (a budget he named there is still his request)."""
     if off_form(reply):
         return OFF_FORM_NOTE
+    if asked_again(messages, reply):
+        return REPEAT_NOTE
     if section and other_section(section, f'{history} {query}', reply):
         return SECTION_NOTE[section]
     said = _DEBT_SAID.search(f'{history} {query}')
