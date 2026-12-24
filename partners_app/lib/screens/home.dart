@@ -18,6 +18,7 @@ import '../widgets/earnings.dart';
 import '../widgets/switchers.dart';
 import '../widgets/ui.dart';
 import 'accounts.dart';
+import 'centre.dart';
 import 'leads.dart';
 import 'location.dart';
 import 'operations.dart';
@@ -147,6 +148,9 @@ class _HomeTabState extends ConsumerState<HomeTab> {
             ),
             const SizedBox(height: 12),
             // Owner 21-12b: merchants the administration sends him.
+            // Owner 24-12c: what the administration publishes to every marketer.
+            const Padding(padding: EdgeInsets.symmetric(horizontal: 18), child: CentreButton()),
+            const SizedBox(height: 10),
             const Padding(padding: EdgeInsets.symmetric(horizontal: 18), child: LeadsButton()),
             if (map(me['location']).isEmpty) ...[
               const SizedBox(height: 10),

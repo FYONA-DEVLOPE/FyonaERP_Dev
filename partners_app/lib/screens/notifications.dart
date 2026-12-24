@@ -11,6 +11,8 @@ import '../core/theme.dart';
 import '../widgets/fyona_refresh.dart';
 import '../widgets/gift.dart';
 import '../widgets/ui.dart';
+import 'bank_change.dart';
+import 'centre.dart';
 import 'leads.dart';
 import 'operations.dart';
 import 'payouts.dart';
@@ -127,6 +129,18 @@ Future<void> openNotice(BuildContext context, WidgetRef ref, Map<String, dynamic
   final kind = str(data['kind'], str(n['payload']));
   if (kind == 'gift') {
     openGiftNotice(context, ref, n);
+    return;
+  }
+  if (kind.startsWith('centre')) {
+    // Owner 24-12c: a post of «مركز الإدارة والمراقبة» (or an answer in its
+    // discussion) opens the post itself.
+    ref.invalidate(centreProvider);
+    final id = str(data['post_id']);
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => id.isEmpty ? const CentreScreen() : PostScreen(id: id)));
+    return;
+  }
+  if (kind.startsWith('bank_')) {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BankChangeScreen()));
     return;
   }
   final opId = str(data['referral_id'], str(data['ref_no']));

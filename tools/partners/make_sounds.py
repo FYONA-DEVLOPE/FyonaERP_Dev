@@ -290,6 +290,80 @@ def p_intro():
     return finish(reverb(b, .3), -8.0)
 
 
+def kalimba(freq, dur=.7, amp=1.0):
+    """A thumb piano: a round fundamental, a quick bright tine on top."""
+    t = t_(dur)
+    body = np.sin(2 * np.pi * freq * t) + .35 * np.sin(2 * np.pi * freq * 3.01 * t) * np.exp(-18 * t) \
+        + .15 * np.sin(2 * np.pi * freq * 5.4 * t) * np.exp(-40 * t)
+    return amp * body * env(len(t), .002, dur * .5, 3.6)
+
+
+def harp(freq, dur=1.0, amp=1.0):
+    """A plucked string: harmonics fading from the top down."""
+    t = t_(dur)
+    out = sum(np.sin(2 * np.pi * freq * k * t) / (k ** 1.6) * np.exp(-(1.5 + 1.2 * k) * t / dur * 2.2) for k in range(1, 7))
+    return amp * out * np.minimum(1, t / .003)
+
+
+# «مركز الإدارة والمراقبة» (owner 24-12c): five calm sounds of its own — none
+# of them is heard anywhere else in the app.
+
+def c_plan():
+    # A marketing plan: a sheet is laid on the table, then a harp walks up
+    # four steps of a calm major scale (D4 · A4 · D5 · F#5) and rests.
+    b = np.zeros(int(SR * 1.7))
+    place(b, whoosh(.22, 600, 1800, .10), 0)
+    place(b, pad(note("D3"), 1.5, .16), .05)
+    for k, n in enumerate(("D4", "A4", "D5", "F#5")):
+        place(b, harp(note(n), 1.0, .55 - .04 * k), .12 + .14 * k)
+    return finish(reverb(b, .3), -8.5)
+
+
+def c_promo():
+    # A promotion: a small gift opening — two kalimba notes close together
+    # (G5 · B5), a third above (D6) and a far glass sparkle.
+    b = np.zeros(int(SR * 1.4))
+    place(b, pad(note("G3"), 1.2, .14), 0)
+    place(b, kalimba(note("G5"), .6, .6), .04)
+    place(b, kalimba(note("B5"), .6, .6), .15)
+    place(b, kalimba(note("D6"), .8, .55), .28)
+    place(b, bell(note("G6"), .7, .12, .6, .25), .46)
+    return finish(reverb(b, .28), -8.5)
+
+
+def c_event():
+    # An event or a workshop: a soft hand drum calls twice, then two warm
+    # harp notes a fourth apart (E4 → A4) invite.
+    b = np.zeros(int(SR * 1.5))
+    for at, a in ((0, .42), (.17, .34)):
+        t = t_(.16)
+        place(b, a * np.sin(2 * np.pi * (150 - 120 * t) * t) * np.exp(-26 * t), at)
+    place(b, pad(note("A2"), 1.2, .14), .3)
+    place(b, harp(note("E4"), .9, .55), .36)
+    place(b, harp(note("A4"), 1.0, .6), .58)
+    place(b, bell(note("C#6"), .7, .1, .6, .25), .8)
+    return finish(reverb(b, .28), -8.5)
+
+
+def c_news():
+    # News or an announcement: one clear low glass note, answered softly a
+    # fifth higher (C5 → G5) — like a quiet «listen».
+    b = np.zeros(int(SR * 1.35))
+    place(b, pad(note("C3"), 1.2, .13), 0)
+    place(b, bell(note("C5"), 1.0, .5, .9, .22), .04)
+    place(b, bell(note("G5"), 1.0, .34, .9, .2), .36)
+    return finish(reverb(b, .3), -9.0)
+
+
+def c_reply():
+    # The administration answered in a discussion: two light kalimba taps,
+    # the second a step up (A5 → B5). Very short.
+    b = np.zeros(int(SR * .8))
+    place(b, kalimba(note("A5"), .4, .55), 0)
+    place(b, kalimba(note("B5"), .5, .6), .12)
+    return finish(reverb(b, .22), -9.5)
+
+
 def write(path: Path, x):
     pcm = (x * 32767).astype("<i2").tobytes()
     with wave.open(str(path), "wb") as w:
@@ -304,7 +378,8 @@ if __name__ == "__main__":
     out.mkdir(parents=True, exist_ok=True)
     only = set(sys.argv[2:])
     for fn in (payout, p_notify, p_review, p_reject, theme, lang, contract,
-               p_broadcast, p_contract, p_payout, p_welcome, partner_new, p_intro, p_lead, lead_note):
+               p_broadcast, p_contract, p_payout, p_welcome, partner_new, p_intro, p_lead, lead_note,
+               c_plan, c_promo, c_event, c_news, c_reply):
         if only and fn.__name__ not in only:
             continue
         write(out / f"{fn.__name__}.wav", fn())

@@ -164,6 +164,10 @@ void main() {
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
     expect(idSides('جواز سفر'), 1);
+    // Owner 24-12c: two more documents, one sheet each.
+    expect(idSides('ضمانة تجارية'), 1);
+    expect(idSides('رقم جلوس ثالث ثانوي'), 1);
+    expect(idTypes.map((t) => t.$1), containsAll(['رخصة قيادة', 'ضمانة تجارية', 'إقامة', 'رقم جلوس ثالث ثانوي']));
     for (final other in ['بطاقة شخصية', 'رخصة قيادة', 'إقامة']) {
       expect(idSides(other), 2);
     }

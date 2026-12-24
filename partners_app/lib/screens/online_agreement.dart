@@ -313,14 +313,20 @@ const idTypes = <(String, String)>[
   ('جواز سفر', 'Passport'),
   ('رخصة قيادة', 'Driving licence'),
   ('إقامة', 'Residence permit'),
+  // Owner 24-12c.
+  ('ضمانة تجارية', 'Commercial guarantee'),
+  ('رقم جلوس ثالث ثانوي', 'Secondary school seat number'),
 ];
 
 /// How many pictures a document needs (owner 24-12b): a passport has one
 /// face (its data page); a card, a licence or a residence permit has two.
-int idSides(String? type) => type == idTypes[1].$1 ? 1 : 2;
+/// A commercial guarantee and a school seat-number slip are one sheet too.
+const _oneFace = {'جواز سفر', 'ضمانة تجارية', 'رقم جلوس ثالث ثانوي'};
+int idSides(String? type) => _oneFace.contains(type) ? 1 : 2;
 
 /// What each of its pictures is called.
-String idSideLabel(String? type, int side) => idSides(type) == 1 ? 'idPicPassport' : (side == 1 ? 'idPicFront' : 'idPicBack');
+String idSideLabel(String? type, int side) =>
+    idSides(type) == 1 ? (type == idTypes[1].$1 ? 'idPicPassport' : 'idPicOne') : (side == 1 ? 'idPicFront' : 'idPicBack');
 
 /// The white pad the marketer signs on.
 class SignaturePad extends StatelessWidget {
@@ -632,7 +638,7 @@ class _OnlineAgreementScreenState extends ConsumerState<OnlineAgreementScreen> {
                 ]),
               ),
             ] else if (_step == 1) ...[
-              Text(ref.tr(idSides(_idType) == 1 ? 'idHintOne' : 'idHintTwo'), style: TextStyle(color: p.text2, height: 1.6)),
+              Text(ref.tr(idSides(_idType) == 1 ? (_idType == idTypes[1].$1 ? 'idHintOne' : 'idHintDoc') : 'idHintTwo'), style: TextStyle(color: p.text2, height: 1.6)),
               const SizedBox(height: 16),
               Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 for (var slot = 1; slot <= idSides(_idType); slot++) ...[

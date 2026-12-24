@@ -1,3 +1,3 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@raw/money,@raw/p_reject,@raw/p_review,@raw/p_notify,@raw/p_broadcast,@raw/p_contract,@raw/p_payout,@raw/p_welcome,@raw/p_lead" />
+    tools:keep="@raw/money,@raw/p_reject,@raw/p_review,@raw/p_notify,@raw/p_broadcast,@raw/p_contract,@raw/p_payout,@raw/p_welcome,@raw/p_lead,@raw/c_plan,@raw/c_promo,@raw/c_event,@raw/c_news,@raw/c_reply" />

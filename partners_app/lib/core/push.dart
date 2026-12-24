@@ -45,6 +45,12 @@ const kChannels = {
   'welcome': ('partners_welcome', 'اعتماد الحساب', Importance.high, 'p_welcome'),
   // Owner 21-12b: merchants sent by the administration — a soft sound of their own.
   'lead': ('partners_lead', 'طلبات التفعيل', Importance.max, 'p_lead'),
+  // Owner 24-12c: «مركز الإدارة والمراقبة» — calm sounds of its own.
+  'c_plan': ('partners_centre_plan', 'مركز الإدارة: الخطط التسويقية', Importance.high, 'c_plan'),
+  'c_promo': ('partners_centre_promo', 'مركز الإدارة: العروض الترويجية', Importance.high, 'c_promo'),
+  'c_event': ('partners_centre_event', 'مركز الإدارة: الفعاليات والورش', Importance.high, 'c_event'),
+  'c_news': ('partners_centre_news', 'مركز الإدارة: الأخبار والإعلانات', Importance.high, 'c_news'),
+  'c_reply': ('partners_centre_reply', 'مركز الإدارة: ردود الإدارة', Importance.defaultImportance, 'c_reply'),
 };
 const _oldChannels = ['partners_reject', 'partners_review', 'partners_general'];
 

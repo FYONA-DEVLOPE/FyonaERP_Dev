@@ -16,6 +16,7 @@ import '../core/theme.dart';
 import '../core/prefs.dart';
 import '../widgets/gift.dart';
 import '../widgets/ui.dart';
+import 'centre.dart';
 import 'customers.dart';
 import 'home.dart';
 import 'leads.dart';
@@ -103,9 +104,19 @@ class _ShellState extends ConsumerState<Shell> {
 
   Future<void> _checkOnce(bool quiet) async {
     final before = (ref.read(sessionProvider).me['unread'] as num?)?.toInt() ?? 0;
+    final centreBefore = (ref.read(sessionProvider).me['centre_unread'] as num?)?.toInt() ?? 0;
     await ref.read(sessionProvider.notifier).reload();
     if (!mounted) return;
     final after = (ref.read(sessionProvider).me['unread'] as num?)?.toInt() ?? 0;
+    // A post of «مركز الإدارة» whose push did not reach this phone.
+    final centreAfter = (ref.read(sessionProvider).me['centre_unread'] as num?)?.toInt() ?? 0;
+    if (centreAfter > centreBefore) {
+      ref.invalidate(centreProvider);
+      if (!quiet) {
+        Sfx.play('c_news');
+        toast(context, trIn(ref.read(localeProvider), 'centreArrived'));
+      }
+    }
     if (after <= before) return;
     if (!quiet) {
       try {
@@ -132,6 +143,7 @@ class _ShellState extends ConsumerState<Shell> {
       ref.invalidate(payoutsProvider);
       ref.invalidate(notificationsProvider);
       ref.invalidate(leadsProvider);
+      ref.invalidate(centreProvider);
       if ('${e['kind'] ?? e['payload'] ?? ''}' == 'gift') {
         // A tapped gift opens its own page (even if already seen); one that
         // just arrived opens once by itself.

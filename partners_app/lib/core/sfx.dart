@@ -15,7 +15,7 @@ class Sfx {
 
   static Future<void> play(String name) async {
     final file = _byKind[name] ?? name;
-    const known = {'money', 'p_reject', 'p_review', 'p_notify', 'p_broadcast', 'p_contract', 'p_payout', 'p_welcome', 'p_lead', 'intro', 'tap', 'pop', 'theme', 'lang'};
+    const known = {'money', 'p_reject', 'p_review', 'p_notify', 'p_broadcast', 'p_contract', 'p_payout', 'p_welcome', 'p_lead', 'c_plan', 'c_promo', 'c_event', 'c_news', 'c_reply', 'intro', 'tap', 'pop', 'theme', 'lang'};
     if (!known.contains(file) || _silent) return;
     // The two switches use their own player: they never cut a notification.
     final player = file == 'theme' || file == 'lang' ? _ui : _p;

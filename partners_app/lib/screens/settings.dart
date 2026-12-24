@@ -8,6 +8,7 @@ import '../core/session.dart';
 import '../core/theme.dart';
 import '../widgets/switchers.dart';
 import '../widgets/ui.dart';
+import 'bank_change.dart';
 import 'shell.dart';
 import 'location.dart';
 import 'sara.dart';
@@ -136,6 +137,39 @@ class SettingsTab extends ConsumerWidget {
               )
             else
               item(HugeIcons.strokeRoundedLocation05, ref.tr('geoMine'), () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const LocationScreen()))),
+            // Owner 24-12c: his bank changes only by a request the administration approves.
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Box(
+                key: const ValueKey('open-bank-change'),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const BankChangeScreen())),
+                child: Row(children: [
+                  const Ic(HugeIcons.strokeRoundedBank, color: Fy.primary),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(ref.tr('bankChange'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                      Text(
+                        ref.tr(switch (str(map(s.me['bank_request'])['status'])) {
+                          'pending' => 'bankPending',
+                          'rejected' => 'bankRefused',
+                          _ => 'bankChangeSub',
+                        }),
+                        style: TextStyle(
+                            fontSize: 12,
+                            color: switch (str(map(s.me['bank_request'])['status'])) {
+                              'pending' => Fy.warning,
+                              'rejected' => Fy.danger,
+                              _ => context.fy.text2,
+                            }),
+                      ),
+                    ]),
+                  ),
+                  Icon(lang == 'en' ? Icons.chevron_right : Icons.chevron_left, color: context.fy.text3),
+                ]),
+              ),
+            ),
             item(HugeIcons.strokeRoundedLogout03, ref.tr('logout'), () async {
               if (await ask(context, ref.tr('logout'), ref.tr('logoutQ'), ok: ref.tr('logout'), cancel: ref.tr('cancel'), danger: true)) {
                 ref.read(tabProvider.notifier).state = 0;
