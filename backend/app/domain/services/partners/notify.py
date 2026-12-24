@@ -49,15 +49,26 @@ SOUND_OF = {
     "deduction": "reject",
     # A change of area decided by the administration (owner 22-12).
     "location_approved": "welcome", "location_rejected": "reject",
+    # «مركز الإدارة والمراقبة» (owner 24-12c): calm sounds of its own, one
+    # per kind of post, and one for a reply in a discussion.
+    "centre_plan": "c_plan", "centre_promotion": "c_promo", "centre_event": "c_event",
+    "centre_workshop": "c_event", "centre_news": "c_news", "centre_announcement": "c_news",
+    "centre_reply": "c_reply",
+    # His request to change his bank, decided by the administration.
+    "bank_approved": "welcome", "bank_rejected": "reject",
 }
 CHANNEL = {"money": "partners_money", "reject": "partners_reject_v2", "review": "partners_review_v2",
            "general": "partners_general_v2", "broadcast": "partners_broadcast",
            "contract": "partners_contract", "payout": "partners_payout", "welcome": "partners_welcome",
-           "lead": "partners_lead"}
+           "lead": "partners_lead",
+           "c_plan": "partners_centre_plan", "c_promo": "partners_centre_promo",
+           "c_event": "partners_centre_event", "c_news": "partners_centre_news",
+           "c_reply": "partners_centre_reply"}
 # Android raw resource / iOS bundle file of each sound.
 RES = {"money": "money", "reject": "p_reject", "review": "p_review", "general": "p_notify",
        "broadcast": "p_broadcast", "contract": "p_contract", "payout": "p_payout", "welcome": "p_welcome",
-       "lead": "p_lead"}
+       "lead": "p_lead",
+       "c_plan": "c_plan", "c_promo": "c_promo", "c_event": "c_event", "c_news": "c_news", "c_reply": "c_reply"}
 IOS_SOUND = {k: f"{v}.wav" for k, v in RES.items()}
 
 _PENDING_KEY = "partner_push"
@@ -90,6 +101,20 @@ async def add(db: AsyncSession, partner: Partner | UUID, kind: str, *, ar: tuple
         db.info.setdefault(_PENDING_KEY, []).append(
             (partner.id, kind, title, body, {**payload, "notification_id": str(row.id)}))
     return row
+
+
+def push_only(db: AsyncSession, partner_ids: Iterable, kind: str, title: str, body: str,
+              data: Optional[dict] = None) -> int:
+    """Ring the phones of these marketers WITHOUT a row in their notification
+    list (owner 24-12c: the list stays as it is; a post of «مركز الإدارة»
+    reaches the phone and is read inside the centre). Sent after commit."""
+    payload = dict(data or {})
+    payload["kind"] = kind
+    ids = list(dict.fromkeys(partner_ids))
+    queue = db.info.setdefault(_PENDING_KEY, [])
+    for pid in ids:
+        queue.append((pid, kind, title[:200], body, payload))
+    return len(ids)
 
 
 async def dispatch(db: AsyncSession) -> None:

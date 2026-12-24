@@ -104,6 +104,8 @@ class Partner(Base):
     # marketer has chosen his place and sent the agreement's two pages —
     # the moment his own screen says «قيد الانتظار».
     submitted_at = Column(DateTime(timezone=True))
+    # Owner 24-12c: when he last opened «مركز الإدارة والمراقبة».
+    centre_seen_at = Column(DateTime(timezone=True))
     deleted_phone = Column(String(20))
     deleted_by = Column(String(120))
 
@@ -409,10 +411,67 @@ class TutorialVideo(Base):
     created_by = Column(String(120))
 
 
+class PartnerPost(Base):
+    """«مركز الإدارة والمراقبة» (owner 24-12c): what the administration
+    publishes to every marketer — a marketing plan, a promotion, an event,
+    news, a workshop or an announcement — with its files and a discussion."""
+    __tablename__ = "partner_posts"
+    __table_args__ = (Index("ix_partner_posts_published", "published_at"),)
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    kind = Column(String(20), nullable=False, default="announcement")
+    title = Column(String(200), nullable=False)
+    body = Column(Text, nullable=False, default="")
+    files = Column(Text)                         # JSON [{id, kind, name, file, mime, size}]
+    link = Column(String(500))                   # a video (or page) on the web
+    comments_on = Column(Boolean, nullable=False, default=True)
+    pinned = Column(Boolean, nullable=False, default=False)
+    created_by = Column(String(120))
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    # A draft (files still being attached) has no date and reaches nobody.
+    published_at = Column(DateTime(timezone=True))
+    deleted_at = Column(DateTime(timezone=True))
+
+
+class PartnerPostComment(Base):
+    __tablename__ = "partner_post_comments"
+    __table_args__ = (Index("ix_partner_post_comments_post", "post_id", "created_at"),)
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    post_id = Column(PG_UUID(as_uuid=True), ForeignKey("partner_posts.id", ondelete="CASCADE"), nullable=False)
+    # None = the administration wrote it.
+    partner_id = Column(PG_UUID(as_uuid=True), ForeignKey("partners.id", ondelete="CASCADE"))
+    author = Column(String(120), nullable=False)
+    body = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    deleted_at = Column(DateTime(timezone=True))
+
+
+class PartnerBankRequest(Base):
+    """A marketer asks to change his receiving bank (owner 24-12c). Nothing
+    changes until the administration approves; a refusal may carry a reason."""
+    __tablename__ = "partner_bank_requests"
+    __table_args__ = (Index("ix_partner_bank_requests_status", "status", "created_at"),)
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    partner_id = Column(PG_UUID(as_uuid=True), ForeignKey("partners.id", ondelete="CASCADE"),
+                        nullable=False, index=True)
+    holder = Column(String(120), nullable=False)        # «اسم المستلم»
+    bank_name = Column(String(120), nullable=False)     # «اسم الحساب البنكي»
+    account_no = Column(String(64), nullable=False)
+    reason = Column(Text, nullable=False)
+    old = Column(Text)                                  # JSON: the bank at the time of asking
+    status = Column(String(20), nullable=False, default="pending")   # pending|approved|rejected
+    note = Column(Text)                                 # the refusal's reason (optional)
+    decided_by = Column(String(120))
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    decided_at = Column(DateTime(timezone=True))
+
+
 ALL_TABLES = (Partner, PartnerDevice, PartnerReferral, PartnerLedger, PartnerAccount,
               PartnerPayout, PartnerNotification, PartnerSetting, PartnerWallet, PartnerDocument,
               PartnerArea, PartnerLead, PartnerLeadEvent, PartnerLocationRequest,
-              TutorialSection, TutorialVideo)
+              TutorialSection, TutorialVideo, PartnerPost, PartnerPostComment, PartnerBankRequest)
 
 # Columns added after the first test build (16-12b): ``ADD COLUMN IF NOT
 # EXISTS`` on servers whose tables already exist.
@@ -443,6 +502,7 @@ PARTNER_COLUMNS = (
     ("submitted_at", "TIMESTAMPTZ"),
     ("tz_offset_min", "INTEGER"),
     ("rush_sent", "VARCHAR(16)"),
+    ("centre_seen_at", "TIMESTAMPTZ"),
 )
 # Sign-ups from before `submitted_at`: decided ones, and waiting ones that
 # had already sent everything, count as submitted when they were made.

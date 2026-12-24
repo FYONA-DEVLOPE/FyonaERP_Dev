@@ -39,7 +39,7 @@ from app.domain.services import auth2_service as a2
 from app.domain.services.auth2_service import AuthError
 from app.domain.services.otp import engine
 from app.domain.services.otp.engine import OtpError
-from app.domain.services.partners import config, core, geo, leads, notify, sara, team
+from app.domain.services.partners import centre, config, core, geo, leads, notify, sara, team
 from app.domain.services import tutorials
 
 logger = get_logger("partners_api")
@@ -461,6 +461,8 @@ async def me(p: Partner = Depends(current_partner), db: AsyncSession = Depends(g
            "location_request": await leads.location_request_of(db, p.id),
            "leads": await leads.counts(db, p.id) if p.status == "approved" else {"new": 0, "in_progress": 0},
            "company_rep": cfg.get("company_rep") or "",
+           # Owner 24-12c: his waiting (or refused) request to change his bank.
+           "bank_request": await centre.bank_request_of(db, p.id) if p.status == "approved" else None,
            # «الشروحات التعليمية» shows only when there is something to watch.
            "tutorials": await tutorials.any_for(db, "partners"),
            # His own commission percent (phone / computer), his team level included.
@@ -468,6 +470,8 @@ async def me(p: Partner = Depends(current_partner), db: AsyncSession = Depends(g
                      "desktop": format(core.rate_of(cfg, p, "desktop", "desktop", size).normalize(), "f")}}
     if p.status == "approved":
         out["balances"] = await core.balances(db, p.id)
+        # Posts of «مركز الإدارة والمراقبة» since he last opened it.
+        out["centre_unread"] = await centre.unread(db, p)
         counts = dict((await db.execute(select(PartnerReferral.status, func.count()).where(
             PartnerReferral.partner_id == p.id, PartnerReferral.status.in_(VISIBLE))
             .group_by(PartnerReferral.status))).all())

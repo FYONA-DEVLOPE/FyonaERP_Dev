@@ -497,6 +497,10 @@ from .api.v1.partners import router as partners_router  # noqa: E402
 # otherwise answer «/admin/partners/tutorials» itself.
 from .api.v1.tutorials import router as tutorials_router  # noqa: E402
 app.include_router(tutorials_router, prefix=settings.API_PREFIX)
+# «مركز الإدارة» + bank-change requests: also before «/admin/partners/{partner_id}».
+from .api.v1.partners_centre import router as partners_centre_router, admin_router as partners_centre_admin_router  # noqa: E402
+app.include_router(partners_centre_router, prefix=settings.API_PREFIX)
+app.include_router(partners_centre_admin_router, prefix=settings.API_PREFIX)
 from .api.v1.admin_partners import router as admin_partners_router  # noqa: E402
 app.include_router(partners_router, prefix=settings.API_PREFIX)
 app.include_router(admin_partners_router, prefix=settings.API_PREFIX)

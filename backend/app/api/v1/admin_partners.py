@@ -28,7 +28,7 @@ from app.core.logging import get_logger
 from app.domain.entities.partner_entities import (Partner, PartnerArea, PartnerDocument, PartnerLead,
                                                   PartnerLedger, PartnerLocationRequest, PartnerPayout,
                                                   PartnerReferral)
-from app.domain.services.partners import config, core, geo, hooks, leads, notify, sara, team
+from app.domain.services.partners import centre, config, core, geo, hooks, leads, notify, sara, team
 
 from .partners import (_day_range, agreement_file, document_view, documents_of, receipt_file,
                        receipts_dir)
@@ -161,7 +161,9 @@ async def list_partners(status: Optional[str] = None, q: Optional[str] = None,
                                            "incomplete": int(incomplete)},
                "open_leads": int(open_leads),
                "open_payouts": int(open_payouts), "expiring": int(expiring), "failed_leads": int(failed),
-               "location_requests": int(moves)})
+               "location_requests": int(moves),
+               # Owner 24-12c: marketers asking to change their bank.
+               "bank_requests": await centre.bank_requests_waiting(db)})
 
 
 @router.get("/settings")
@@ -253,6 +255,10 @@ async def feed(after: Optional[datetime] = None, db: AsyncSession = Depends(get_
         "location_requests": await _move_views(db, (await db.execute(select(PartnerLocationRequest).where(
             PartnerLocationRequest.status == "pending", PartnerLocationRequest.created_at > after)
             .order_by(PartnerLocationRequest.created_at).limit(100))).scalars().all()),
+        # Owner 24-12c: requests to change the bank, and the marketers' comments
+        # under the posts of «مركز الإدارة».
+        "bank_requests": await centre.bank_requests(db, status="pending", after=after),
+        "centre_comments": await centre.comments_since(db, after),
         "payouts": [{**core.payout_view(x, admin=True), "partner_name": n, "partner_phone": ph}
                     for x, n, ph in pays],
         "now": datetime.now(timezone.utc).isoformat(),
