@@ -42,6 +42,7 @@ after a restart (``next_action_at`` + the step row's status).
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Iterable, Optional
@@ -675,6 +676,15 @@ async def _any_delivered(db: AsyncSession, ch: OtpChallenge) -> bool:
 # another phone, or a receipt that is simply wrong). «Delivered» is the
 # provider's word, not his: this long after the send he may ask for ONE SMS.
 SMS_AFTER_DELIVERED_SECONDS = 25
+# …and a little later that SMS goes BY ITSELF (owner 24-12b: «if WhatsApp does
+# not arrive, the SMS comes at once» — no marketer could sign up that day).
+# Only «read» or the code being entered means the person has it.
+SMS_AUTO_AFTER_DELIVERED_SECONDS = 30
+
+
+def auto_sms_after_delivered() -> bool:
+    return os.environ.get("FYONA_OTP_AUTO_SMS_AFTER_DELIVERED", "1").strip().lower() not in (
+        "0", "false", "off", "no")
 
 
 async def _delivered_unseen(db: AsyncSession, ch: OtpChallenge, now: datetime) -> bool:
@@ -1150,9 +1160,16 @@ async def _step_once(db: AsyncSession, ch: OtpChallenge) -> bool:
         await db.commit()
         return False
     if ch.status in DELIVERED:
-        ch.next_action_at = None
-        await db.commit()
-        return False
+        # WhatsApp «delivered», the code still not entered: the one SMS goes
+        # by itself (same code), when the number may get one.
+        if not (auto_sms_after_delivered() and await _delivered_unseen(db, ch, now)
+                and await can_request_sms(db, ch, now)):
+            ch.next_action_at = None
+            await db.commit()
+            return False
+        ch.status = "queued"
+        ch.status_reason = "user_requested_sms"
+        await _event(db, ch.id, "sms_auto_unseen", SMS)
     if ch.channel == "device":
         if ch.status == "queued":
             await _dispatch_device(db, ch, now)
@@ -1187,6 +1204,9 @@ async def _step_once(db: AsyncSession, ch: OtpChallenge) -> bool:
         await db.commit()
         return finished and ch.status not in DELIVERED
     if ch.status_reason != "user_requested_sms" and await _any_delivered(db, ch):
+        if ch.status == "queued":
+            # The extra SMS ended unconfirmed: the earlier delivery stands.
+            ch.status = "delivered"
         ch.next_action_at = None
         await db.commit()
         return False
@@ -1242,6 +1262,12 @@ async def _advance(db: AsyncSession, ch: OtpChallenge, now: datetime) -> bool:
             _stop(ch, "no_channel")
             chan = None
             break
+    if chan is None and forced_sms and await _any_delivered(db, ch):
+        # The extra SMS could not go: what WhatsApp delivered still stands.
+        await _event(db, ch.id, "sms_extra_unavailable", SMS, ch.status_reason)
+        ch.status, ch.status_reason = "delivered", None
+        await db.commit()
+        return False
     if chan is None:
         await _event(db, ch.id, "cycle_failed", ch.channel, ch.status_reason)
         logger.info("otp_cycle_failed", reason=ch.status_reason, purpose=ch.purpose)
@@ -1251,6 +1277,11 @@ async def _advance(db: AsyncSession, ch: OtpChallenge, now: datetime) -> bool:
     try:
         await _paid_ok(db, _who(ch), now)
     except OtpError:
+        if forced_sms and await _any_delivered(db, ch):
+            await _event(db, ch.id, "sms_extra_unavailable", SMS, "rate_limited")
+            ch.status, ch.status_reason, ch.next_action_at = "delivered", None, None
+            await db.commit()
+            return False
         _stop(ch, "rate_limited")
         await _event(db, ch.id, "cycle_failed", ch.channel, "rate_limited")
         await db.commit()
@@ -1515,7 +1546,11 @@ async def _mark_delivered(db: AsyncSession, ch: OtpChallenge, d: OtpDelivery, st
         ch.status = status if d.channel == WA else "delivered"
     if ch.status_reason in CYCLE_STOP_REASONS:
         ch.status_reason = None
-    ch.next_action_at = None
+    # «Delivered» on WhatsApp is not «seen»: the engine looks again shortly
+    # and sends the SMS itself when the code was not entered meanwhile.
+    ch.next_action_at = (now + timedelta(seconds=SMS_AUTO_AFTER_DELIVERED_SECONDS)
+                         if d.channel == WA and ch.status == "delivered"
+                         and ch.purpose in SMS_PURPOSES and auto_sms_after_delivered() else None)
     ch.delivery_deadline_at = None
     await _event(db, ch.id, f"{d.channel}_delivered", d.channel, f"step {d.step}")
 

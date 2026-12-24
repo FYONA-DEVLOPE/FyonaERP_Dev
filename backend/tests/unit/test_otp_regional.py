@@ -189,7 +189,8 @@ def net(env, keys, http, no_meta_receipts, monkeypatch):
             return httpx.Response(200, json={"id": "v1", "status": "pending"})
         if host == "sms.msgplus.tech":
             return httpx.Response(200, json={"success": True, "data": {"id": 77}})
-        if host == "quickconnect-ye.com" or "quickconnect" in host:
+        if (host == "quickconnect-ye.com" or "quickconnect" in host
+                or host == httpx.URL(settings.SMS_QUICKCONNECT_BASE_URL).host):
             return httpx.Response(201, json={"success": True, "data": {"id": "q1"}})
         if host == "api.sms.to":
             return httpx.Response(200, json={"success": True, "message_id": "w1"})
@@ -231,14 +232,16 @@ class TestCountryFlow:
         assert len(hosts) == 1 and hosts[0] not in ("api.sms.to", "tawked.com",
                                                     "sms.msgplus.tech")
 
-    async def test_whatsapp_delivered_means_no_paid_sms(self, env, net):
+    async def test_whatsapp_delivered_but_code_not_entered_gets_the_country_sms(self, env, net):
+        # Owner 24-12b: «delivered» is not «seen» — the country's own SMS
+        # follows by itself, once, when the code is still not entered.
         net.state["wa"] = "DELIVERED"
         cid = await _start(env, phone=UK)
         await drain(env)
         await _two_wa_deadlines(env)
         ch = await _ch(env, cid)
-        assert ch.status == "delivered" and not ch.sms_sent
-        assert {r.url.host for r in net.http.seen} == {"verifyapi.sms.to"}
+        assert ch.wa_status == "delivered" and ch.sms_sent
+        assert {r.url.host for r in net.http.seen} == {"verifyapi.sms.to", "api.sms.to"}
 
     async def test_saudi_sms_not_approved_yet_sends_nothing_elsewhere(self, env, net,
                                                                      monkeypatch):
@@ -504,7 +507,7 @@ class TestSmsToVerifyWebhook:
         await _two_wa_deadlines(env)
         assert len(self._sms(net)) == 1, "the deadline adds nothing either"
 
-    async def test_delivered_whatsapp_means_no_sms(self, env, net):
+    async def test_delivered_whatsapp_unentered_one_sms(self, env, net):
         net.state["wa"] = "DELIVERED"
         cid = await _start(env, phone=UK)
         await drain(env)
@@ -512,7 +515,7 @@ class TestSmsToVerifyWebhook:
         assert r.status_code == 200 and r.json()["applied"] == 1
         await _two_wa_deadlines(env)
         ch = await _ch(env, cid)
-        assert ch.status == "delivered" and not ch.sms_sent and self._sms(net) == []
+        assert ch.wa_status == "delivered" and ch.sms_sent and len(self._sms(net)) == 1
 
     async def test_a_forged_body_changes_nothing(self, env, net):
         # The body says FAILED, SMS.to says still pending: no SMS.
@@ -797,7 +800,7 @@ class TestEngine:
         assert ch.wa_status == "failed" and ch.sms_sent and len(env.sms.sent) == 1
         assert ch.status == "fallback_sms" and ch.sms_status == "accepted"
 
-    async def test_whatsapp_delivered_at_the_provider_sends_no_sms(self, env, no_meta_receipts):
+    async def test_whatsapp_delivered_at_the_provider_unentered_one_sms(self, env, no_meta_receipts):
         wa = PollingWhatsApp()
         providers.register(wa)
         cid = await _start(env)
@@ -805,7 +808,7 @@ class TestEngine:
         wa.status = ("delivered", None)
         await _two_wa_deadlines(env)
         ch = await _ch(env, cid)
-        assert ch.status == "delivered" and not ch.sms_sent and env.sms.sent == []
+        assert ch.wa_status == "delivered" and ch.sms_sent and len(env.sms.sent) == 1
 
     async def test_not_delivered_by_the_deadline_goes_to_sms(self, env, no_meta_receipts):
         wa = PollingWhatsApp()
@@ -1110,12 +1113,19 @@ class TestEarlyWhatsAppFailure:
         # Switched at the 25 s read, well before the 40 s deadline.
         assert engine.WA_EARLY_AT[1] < settings.AUTH_OTP_DELIVERY_DEADLINE_SECONDS
 
-    async def test_delivered_whatsapp_early_sends_no_sms(self, env, net):
+    async def test_delivered_whatsapp_early_sms_only_after_the_wait(self, env, net):
         net.state["wa"] = "DELIVERED"
         cid = await _start(env, phone=UK)
         await drain(env)
+        env.clock.advance(engine.WA_EARLY_AT[0] + 1)
+        await drain(env)
+        ch = await _ch(env, cid)
+        assert ch.wa_status == "delivered" and not ch.sms_sent
+        env.clock.advance(engine.SMS_AUTO_AFTER_DELIVERED_SECONDS - 3)
+        await drain(env)
+        assert not (await _ch(env, cid)).sms_sent, "not before the wait is over"
         for _ in range(8):
             env.clock.advance(10)
             await drain(env)
         ch = await _ch(env, cid)
-        assert ch.wa_status == "delivered" and not ch.sms_sent and ch.next_action_at is None
+        assert ch.wa_status == "delivered" and ch.sms_sent

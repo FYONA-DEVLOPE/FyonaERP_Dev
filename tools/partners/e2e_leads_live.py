@@ -94,6 +94,13 @@ def main() -> int:
         up = c.post(f"{USERS}/partners/me/documents", headers=PH, data={"slot": "2"}, files={"file": ("b.jpg", JPG, "image/jpeg")})
         me = data(c.get(f"{USERS}/partners/me", headers=PH))
         check("agreement: second picture uploaded → two pages", up.status_code == 200 and me.get("agreement_pages") == 2, str(me.get("agreement_pages")))
+        # Owner 24-12b: on paper too, his identity document is part of the sign-up.
+        check("sign-up: two pages but no identity picture — still not a request",
+              me.get("identity") is False and pid not in waiting() and pid in unfinished())
+        up = c.post(f"{USERS}/partners/me/documents", headers=PH, data={"slot": "3", "id_type": "جواز سفر"}, files={"file": ("id.jpg", JPG, "image/jpeg")})
+        me = data(c.get(f"{USERS}/partners/me", headers=PH))
+        check("identity: its picture uploaded, the document's kind kept", up.status_code == 200 and me.get("identity") is True
+              and me.get("agreement_pages") == 2, json.dumps(me)[:200])
         check("sign-up: «قيد الانتظار» on his screen → now it waits at the administration",
               pid in waiting() and pid not in unfinished() and nid not in waiting())
         t_end, ready = time.time() + 150, None
@@ -114,7 +121,7 @@ def main() -> int:
             i, ph, h = new_marketer(c, run, label)
             rr = c.put(f"{USERS}/partners/me/location", headers=h, json={"country": "YE", "region": region, "areas": areas})
             assert rr.status_code == 200, rr.text
-            for slot in ("1", "2"):
+            for slot in ("3", "1", "2"):
                 assert c.post(f"{USERS}/partners/me/documents", headers=h, data={"slot": slot},
                               files={"file": ("a.jpg", JPG, "image/jpeg")}).status_code == 200
             assert c.post(f"{CONTROL}/partners/{i}/approve", headers=H, json=APPROVE).status_code == 200

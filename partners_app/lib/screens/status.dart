@@ -60,7 +60,9 @@ class _StatusScreenState extends ConsumerState<StatusScreen> with SingleTickerPr
       );
     }
     // …then the agreement: its two pages as two pictures.
-    if (s.stage == Stage.pending && num0(s.me['agreement_pages'] ?? s.me['documents']) < 2) {
+    // Owner 24-12b: his identity document too, on paper as online.
+    final noIdentity = p['incomplete'] == true && s.me['identity'] == false;
+    if (s.stage == Stage.pending && (num0(s.me['agreement_pages'] ?? s.me['documents']) < 2 || noIdentity)) {
       return AgreementUploadScreen(onDone: _refresh);
     }
     if (s.stage == Stage.pending) {
@@ -131,6 +133,50 @@ class _AgreementUploadScreenState extends ConsumerState<AgreementUploadScreen> {
   final _sponsor = GlobalKey<SponsorFieldState>();
   int? _sending;
   String? _error;
+  // The identity document (owner 24-12b): asked for BEFORE the agreement's
+  // pictures — one picture for a passport, front and back for the rest.
+  String? _idType;
+  final _idPics = <int, Uint8List>{};
+  bool _idSending = false;
+  bool get _idSent => _sent.contains(3);
+
+  Future<void> _pickId(int side, ImageSource src) async {
+    Navigator.of(context).maybePop();
+    try {
+      final x = await ImagePicker().pickImage(source: src, maxWidth: 2000, imageQuality: 85);
+      if (x == null) return;
+      final b = await x.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _idPics[side] = b;
+        _sent.remove(3);
+        _error = null;
+      });
+      await _sendId();
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    }
+  }
+
+  /// Sends the document once every face it has is photographed.
+  Future<void> _sendId() async {
+    final need = idSides(_idType);
+    final pics = [for (var s = 1; s <= need; s++) ?_idPics[s]];
+    if (_idType == null || pics.length < need) return;
+    setState(() => _idSending = true);
+    try {
+      final one = await joinIdPictures(pics);
+      await ref.read(apiProvider).upload('/partners/me/documents', {'slot': '3', 'id_type': _idType!}, one, 'identity.jpg');
+      HapticFeedback.lightImpact();
+      if (mounted) setState(() => _sent.add(3));
+    } on ApiError catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    } finally {
+      if (mounted) setState(() => _idSending = false);
+    }
+  }
 
   @override
   void initState() {
@@ -181,7 +227,7 @@ class _AgreementUploadScreenState extends ConsumerState<AgreementUploadScreen> {
     }
   }
 
-  void _choose(int slot) => showModalBottomSheet<void>(
+  void _choose(int slot, {bool identity = false}) => showModalBottomSheet<void>(
         context: context,
         backgroundColor: context.fy.surface,
         shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
@@ -192,12 +238,12 @@ class _AgreementUploadScreenState extends ConsumerState<AgreementUploadScreen> {
               ListTile(
                 leading: const Ic(HugeIcons.strokeRoundedCamera01, color: Fy.primary),
                 title: Text(ref.tr('takePhoto'), style: const TextStyle(fontWeight: FontWeight.w800)),
-                onTap: () => _pick(slot, ImageSource.camera),
+                onTap: () => identity ? _pickId(slot, ImageSource.camera) : _pick(slot, ImageSource.camera),
               ),
               ListTile(
                 leading: const Ic(HugeIcons.strokeRoundedImage01, color: Fy.primary),
                 title: Text(ref.tr('fromGallery'), style: const TextStyle(fontWeight: FontWeight.w800)),
-                onTap: () => _pick(slot, ImageSource.gallery),
+                onTap: () => identity ? _pickId(slot, ImageSource.gallery) : _pick(slot, ImageSource.gallery),
               ),
             ]),
           ),
@@ -207,12 +253,68 @@ class _AgreementUploadScreenState extends ConsumerState<AgreementUploadScreen> {
   @override
   Widget build(BuildContext context) {
     final p = context.fy;
-    final done = _sent.contains(1) && _sent.contains(2);
+    final done = _sent.contains(1) && _sent.contains(2) && _idSent;
+    final idle = _sending == null && !_idSending;
     return Scaffold(
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.fromLTRB(22, 22, 22, 26), children: [
           JoinSteps(active: 2, labels: joinStepLabels(ref)),
           const SizedBox(height: 22),
+          // First his identity document, then the agreement's pictures.
+          Text(ref.tr('identityTitle'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+          const SizedBox(height: 6),
+          Text(ref.tr('identityBody'), style: TextStyle(color: p.text2, height: 1.6)),
+          const SizedBox(height: 14),
+          DropdownButtonFormField<String>(
+            key: const ValueKey('identity-type'),
+            initialValue: _idType,
+            isExpanded: true,
+            decoration: InputDecoration(labelText: ref.tr('onlineIdType'), prefixIcon: const Icon(Icons.badge_outlined)),
+            items: [for (final t in idTypes) DropdownMenuItem(value: t.$1, child: Text(ref.watch(localeProvider) == 'ar' ? t.$1 : t.$2))],
+            onChanged: idle
+                ? (v) {
+                    setState(() {
+                      _idType = v;
+                      if (idSides(v) == 1) _idPics.remove(2);
+                      if (_idPics.isNotEmpty) _sent.remove(3);
+                      _error = null;
+                    });
+                    _sendId();
+                  }
+                : null,
+          ),
+          if (_idType != null) ...[
+            const SizedBox(height: 12),
+            Stack(alignment: Alignment.center, children: [
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                for (var side = 1; side <= idSides(_idType); side++) ...[
+                  if (side == 2) const SizedBox(width: 12),
+                  Flexible(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 260),
+                      child: IdSlot(
+                        key: ValueKey('identity-$side'),
+                        label: ref.tr(idSideLabel(_idType, side)),
+                        image: _idPics[side],
+                        sent: _idSent,
+                        onTap: idle ? () => _choose(side, identity: true) : null,
+                      ),
+                    ),
+                  ),
+                ],
+              ]),
+              if (_idSending) const CircularProgressIndicator(),
+            ]),
+          ],
+          if (_idSent) ...[
+            const SizedBox(height: 10),
+            Row(key: const ValueKey('identity-sent'), children: [
+              const Icon(Icons.check_circle_rounded, color: Fy.success, size: 20),
+              const SizedBox(width: 8),
+              Expanded(child: Text(ref.tr('identitySent'), style: const TextStyle(color: Fy.success, fontWeight: FontWeight.w800))),
+            ]),
+          ],
+          const SizedBox(height: 24),
           Text(ref.tr('agreementTitle'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
           const SizedBox(height: 6),
           Text(ref.tr('agreementBody'), style: TextStyle(color: p.text2, height: 1.6)),
@@ -228,7 +330,11 @@ class _AgreementUploadScreenState extends ConsumerState<AgreementUploadScreen> {
                   image: _pics[slot],
                   sent: _sent.contains(slot),
                   sending: _sending == slot,
-                  onTap: _sending == null ? () => _choose(slot) : null,
+                  onTap: !idle
+                      ? null
+                      : _idSent
+                          ? () => _choose(slot)
+                          : () => setState(() => _error = ref.tr('identityFirst')),
                 ),
               ),
             ],
@@ -242,12 +348,12 @@ class _AgreementUploadScreenState extends ConsumerState<AgreementUploadScreen> {
           Center(child: Text(ref.tr('onlineOr'), style: TextStyle(color: p.text3, fontWeight: FontWeight.w700, fontSize: 12.5))),
           const SizedBox(height: 8),
           Btn(ref.tr('onlineAgreement'), key: const ValueKey('agreement-online'), kind: BtnKind.ghost, icon: HugeIcons.strokeRoundedSignature,
-              onPressed: _sending != null
+              onPressed: !idle
                   ? null
                   : () async {
                       if (!(await _sponsor.currentState?.flush() ?? true) || !context.mounted) return;
                       if (!await openOnlineAgreement(context) || !mounted) return;
-                      setState(() => _sent.addAll(const [1, 2]));
+                      setState(() => _sent.addAll(const [1, 2, 3]));
                       await widget.onDone();
                     }),
           const SizedBox(height: 18),

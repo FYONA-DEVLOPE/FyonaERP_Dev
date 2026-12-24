@@ -419,7 +419,11 @@ final class FyonaAppleSignIn: NSObject, ASAuthorizationControllerDelegate,
 /// to Dart as onSpeech {type, value}: ready | partial | final | error.
 final class FyonaSpeech: NSObject {
   private let channel: FlutterMethodChannel
-  private let engine = AVAudioEngine()
+  // Made only once the audio session can record (owner 24-12b: pressing the
+  // microphone closed the app). An engine made at launch, or its input node
+  // touched while the session is still «playback» (a sound was playing),
+  // raises an exception Swift cannot catch.
+  private var engine: AVAudioEngine?
   private var request: SFSpeechAudioBufferRecognitionRequest?
   private var task: SFSpeechRecognitionTask?
   private var recognizer: SFSpeechRecognizer?
@@ -472,16 +476,32 @@ final class FyonaSpeech: NSObject {
     request = req
     do {
       let session = AVAudioSession.sharedInstance()
-      try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
+      // No microphone permission yet (or refused): Dart records instead,
+      // and asks for the permission the usual way.
+      guard session.recordPermission == .granted else {
+        request = nil
+        return false
+      }
+      try session.setCategory(.playAndRecord, mode: .default, options: [.duckOthers, .defaultToSpeaker, .allowBluetooth])
       try session.setActive(true, options: .notifyOthersOnDeactivation)
-      let input = engine.inputNode
+      guard session.isInputAvailable else {
+        cancel()
+        return false
+      }
+      let eng = AVAudioEngine()
+      let input = eng.inputNode
       let format = input.outputFormat(forBus: 0)
-      input.removeTap(onBus: 0)
+      // A format without a rate or a channel makes installTap raise.
+      guard format.sampleRate > 0, format.channelCount > 0 else {
+        cancel()
+        return false
+      }
       input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
         self?.request?.append(buffer)
       }
-      engine.prepare()
-      try engine.start()
+      engine = eng
+      eng.prepare()
+      try eng.start()
     } catch {
       cancel()
       return false
@@ -514,17 +534,22 @@ final class FyonaSpeech: NSObject {
   }
 
   private func stopAudio() {
-    if engine.isRunning {
-      engine.stop()
+    guard let eng = engine else { return }
+    engine = nil
+    if eng.isRunning {
+      eng.stop()
     }
-    engine.inputNode.removeTap(onBus: 0)
+    eng.inputNode.removeTap(onBus: 0)
   }
 
   private func finish() {
+    let wasListening = engine != nil
     stopAudio()
     request = nil
     task = nil
-    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    if wasListening {
+      try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+    }
   }
 
   private func cancel() {

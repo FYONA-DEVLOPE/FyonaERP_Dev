@@ -68,7 +68,10 @@ async def _wa_status(env, message_id, status, code=None):
 
 
 class TestHappyPath:
-    async def test_whatsapp_first_then_delivered_never_sms(self, env):
+    async def test_whatsapp_delivered_but_code_not_entered_sms_by_itself(self, env):
+        """Owner 24-12b: «delivered» on WhatsApp is the provider's word. If
+        the code is not entered shortly after, ONE SMS of the same code goes
+        by itself — nobody has to ask."""
         cid = await _start(env)
         assert (await _get(env, cid)).status == "queued"
         await drain(env)
@@ -76,11 +79,42 @@ class TestHappyPath:
         assert ch.status == "sent" and ch.channel == "whatsapp"
         assert len(env.wa.sent) == 1 and env.wa.sent[0]["to"] == PHONE
         await _wa_status(env, ch.wa_message_id, "delivered")
-        env.clock.advance(60)
+        env.clock.advance(engine.SMS_AUTO_AFTER_DELIVERED_SECONDS - 2)
         await drain(env)
-        ch = await _get(env, cid)
-        assert ch.status == "delivered"
-        assert env.sms.sent == [] and await _sms_rows(env, cid) == 0   # never by itself
+        assert (await _get(env, cid)).status == "delivered"
+        assert env.sms.sent == [] and await _sms_rows(env, cid) == 0   # not yet
+        env.clock.advance(3)
+        await drain(env)
+        assert len(env.sms.sent) == 1 and env.sms.sent[0]["to"] == PHONE
+        assert env.sms.sent[0]["code"] == env.wa.sent[0]["code"]        # the same code
+        env.clock.advance(200)
+        await drain(env)
+        assert len(env.sms.sent) == 1 and len(env.wa.sent) == 1         # one only
+        async with env.factory() as db:
+            await engine.verify(db, cid, env.sms.sent[0]["code"], purposes={"signup"})
+            await db.commit()
+        assert (await _get(env, cid)).status == "verified"
+
+    async def test_code_entered_in_time_no_sms(self, env):
+        cid = await _start(env)
+        await drain(env)
+        await _wa_status(env, (await _get(env, cid)).wa_message_id, "delivered")
+        env.clock.advance(10)
+        async with env.factory() as db:
+            await engine.verify(db, cid, env.wa.last_code, purposes={"signup"})
+            await db.commit()
+        env.clock.advance(120)
+        await drain(env)
+        assert env.sms.sent == [] and await _sms_rows(env, cid) == 0
+
+    async def test_sms_by_itself_can_be_switched_off(self, env, monkeypatch):
+        monkeypatch.setenv("FYONA_OTP_AUTO_SMS_AFTER_DELIVERED", "0")
+        cid = await _start(env)
+        await drain(env)
+        await _wa_status(env, (await _get(env, cid)).wa_message_id, "delivered")
+        env.clock.advance(90)
+        await drain(env)
+        assert (await _get(env, cid)).status == "delivered" and env.sms.sent == []
 
     async def test_delivered_on_whatsapp_but_unseen_one_sms_on_request(self, env):
         """Owner 24-12: a marketer in Yemen got «delivered» twice and saw
@@ -113,7 +147,9 @@ class TestHappyPath:
         await drain(env)
         await _wa_status(env, (await _get(env, cid)).wa_message_id, "read")
         env.clock.advance(120)
+        await drain(env)
         assert (await _view(env, cid))["can_request_sms"] is False
+        assert env.sms.sent == [] and await _sms_rows(env, cid) == 0
 
     async def test_code_is_hashed_not_stored_plain(self, env):
         cid = await _start(env)

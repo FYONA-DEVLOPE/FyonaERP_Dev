@@ -15,6 +15,7 @@ import 'package:fyona_partners/core/theme.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fyona_partners/screens/online_agreement.dart';
+import 'package:fyona_partners/screens/status.dart';
 
 Future<void> _cairo() async {
   final l = FontLoader('Cairo');
@@ -36,6 +37,9 @@ class _FakeApi extends Api {
     terms = Map<String, dynamic>.from(body as Map);
     return {...terms!, 'number': 'ON-4F2A91C7', 'date': '2026-12-18', 'expires_on': '2027-12-18', 'min_payout_usd': '70', 'phone': '+967771234567'};
   }
+
+  @override
+  Future<dynamic> get(String path, {Map<String, dynamic>? query}) async => {'items': []};
 
   @override
   Future<dynamic> upload(String path, Map<String, String> f, List<int> bytes, String fileName) async {
@@ -103,7 +107,7 @@ void main() {
     await t.ensureVisible(find.byKey(const ValueKey('online-id-type')));
     await t.tap(find.byKey(const ValueKey('online-id-type')));
     await t.pumpAndSettle();
-    await t.tap(find.text('جواز سفر').last);
+    await t.tap(find.text('بطاقة شخصية').last);
     await t.pumpAndSettle();
     await t.enterText(find.byKey(const ValueKey('online-id-no')), 'A0 1234567');
     await t.ensureVisible(find.byKey(const ValueKey('online-next')));
@@ -111,7 +115,8 @@ void main() {
     await t.pumpAndSettle();
     // step 2: the identity pictures
     expect(find.byKey(const ValueKey('online-id-pic-1')), findsOneWidget);
-    expect(find.byKey(const ValueKey('online-id-pic-2')), findsOneWidget);
+    expect(find.byKey(const ValueKey('online-id-pic-2')), findsOneWidget, reason: 'a card has two sides');
+    expect(find.text('الوجه الأمامي'), findsNothing, reason: 'both pictures are already there');
     await t.tap(find.byKey(const ValueKey('online-to-sign')));
     await t.pumpAndSettle();
     final pad = find.byKey(const ValueKey('signature-pad'));
@@ -143,11 +148,112 @@ void main() {
     await t.pumpAndSettle();
     // identity (3), then the two signed pages (2, 1)
     expect(api.calls, ['/partners/me/agreement-online', '/partners/me/documents#3', '/partners/me/documents#2', '/partners/me/documents#1']);
-    expect(api.terms, {'full_name': 'سالم علي', 'bank_name': 'بنك الكريمي', 'account_no': '3001234567', 'id_type': 'جواز سفر', 'id_number': 'A01234567', 'holder_name': 'سالم علي حسن'});
+    expect(api.terms, {'full_name': 'سالم علي', 'bank_name': 'بنك الكريمي', 'account_no': '3001234567', 'id_type': 'بطاقة شخصية', 'id_number': 'A01234567', 'holder_name': 'سالم علي حسن'});
     expect(api.page2!.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47], reason: 'the second page too');
     expect(api.identity!.sublist(0, 3), [0xFF, 0xD8, 0xFF], reason: 'two pictures joined into one JPEG');
     expect(api.picture!.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47], reason: 'a PNG the server accepts');
     expect(result, true);
+  });
+
+  // Owner 24-12b: the number of pictures follows the document's faces.
+  testWidgets('a passport asks for one picture, a card for its front and its back', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    await Prefs.init();
+    await _cairo();
+    t.view.physicalSize = const Size(390, 800);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    expect(idSides('جواز سفر'), 1);
+    for (final other in ['بطاقة شخصية', 'رخصة قيادة', 'إقامة']) {
+      expect(idSides(other), 2);
+    }
+    final api = _FakeApi();
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        apiProvider.overrideWith((ref) => api),
+        sessionProvider.overrideWith((ref) => Session.fixed(ref, const SessionState(Stage.pending, me: {'partner': {'full_name': 'سالم علي', 'phone': '+967771234567', 'status': 'pending'}, 'documents': 0}))),
+        localeProvider.overrideWith((_) => 'ar'),
+        darkProvider.overrideWith((_) => false),
+      ],
+      child: MaterialApp(theme: fyTheme(false), home: const OnlineAgreementScreen()),
+    ));
+    await t.pumpAndSettle();
+    Future<void> fill(String type) async {
+      await t.enterText(find.byKey(const ValueKey('online-bank')), 'بنك الكريمي');
+      await t.enterText(find.byKey(const ValueKey('online-account')), '3001234567');
+      await t.ensureVisible(find.byKey(const ValueKey('online-id-type')));
+      await t.tap(find.byKey(const ValueKey('online-id-type')));
+      await t.pumpAndSettle();
+      await t.tap(find.text(type).last);
+      await t.pumpAndSettle();
+      await t.enterText(find.byKey(const ValueKey('online-id-no')), 'A01234567');
+      await t.ensureVisible(find.byKey(const ValueKey('online-next')));
+      await t.tap(find.byKey(const ValueKey('online-next')));
+      await t.pumpAndSettle();
+    }
+
+    await fill('جواز سفر');
+    expect(find.byKey(const ValueKey('online-id-pic-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('online-id-pic-2')), findsNothing, reason: 'a passport has one face');
+    expect(find.text('صفحة بيانات الجواز'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('online-to-sign')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('signature-pad')), findsNothing, reason: 'no picture, no signature step');
+    expect(find.text('ارفع صورة الهوية أولاً'), findsOneWidget);
+    await t.tap(find.byType(BackButton));
+    await t.pumpAndSettle();
+    await fill('بطاقة شخصية');
+    expect(find.byKey(const ValueKey('online-id-pic-2')), findsOneWidget);
+    expect(find.text('الوجه الأمامي'), findsOneWidget);
+    expect(find.text('الوجه الخلفي'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('online-to-sign')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('signature-pad')), findsNothing);
+    expect(find.text('ارفع صورة الوجه الأمامي وصورة الوجه الخلفي'), findsOneWidget);
+    expect(api.calls, isEmpty);
+  });
+
+  testWidgets('the paper agreement asks for the identity document first', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    await Prefs.init();
+    await _cairo();
+    t.view.physicalSize = const Size(390, 1500);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final api = _FakeApi();
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        apiProvider.overrideWith((ref) => api),
+        sessionProvider.overrideWith((ref) => Session.fixed(ref, const SessionState(Stage.pending, me: {'partner': {'full_name': 'سالم علي', 'phone': '+967771234567', 'status': 'pending'}, 'documents': 0}))),
+        localeProvider.overrideWith((_) => 'ar'),
+        darkProvider.overrideWith((_) => false),
+      ],
+      child: MaterialApp(theme: fyTheme(false), home: AgreementUploadScreen(onDone: () async {})),
+    ));
+    await t.pumpAndSettle();
+    expect(find.byKey(const ValueKey('identity-type')), findsOneWidget);
+    expect(find.byKey(const ValueKey('identity-1')), findsNothing, reason: 'the type is chosen first');
+    // an agreement page before the identity: refused, with the reason
+    await t.tap(find.byKey(const ValueKey('agreement-1')));
+    await t.pumpAndSettle();
+    expect(find.text('ارفع صورة الهوية أولاً ثم صور الاتفاقية'), findsOneWidget);
+    expect(find.text('التقاط صورة'), findsNothing, reason: 'the camera sheet did not open');
+    Future<void> choose(String type) async {
+      await t.tap(find.byKey(const ValueKey('identity-type')));
+      await t.pumpAndSettle();
+      await t.tap(find.text(type).last);
+      await t.pumpAndSettle();
+    }
+
+    await choose('جواز سفر');
+    expect(find.byKey(const ValueKey('identity-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('identity-2')), findsNothing);
+    await choose('بطاقة شخصية');
+    expect(find.byKey(const ValueKey('identity-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('identity-2')), findsOneWidget);
+    expect(find.text('الوجه الأمامي'), findsOneWidget);
+    expect(find.text('الوجه الخلفي'), findsOneWidget);
+    expect(api.calls.where((c) => c.contains('#')), isEmpty, reason: 'nothing is sent without its pictures');
   });
 
   test('steps: draw, back, forward, tidy, clear', () {

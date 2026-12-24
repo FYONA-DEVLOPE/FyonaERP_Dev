@@ -315,6 +315,13 @@ const idTypes = <(String, String)>[
   ('إقامة', 'Residence permit'),
 ];
 
+/// How many pictures a document needs (owner 24-12b): a passport has one
+/// face (its data page); a card, a licence or a residence permit has two.
+int idSides(String? type) => type == idTypes[1].$1 ? 1 : 2;
+
+/// What each of its pictures is called.
+String idSideLabel(String? type, int side) => idSides(type) == 1 ? 'idPicPassport' : (side == 1 ? 'idPicFront' : 'idPicBack');
+
 /// The white pad the marketer signs on.
 class SignaturePad extends StatelessWidget {
   const SignaturePad({super.key, required this.controller, required this.onSize});
@@ -429,9 +436,12 @@ class _OnlineAgreementScreenState extends ConsumerState<OnlineAgreementScreen> {
     });
   }
 
-  /// Step 2 → 3: at least one picture of the identity document.
+  /// Step 2 → 3: every face of the identity document (a passport: one
+  /// picture; any other document: its front and its back).
   void _toSign() => setState(() {
-        _error = _idPics.isEmpty ? ref.tr('onlineNeedIdPic') : null;
+        final need = idSides(_idType);
+        final have = [for (var s = 1; s <= need; s++) if (_idPics[s] != null) s].length;
+        _error = have == need ? null : ref.tr(need == 1 ? 'onlineNeedIdPic' : 'idNeedBoth');
         if (_error == null) _step = 2;
       });
 
@@ -526,7 +536,7 @@ class _OnlineAgreementScreenState extends ConsumerState<OnlineAgreementScreen> {
       // The identity document first (slot 3), then the agreement's second
       // page, its first page last: the request reaches the administration
       // only when it is complete.
-      final ids = [for (final s in [1, 2]) ?_idPics[s]];
+      final ids = [for (var s = 1; s <= idSides(_idType); s++) ?_idPics[s]];
       final id = await joinIdPictures(ids);
       await api.upload('/partners/me/documents', {'slot': '3'}, id, 'identity.jpg');
       await api.upload('/partners/me/documents', {'slot': '2'}, pages[1], 'agreement-online-2.png');
@@ -598,7 +608,10 @@ class _OnlineAgreementScreenState extends ConsumerState<OnlineAgreementScreen> {
                 isExpanded: true,
                 decoration: InputDecoration(labelText: ref.tr('onlineIdType'), prefixIcon: const Icon(Icons.badge_outlined)),
                 items: [for (final t in idTypes) DropdownMenuItem(value: t.$1, child: Text(ref.watch(localeProvider) == 'ar' ? t.$1 : t.$2))],
-                onChanged: (v) => setState(() => _idType = v),
+                onChanged: (v) => setState(() {
+                  _idType = v;
+                  if (idSides(v) == 1) _idPics.remove(2);
+                }),
               ),
               const SizedBox(height: 12),
               TextField(
@@ -619,17 +632,20 @@ class _OnlineAgreementScreenState extends ConsumerState<OnlineAgreementScreen> {
                 ]),
               ),
             ] else if (_step == 1) ...[
-              Text(ref.tr('onlineIdHint'), style: TextStyle(color: p.text2, height: 1.6)),
+              Text(ref.tr(idSides(_idType) == 1 ? 'idHintOne' : 'idHintTwo'), style: TextStyle(color: p.text2, height: 1.6)),
               const SizedBox(height: 16),
-              Row(children: [
-                for (final slot in const [1, 2]) ...[
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                for (var slot = 1; slot <= idSides(_idType); slot++) ...[
                   if (slot == 2) const SizedBox(width: 12),
-                  Expanded(
-                    child: _IdSlot(
-                      key: ValueKey('online-id-pic-$slot'),
-                      label: ref.tr(slot == 1 ? 'onlineIdPic1' : 'onlineIdPic2'),
-                      image: _idPics[slot],
-                      onTap: () => _chooseId(slot),
+                  Flexible(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 260),
+                      child: IdSlot(
+                        key: ValueKey('online-id-pic-$slot'),
+                        label: ref.tr(idSideLabel(_idType, slot)),
+                        image: _idPics[slot],
+                        onTap: () => _chooseId(slot),
+                      ),
                     ),
                   ),
                 ],
@@ -676,15 +692,18 @@ class _OnlineAgreementScreenState extends ConsumerState<OnlineAgreementScreen> {
 }
 
 /// One side of the identity document: empty, or its picture.
-class _IdSlot extends StatelessWidget {
-  const _IdSlot({super.key, required this.label, required this.image, required this.onTap});
+class IdSlot extends StatelessWidget {
+  const IdSlot({super.key, required this.label, required this.image, required this.onTap, this.sent = false});
   final String label;
   final Uint8List? image;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
+
+  /// Already at the administration (the paper path sends it at once).
+  final bool sent;
   @override
   Widget build(BuildContext context) {
     final p = context.fy;
-    final col = image != null ? Fy.success : Fy.primary;
+    final col = image != null || sent ? Fy.success : Fy.primary;
     return GestureDetector(
       onTap: onTap,
       child: AspectRatio(
@@ -700,7 +719,7 @@ class _IdSlot extends StatelessWidget {
             child: image != null
                 ? Image.memory(image!, fit: BoxFit.cover)
                 : Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Ic(HugeIcons.strokeRoundedCamera01, color: col, size: 28),
+                    Ic(sent ? HugeIcons.strokeRoundedFileValidation : HugeIcons.strokeRoundedCamera01, color: col, size: 28),
                     const SizedBox(height: 8),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 6),

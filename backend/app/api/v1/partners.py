@@ -449,6 +449,8 @@ async def me(p: Partner = Depends(current_partner), db: AsyncSession = Depends(g
     sponsor = await db.get(Partner, p.sponsor_id) if p.sponsor_id else None
     out = {"partner": core.partner_view(p), "unread": int(unread), "documents": int(docs),
            "agreement_pages": int(pages),      # the agreement's two pages (slot 3 = identity)
+           # Owner 24-12b: the identity document is asked for on paper too.
+           "identity": int(docs) > int(pages),
            "settings": _public_cfg(cfg),
            # The marketer he joined through (typed while signing up) and his own team.
            "sponsor": {"full_name": sponsor.full_name, "code": sponsor.code} if sponsor is not None else None,
@@ -940,12 +942,17 @@ async def my_documents(p: Partner = Depends(current_partner), db: AsyncSession =
 
 @router.post("/me/documents")
 async def upload_document(slot: int = Form(..., ge=1, le=3), file: UploadFile = File(...),
+                          id_type: Optional[str] = Form(None, max_length=40),
                           p: Partner = Depends(current_partner), db: AsyncSession = Depends(get_db)):
     """One page of the signed agreement (slot 1 or 2; 3 = the identity
-    document of the online agreement). Only while the sign-up
-    waits: after the decision the administration keeps what it reviewed."""
+    document — its one side, or its two sides joined — asked for with the
+    paper agreement as with the online one, owner 24-12b). Only while the
+    sign-up waits: after the decision the administration keeps what it reviewed."""
     if p.status != "pending":
         raise HTTPException(409, detail="لا يمكن تغيير مستندات الاتفاقية بعد مراجعة الطلب")
+    kind = " ".join((id_type or "").split())[:40]
+    if slot == 3 and len(kind) >= 2:
+        p.id_type = kind
     data = await file.read(DOC_MAX + 1)
     if not data or len(data) > DOC_MAX:
         raise HTTPException(413, detail="حجم الصورة كبير جداً (الحد 10 ميجابايت)")
