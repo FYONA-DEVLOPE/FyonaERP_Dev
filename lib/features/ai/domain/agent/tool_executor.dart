@@ -8,6 +8,8 @@ import 'package:fyona_flutter/core/services/currency/enabled_currencies_service.
 import 'package:fyona_flutter/core/utils/currency_formatter.dart';
 import 'agent_trace.dart';
 import 'sara_currency_names.dart';
+import 'business_sara_guard.dart';
+import 'sara_display.dart' show saraCurrencyLabel;
 import 'param_normalizer.dart';
 import 'sara_money.dart';
 import '../../../gold/data/gold_sara_tools.dart';
@@ -315,11 +317,41 @@ class ToolExecutor {
         }
       }
     }
-    // Last: the identity gate, only once every other rule allows the delete.
+    return null;
+  }
+
+  /// The identity gate, only once every other rule allows the delete.
+  Future<ToolExecutionResult?> _identityRefusal(String tool) async {
     final gate = _identityGate;
-    if (gate != null && identityGatedTools.contains(tool) && !await gate(tool)) {
-      return refuse('لم يتم التحقق من هويتك، لذلك لم أحذف شيئاً.',
-          'Your identity was not verified, so nothing was deleted.', 'IDENTITY_NOT_VERIFIED');
+    if (gate == null || !identityGatedTools.contains(tool) || await gate(tool)) return null;
+    return ToolExecutionResult(tool: tool, success: false, verified: false, errorCode: 'IDENTITY_NOT_VERIFIED',
+        messageAr: 'لم يتم التحقق من هويتك، لذلك لم أحذف شيئاً.',
+        messageEn: 'Your identity was not verified, so nothing was deleted.');
+  }
+
+  /// Every rule that can refuse [toolName] before anything runs, so Sara
+  /// says no at once instead of asking him to confirm what cannot be done.
+  Future<ToolExecutionResult?> precheck(String toolName, Map<String, dynamic> params) async {
+    final refused = await _buttonGuard(toolName, params);
+    if (refused != null) return refused;
+    if (const {'create_transaction', 'create_transfer', 'create_bank_account', 'update_bank_account', 'create_debt', 'pay_debt', 'contribute_to_goal', 'create_recurring', 'create_budget', 'create_savings_goal',
+        'create_financial_tree', 'update_financial_tree', 'add_tree_node', 'update_tree_node'}.contains(toolName)) {
+      final enabled = await loadEnabledCurrencies(_service.currentUserId.toString());
+      final requested = params.entries.where((e) => e.key == 'currency' || e.key.endsWith('_currency'))
+          .map((e) => saraCurrencyId('${e.value}')).where((c) => c.isNotEmpty).toSet();
+      final ids = params.entries.where((e) => const {'account_id', 'bank_account_id', 'from_account_id', 'to_account_id'}.contains(e.key))
+          .map((e) => '${e.value}').toSet();
+      if (ids.isNotEmpty && toolName != 'update_bank_account') {
+        for (final account in await _service.getBankAccounts()) {
+          if (ids.contains(account.id)) requested.add(saraCurrencyId(account.currency));
+        }
+      }
+      final denied = requested.difference(enabled);
+      if (denied.isNotEmpty) {
+        final why = saraCurrencyOff(denied);
+        return ToolExecutionResult(tool: toolName, success: false, messageAr: why.ar, messageEn: why.en,
+            errorCode: 'CURRENCY_NOT_ENABLED', verified: false);
+      }
     }
     return null;
   }
@@ -330,25 +362,8 @@ class ToolExecutor {
     final sw = Stopwatch()..start();
 
     try {
-      final refused = await _buttonGuard(toolName, params);
+      final refused = await precheck(toolName, params) ?? await _identityRefusal(toolName);
       if (refused != null) return refused;
-      if (const {'create_transaction', 'create_transfer', 'create_bank_account', 'create_debt', 'pay_debt', 'contribute_to_goal', 'create_recurring', 'create_budget', 'create_savings_goal',
-          'create_financial_tree', 'update_financial_tree', 'add_tree_node', 'update_tree_node'}.contains(toolName)) {
-        final enabled = await loadEnabledCurrencies(_service.currentUserId.toString());
-        final requested = params.entries.where((e) => e.key == 'currency' || e.key.endsWith('_currency'))
-            .map((e) => saraCurrencyId('${e.value}')).where((c) => c.isNotEmpty).toSet();
-        final ids = params.entries.where((e) => const {'account_id', 'bank_account_id', 'from_account_id', 'to_account_id'}.contains(e.key))
-            .map((e) => '${e.value}').toSet();
-        if (ids.isNotEmpty) {
-          for (final account in await _service.getBankAccounts()) {
-            if (ids.contains(account.id)) requested.add(saraCurrencyId(account.currency));
-          }
-        }
-        final denied = requested.difference(enabled);
-        if (denied.isNotEmpty) return ToolExecutionResult(tool: toolName, success: false,
-          messageAr: 'فعّل العملة أولًا ثم أعد العملية: ${denied.map((c) => currencyName(c, locale: 'ar')).join('، ')}',
-          messageEn: 'Enable the currency first: ${denied.join(', ')}', errorCode: 'CURRENCY_NOT_ENABLED', verified: false);
-      }
       final result = await _executeTool(toolName, params);
       sw.stop();
       trace
@@ -377,7 +392,9 @@ class ToolExecutor {
           friendlyMsg = 'خطأ في الاتصال بالخادم (كود: $statusCode).';
         }
       } else {
-        friendlyMsg = 'حدث خطأ غير متوقع.';
+        final why = saraReason(e);
+        return ToolExecutionResult(tool: toolName, success: false, messageAr: why.ar, messageEn: why.en,
+            errorCode: 'EXECUTION_ERROR', retryable: true, verified: false);
       }
       return ToolExecutionResult(
         tool: toolName,
@@ -1250,15 +1267,16 @@ class ToolExecutor {
     final existing = await _service.getBankAccounts();
     final existingIds = {for (final a in existing) a.id};
     final duplicate = existing.where((a) =>
-      a.bankName.toLowerCase() == bankName.toLowerCase() &&
+      saraBankKey(a.bankName) == saraBankKey(bankName) &&
       a.currency.toUpperCase() == currency.toUpperCase() &&
       (a.accountType == 'savings' ? 'savings' : 'checking') == accountType
     ).firstOrNull;
     if (duplicate != null) {
+      final why = saraDuplicateBank(duplicate.bankName, duplicate.currency, accountType);
       return ToolExecutionResult(
         tool: 'create_bank_account', success: false,
-        messageAr: 'الحساب "$bankName" بالعملة $currency موجود مسبقاً (ID: ${duplicate.id})',
-        messageEn: 'Account "$bankName" in $currency already exists (ID: ${duplicate.id})',
+        messageAr: why.ar,
+        messageEn: why.en,
         entityId: duplicate.id, entityType: 'bank',
         errorCode: 'DUPLICATE_ACCOUNT',
       );
@@ -1299,7 +1317,7 @@ class ToolExecutor {
                     currency.toUpperCase() &&
                 ((m['balance'] as num?)?.toDouble() ?? -1) == openingBalance,
           ),
-          successAr: 'تم إنشاء حساب "$bankName" بالعملة $currency',
+          successAr: 'أنشأت حساب ${accountType == 'savings' ? 'توفير' : 'جاري'} في «$bankName» بعملة ${saraCurrencyLabel(currency, arabic: true)}.',
           successEn: 'Created account "$bankName" in $currency',
           failureAr: 'فشل في إنشاء الحساب — لم يتم العثور عليه بعد الإنشاء',
           failureEn: 'Failed to create account — not found after creation',

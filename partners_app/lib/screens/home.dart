@@ -24,6 +24,7 @@ import 'location.dart';
 import 'operations.dart';
 import 'payouts.dart';
 import 'shell.dart';
+import 'training.dart';
 
 class HomeTab extends ConsumerStatefulWidget {
   const HomeTab({super.key});
@@ -80,7 +81,7 @@ class _HomeTabState extends ConsumerState<HomeTab> {
         child: ListView(
           padding: const EdgeInsets.only(bottom: 110),
           children: [
-            TabHeader(ref.tr('appName'), actions: [
+            TabHeader(ref.tr('appName'), lead: me['tutorials'] == true ? const TrainingButton(key: ValueKey('home-training')) : null, actions: [
               Builder(
                 builder: (bc) => RoundIcon(dark ? HugeIcons.strokeRoundedSun03 : HugeIcons.strokeRoundedMoon02,
                     key: const ValueKey('home-theme'), tooltip: ref.tr(dark ? 'light' : 'dark'), onTap: () {

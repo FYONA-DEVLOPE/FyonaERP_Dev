@@ -40,11 +40,11 @@ MP4 = b"\x00\x00\x00\x18ftypmp42" + b"0" * 300000
 def main() -> int:
     c = httpx.Client(timeout=60)
     run = secrets.token_hex(3)
-    u, pw = E.staff("e2e.centre", ["partners:read", "partners:update", "partners:settings", "partners:payout", "partners:notify"])
+    u, pw = E.staff("e2e.centre", ["partners:read", "partners:money", "partners:approve", "partners:suspend", "partners:delete", "partners:operations", "partners:leads", "partners:payout", "partners:bank", "partners:notify", "partners:posts"])
     H = {"Authorization": "Bearer " + data(c.post(f"{CONTROL}/auth/login", json={"username": u, "password": pw}))["token"]}
     v, vpw = E.staff("e2e.centreview", ["partners:read"])
     HV = {"Authorization": "Bearer " + data(c.post(f"{CONTROL}/auth/login", json={"username": v, "password": vpw}))["token"]}
-    post_id = None
+    post_id, extra = None, []
     try:
         pid, phone, PH = new_marketer(c, run, "مركز")
         c.put(f"{USERS}/partners/me/location", headers=PH, json={"country": "YE", "region": "YE.25", "areas": [
@@ -123,6 +123,57 @@ def main() -> int:
         r2 = c.post(f"{USERS}/partners/centre/posts/{post_id}/comments", headers=PH, json={"body": "تعليق آخر"})
         check("discussion: closed by the administration → no more comments", r.status_code == 200 and r2.status_code == 403, r2.text[:200])
 
+        # ── templates and discussion centres (owner 25-12c) ──
+        def make(**k):
+            return data(c.post(f"{CONTROL}/partners/centre/posts", headers=H, json={"body": "", "comments_on": True, "publish": True, **k}))["post"]
+
+        def act(pid_, **k):
+            return c.post(f"{USERS}/partners/centre/posts/{pid_}/mark", headers=PH, json=k)
+
+        here = {"country": "YE", "id": "YE.25", "ar": "صنعاء", "en": "Sanaa"}
+        poll = make(kind="announcement", title=f"تصويت {run}", options={"template": "poll", "poll": {"question": "متى؟", "choices": [{"text": "صباحاً"}, {"text": "مساءً"}]}, "ack": True})
+        extra.append(poll["id"])
+        ids = [x["id"] for x in poll["options"]["poll"]["choices"]]
+        r = act(poll["id"], kind="vote", value=ids[1])
+        r2 = act(poll["id"], kind="ack")
+        got = data(c.get(f"{USERS}/partners/centre/posts/{poll['id']}", headers=PH))["post"]
+        ins = data(c.get(f"{CONTROL}/partners/centre/posts/{poll['id']}/insight", headers=H))["people"]
+        me_in = next(x for x in ins if x["id"] == pid)
+        check("templates: he votes and confirms he read; the administration sees who", r.status_code == 200 and r2.status_code == 200
+              and got["votes"].get(ids[1]) == 1 and me_in["vote"] == [ids[1]] and me_in["ack"] is True and me_in["seen_at"], f"{r.text[:200]} {str(me_in)[:200]}")
+        far = make(kind="room", title=f"مركز بعيد {run}", options={"regions": [{**here, "id": "YE.99"}]})
+        room = make(kind="room", title=f"مركز {run}", options={"regions": [here], "rules": "الاحترام أولاً", "features": {"links": False}})
+        extra += [far["id"], room["id"]]
+        rooms = {x["id"] for x in data(c.get(f"{USERS}/partners/centre", headers=PH))["rooms"]}
+        check("centres: he has the centre of his governorate only", room["id"] in rooms and far["id"] not in rooms
+              and c.get(f"{USERS}/partners/centre/posts/{far['id']}", headers=PH).status_code == 404, str(rooms))
+        say = lambda **k: c.post(f"{USERS}/partners/centre/posts/{room['id']}/comments", headers=PH, json=k)
+        m1 = data(say(body="السلام عليكم"))
+        r = say(body="شوفوا https://x.com")
+        check("centres: a power switched off is refused with its reason", r.status_code in (400, 403, 422) and "الروابط" in r.text, r.text[:200])
+        c.post(f"{CONTROL}/partners/centre/posts/{room['id']}/comments", headers=H, json={"body": "وعليكم السلام", "reply_to": m1["id"]})
+        r = c.post(f"{CONTROL}/partners/centre/posts/{room['id']}/pictures", headers=H, files={"file": ("p.jpg", JPG, "image/jpeg")}, data={"body": "صورة"})
+        got = data(c.get(f"{USERS}/partners/centre/posts/{room['id']}", headers=PH))["comments"]
+        pic = got[-1].get("file") or {}
+        check("centres: the administration answers his message and sends a picture he opens", r.status_code == 200 and got[1]["reply_to"] == m1["id"]
+              and c.get(f"{USERS}/partners/centre/posts/{room['id']}/files/{pic.get('id')}", headers=PH).status_code == 200, str(got)[:300])
+        c.post(f"{CONTROL}/partners/centre/posts/{room['id']}/messages/{m1['id']}/pin", headers=H)
+        c.post(f"{CONTROL}/partners/centre/posts/{room['id']}/ban", headers=H, json={"partner_id": pid, "on": True})
+        r = say(body="هل أستطيع؟")
+        c.post(f"{CONTROL}/partners/centre/posts/{room['id']}/ban", headers=H, json={"partner_id": pid, "on": False})
+        r2 = say(body="رجعت")
+        check("centres: silenced he cannot write, allowed again he can", r.status_code == 403 and r2.status_code == 200, f"{r.text[:150]} {r2.text[:150]}")
+        c.post(f"{CONTROL}/partners/centre/posts/{room['id']}/state", headers=H, json={"open": False})
+        r = say(body="مغلق")
+        c.post(f"{CONTROL}/partners/centre/posts/{room['id']}/state", headers=H, json={"open": True})
+        c.put(f"{CONTROL}/partners/centre/posts/{room['id']}", headers=H, json={"kind": "room", "title": room["title"], "body": "", "comments_on": True,
+              "options": {**room["options"], "features": {**room["options"]["features"], "approval": True}}})
+        m2 = data(say(body="تنتظر الموافقة"))
+        c.post(f"{CONTROL}/partners/centre/posts/{room['id']}/messages/{m2['id']}/approve", headers=H)
+        after = data(c.get(f"{USERS}/partners/centre/posts/{room['id']}", headers=PH))["comments"]
+        check("centres: stopped at once, reopened, and a message shows after approval", r.status_code == 403 and m2["waiting"] is True
+              and next(x for x in after if x["id"] == m2["id"])["waiting"] is False and any(x["pinned"] for x in after), r.text[:200])
+
         # ── the bank ──
         bank0 = data(c.get(f"{USERS}/partners/me", headers=PH))["partner"]["bank"]
         ask = {"holder_name": f"مستلم {run}", "bank_name": "بنك التجربة الجديد", "account_no": "9000 111", "reason": "أغلقت حسابي القديم"}
@@ -173,6 +224,8 @@ def main() -> int:
               {"partners.centre.draft", "partners.centre.file", "partners.centre.publish", "partners.centre.comment", "partners.centre.delete",
                "partners.bank_reject", "partners.bank_approve"} <= acts, str(acts))
     finally:
+        for x in extra:
+            c.delete(f"{CONTROL}/partners/centre/posts/{x}", headers=H)
         if post_id:
             c.delete(f"{CONTROL}/partners/centre/posts/{post_id}", headers=H)
         db = sqlite3.connect(E.CONTROL_DB)

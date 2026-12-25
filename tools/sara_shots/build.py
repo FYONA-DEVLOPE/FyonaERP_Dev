@@ -5,144 +5,27 @@ Reads the captures of the real app and writes, for the users' app, the
 marketers' app and the server, the pictures and ONE list saying what each
 picture shows and where every button is on it (in the picture's own points).
 
-    build.py <captures folder> [<computer captures folder>]
+    build.py <marketers' captures folder> <users' captures root: phone-ar, phone-en, personal-ar, …>
 
-A capture is 1116×2280 (372×760 points). «hide» covers a person's name,
+A marketers' capture is 1116×2280 (372×760 points). «hide» covers a person's name,
 code or number before the picture is saved.
 """
+import hashlib
+import io
 import json
 import os
+import re
 import sys
 
 from PIL import Image, ImageDraw
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 W, H = 372, 760
-NAV_B = {"الرئيسية": [279, 683, 70, 56], "البنوك": [193, 683, 70, 56], "الديون": [108, 683, 70, 56], "التقارير": [23, 683, 70, 56]}
-NAV_P = {"الرئيسية": [291, 684, 62, 56], "البنوك": [223, 684, 62, 56], "الديون": [155, 684, 62, 56], "الأهداف": [87, 684, 62, 56], "الميزانية": [19, 684, 62, 56]}
 NAV_M = {"الرئيسية": [285, 683, 66, 60], "العمليات": [219, 683, 66, 60], "العملاء": [153, 683, 66, 60], "التقارير": [87, 683, 66, 60], "الحساب": [21, 683, 66, 60]}
-
-
-def grid(names, x0, y0, dx, dy, w, h, cols=3):
-    """Squares laid from the right, row by row."""
-    return {n: [x0 - (i % cols) * dx, y0 + (i // cols) * dy, w, h] for i, n in enumerate(names)}
 
 
 # id: (section, capture, title ar, title en, {button: [x, y, w, h]}, [hidden rects])
 SHOTS = {
-    # ── Business ──
-    "home": ("business", "t_home2", "الرئيسية", "Home", {
-        **grid(["فاتورة بيع", "فاتورة شراء", "المرتجعات", "العملاء", "الموردين", "المخزون", "المصروف/المدخول", "المطابقة", "الفواتير",
-                "المعاملات", "سارة", "الموظفين"], 245, 255, 110.5, 96, 103, 88),
-        "القائمة الجانبية": [338, 14, 28, 28], "الملف الشخصي": [10, 12, 32, 32], "الإشعارات": [52, 12, 32, 32], **NAV_B}, []),
-    "menu": ("business", "v1_end", "القائمة الجانبية", "Side menu", {
-        "الانتقال إلى حسابي الشخصي": [90, 196, 270, 46], "إدارة الفروع": [90, 260, 270, 46], "تفعيل الاشتراك": [90, 325, 270, 44],
-        "اقتراحات والتطوير": [90, 390, 270, 46], "الشروحات التعليمية": [90, 460, 270, 46], "تواصل معنا": [90, 526, 270, 44]}, [[250, 130, 104, 26]]),
-    "sale": ("business", "mk_f01", "فاتورة بيع", "Sale invoice", {
-        "العميل": [16, 112, 340, 118], "إضافة منتجات البيع": [40, 260, 166, 32], "طريقة الدفع": [33, 446, 306, 51],
-        "حساب الدفع": [174, 532, 166, 46], "إصدار الفاتورة": [16, 600, 340, 54]}, []),
-    "sale_items": ("business", "f12", "فاتورة بيع — آخر الصفحة", "Sale invoice — the end", {
-        "طريقة الدفع": [33, 137, 306, 50], "حساب الدفع": [174, 222, 166, 46], "تقسيم على أكثر من حساب": [132, 278, 200, 30],
-        "خيارات إضافية": [16, 383, 340, 77], "إصدار الفاتورة": [16, 600, 340, 54]}, []),
-    "pay_kind": ("business", "f13", "اختر طريقة الدفع", "Choose the payment method", {
-        "دفع كامل": [0, 474, 372, 62], "دفع جزئي": [0, 536, 372, 62], "دين": [0, 599, 372, 62]}, []),
-    "invoice_view": ("business", "f18", "عرض الفاتورة", "The invoice", {
-        "حفظ PDF": [249, 614, 111, 46], "مشاركة": [130, 614, 111, 46], "طباعة": [12, 614, 111, 46]}, []),
-    "purchase": ("business", "p06", "فاتورة شراء", "Purchase invoice", {
-        "المورد": [16, 112, 340, 125], "إضافة منتجات الشراء": [166, 306, 160, 32], "طريقة الدفع": [33, 468, 306, 50],
-        "إصدار فاتورة الشراء": [16, 600, 340, 54]}, []),
-    "returns": ("business", "v01", "المرتجعات", "Returns", {
-        "مرتجع عميل": [192, 112, 164, 121], "مرتجع مورد": [16, 112, 164, 121]}, []),
-    "inventory": ("business", "mk_inv", "المخزون", "Inventory", {
-        "إضافة منتج": [44, 60, 32, 32], "المزيد": [6, 60, 28, 32], "ابحث عن منتج": [16, 112, 340, 48], "قراءة الباركود": [22, 121, 28, 30],
-        "قرب يخلص": [225, 166, 76, 30], "خلص": [169, 166, 50, 30]}, []),
-    "product_add": ("business", "i7", "إضافة منتج", "Add a product", {
-        "اسم المنتج": [16, 176, 340, 48], "الوحدة الأساسية": [16, 234, 340, 62], "الكمية الحالية": [16, 306, 340, 48], "سعر الشراء": [190, 396, 166, 34],
-        "سعر البيع": [16, 396, 166, 34], "الباركود": [16, 448, 340, 48], "حد التنبيه": [16, 506, 340, 48], "حفظ": [16, 586, 340, 52]}, []),
-    "customers": ("business", "k2", "العملاء", "Customers", {
-        "إضافة عميل": [4, 60, 32, 32], "بحث بالاسم أو الهاتف": [16, 120, 340, 48], "دعوة العميل": [55, 208, 97, 24]}, []),
-    "customer_add": ("business", "k1", "إضافة عميل", "Add a customer", {
-        "اسم العميل": [70, 304, 232, 48], "الهاتف": [70, 361, 232, 48], "حفظ": [70, 466, 232, 43]}, []),
-    "debts": ("business", "q14", "الديون", "Debts", {
-        "ديون العملاء": [16, 124, 163, 178], "ديون الموردين": [193, 124, 163, 178]}, []),
-    "debt_invoice": ("business", "q16", "تفاصيل الدين", "Debt details", {
-        "تحصيل من العميل": [191, 366, 165, 46], "عرض الفاتورة": [16, 366, 165, 46], "المدفوعات": [16, 420, 340, 46], "تعديل": [62, 122, 28, 28]}, []),
-    "collect": ("business", "q18", "تحصيل من العميل", "Collect from the customer", {
-        "التحصيل إلى بنك": [16, 171, 340, 45], "المبلغ": [16, 360, 340, 48], "تحصيل": [16, 614, 340, 44]}, []),
-    "suppliers": ("business", "p17", "الموردين", "Suppliers", {
-        "إضافة مورد جديد": [16, 608, 340, 46], "التقارير": [17, 130, 90, 34]}, []),
-    "banks": ("business", "k06", "البنوك", "Banks", {
-        "إضافة بنك": [191, 229, 161, 44], "المصارفة": [20, 229, 161, 44], "الحسابات البنكية": [20, 337, 332, 160]}, []),
-    "exchange": ("business", "k08", "المصارفة بين الحسابات", "Move between accounts", {
-        "من حساب": [41, 151, 290, 52], "إلى حساب": [41, 251, 290, 52], "المبلغ": [41, 315, 290, 41], "تحويل": [41, 372, 290, 44]}, []),
-    "income_expense": ("business", "e12", "المصروف/المدخول", "Income and expenses", {
-        "المصروفات": [16, 110, 108, 41], "المدخولات": [132, 110, 108, 41], "سحب مصروف": [16, 161, 340, 41]}, []),
-    "expense_add": ("business", "e08", "سحب مصروف", "Record an expense", {
-        "العملة": [20, 203, 332, 51], "المبلغ": [20, 274, 332, 51], "سبب السحب": [36, 374, 316, 142], "سحب مصروف": [20, 603, 332, 46]}, []),
-    "reconciliation": ("business", "t_rec", "المطابقة", "Reconciliation", {
-        "مطابقة الحسابات البنكية والكاش": [20, 157, 332, 133], "مطابقة المخزون": [20, 308, 332, 111], "المطابقات السابقة": [20, 437, 332, 44]}, []),
-    "invoices": ("business", "n01", "الفواتير", "Invoices", {
-        "فواتير بيع": [248, 112, 108, 42], "فواتير شراء": [132, 112, 108, 42], "فواتير مرتجعات": [16, 112, 108, 42],
-        "البحث": [64, 166, 292, 40], "فلترة بالتاريخ": [16, 218, 340, 40], "قراءة الباركود": [16, 172, 28, 30]}, []),
-    "reports": ("business", "q01", "التقارير", "Reports", {
-        "الفترة": [16, 109, 340, 36], "العملة": [12, 61, 110, 30], "كم بعت؟": [192, 227, 164, 132], "كم ربحت؟": [16, 235, 164, 116]}, []),
-    "employees": ("business", "m05", "الموظفون", "Employees", {
-        "إضافة موظف": [4, 60, 32, 32], "ربط الموظف": [95, 187, 94, 22]}, []),
-    "employee_add": ("business", "m04", "إضافة موظف", "Add an employee", {
-        "رقم الهاتف": [16, 162, 340, 48], "الراتب": [16, 240, 340, 48], "ربط الموظف بحسابه": [16, 375, 340, 124], "بحث عن الموظف": [16, 506, 340, 44],
-        "حفظ الموظف": [16, 586, 340, 44]}, []),
-    "branches": ("business", "f02", "إدارة الفروع", "Branches", {
-        "فرع جديد": [16, 598, 127, 56], "تعديل الفرع": [31, 146, 168, 46], "تصفير بيانات الفرع": [31, 194, 168, 46]}, []),
-    "backup": ("business", "f05", "النسخ الاحتياطي", "Backup", {
-        "نسخ احتياطي الآن": [16, 157, 340, 56], "إنشاء نسخة جديدة": [16, 223, 340, 54], "الاستعادة من الجهاز": [192, 291, 164, 122],
-        "الاستعادة من سيرفر فيونا": [16, 291, 164, 122], "نسخ تلقائي": [16, 425, 340, 64], "تصدير البيانات": [192, 534, 164, 104],
-        "الاستيراد الذكي": [16, 534, 164, 104]}, []),
-    "settings": ("business", "z06", "الملف الشخصي — التفضيلات", "Profile — preferences", {
-        "المظهر": [18, 106, 336, 58], "معلومات النقرات": [18, 168, 336, 58], "اللغة": [18, 230, 336, 58], "تخصيص الفواتير": [18, 291, 336, 58],
-        "تخصيص عملات قسم الأعمال": [18, 352, 336, 58], "طريقة كتابة المبالغ": [18, 413, 336, 58], "السماح بالدفع حتى لو الرصيد ما يكفي": [18, 474, 336, 60],
-        "الحساب والأمان": [18, 598, 336, 46]}, []),
-    "customize": ("business", "u00", "تخصيص قسم الأعمال", "Customise Business", {
-        "إظهار الأقسام أو إخفاؤها": [16, 211, 340, 170]}, []),
-    # ── Personal ──
-    "p_home": ("personal", "ph1", "الرئيسية", "Home", {
-        **grid(["إضافة دخل", "سحب مصروف", "المعاملات"], 245, 277, 110.5, 0, 103, 86),
-        **grid(["التقارير", "حساباتي مع التجار", "سارة"], 245, 407, 110.5, 0, 103, 86),
-        "عرض الكل": [16, 518, 64, 26], "القائمة الجانبية": [338, 14, 28, 28], "الملف الشخصي": [10, 12, 32, 32], "الإشعارات": [52, 12, 32, 32], **NAV_P}, []),
-    "p_menu": ("personal", "pmenu", "القائمة الجانبية", "Side menu", {
-        "الانتقال إلى قسم الأعمال": [90, 196, 270, 46], "تفعيل الاشتراك": [90, 253, 270, 44], "اقتراحات والتطوير": [90, 317, 270, 46],
-        "الشروحات التعليمية": [90, 389, 270, 46], "تواصل معنا": [90, 454, 270, 44]}, [[250, 130, 104, 26]]),
-    "p_income": ("personal", "a13", "إضافة دخل", "Add income", {
-        "كاش أو حساب بنكي": [20, 128, 332, 51], "العملة": [20, 203, 332, 51], "المبلغ": [20, 274, 332, 51], "التصنيف": [36, 374, 316, 142],
-        "إضافة دخل": [20, 603, 332, 46]}, []),
-    "p_expense": ("personal", "e04", "سحب مصروف", "Record an expense", {
-        "العملة": [20, 150, 332, 51], "المبلغ": [20, 221, 332, 51], "التصنيف": [36, 321, 316, 142], "سحب من ميزانية": [20, 474, 332, 50],
-        "سحب مصروف": [20, 612, 332, 46]}, []),
-    "p_banks": ("personal", "pb", "البنوك", "Banks", {
-        "إضافة بنك": [191, 229, 161, 44], "المصارفة": [20, 229, 161, 44], "الحسابات البنكية": [20, 337, 332, 160]}, []),
-    "p_exchange": ("personal", "k04", "المصارفة بين الحسابات", "Move between accounts", {
-        "من حساب": [41, 366, 290, 52], "إلى حساب": [41, 466, 290, 52], "المبلغ": [41, 530, 290, 41], "تحويل": [41, 587, 290, 44]}, []),
-    "p_debts": ("personal", "pd", "الديون", "Debts", {
-        "إضافة دين جديد": [20, 275, 332, 49], "تحصيل": [269, 487, 83, 40], "تعديل": [187, 487, 82, 40], "تفاصيل": [103, 487, 83, 40], "حذف": [20, 487, 83, 40]},
-        [[210, 408, 66, 26]]),
-    "p_debt_add": ("personal", "d01", "إضافة دين جديد", "Add a debt", {
-        "عليّ دين": [191, 136, 161, 85], "دين لي": [20, 136, 161, 85], "اسم الشخص": [20, 237, 332, 41], "المبلغ": [20, 290, 332, 41],
-        "موعد السداد": [20, 403, 332, 60], "تنبيه عند موعد السداد": [20, 476, 332, 40], "إضافة الدين": [20, 614, 332, 44]}, []),
-    "p_goals": ("personal", "pg", "الأهداف", "Goals", {
-        "هدف ادخار جديد": [20, 64, 332, 60], "إضافة مبلغ": [38, 384, 296, 52]}, []),
-    "p_budget": ("personal", "pbud", "الميزانية", "Budget", {
-        "إنشاء ميزانية جديدة": [32, 175, 308, 44], "ميزانية الشهر": [16, 251, 340, 177]}, []),
-    "p_budget_new": ("personal", "g04", "إنشاء ميزانية جديدة", "Create a budget", {
-        "اسم الميزانية": [16, 236, 340, 46], "التالي": [16, 610, 340, 44]}, []),
-    "p_reports": ("personal", "r01", "التقارير", "Reports", {
-        "الفترة": [16, 109, 340, 37], "العملة": [10, 61, 121, 30], "التقرير الشامل": [16, 583, 340, 87]}, []),
-    "p_recurring": ("personal", "c27", "المعاملات المتكررة", "Recurring entries", {
-        "المتكررة": [0, 110, 186, 44], "المعاملات": [186, 110, 186, 44], "إنشاء معاملة متكررة جديدة": [16, 269, 340, 44]}, []),
-    "p_backup": ("personal", "u05", "النسخ الاحتياطي", "Backup", {
-        "نسخ احتياطي الآن": [16, 157, 340, 56], "إنشاء نسخة جديدة": [16, 223, 340, 54], "الاستعادة من الجهاز": [192, 291, 164, 122],
-        "الاستعادة من سيرفر فيونا": [16, 291, 164, 122], "نسخ تلقائي": [16, 425, 340, 64], "تصدير البيانات": [16, 534, 340, 104]}, []),
-    "p_settings": ("personal", "u01", "الملف الشخصي — التفضيلات", "Profile — preferences", {
-        "المظهر": [18, 266, 336, 58], "معلومات النقرات": [18, 328, 336, 58], "اللغة": [18, 390, 336, 58], "إشعارات سارة الذكية": [18, 451, 336, 118],
-        "وقت الإشعار اليومي": [30, 526, 136, 34], "تخصيص التقارير والفواتير": [18, 574, 336, 58]}, []),
     # ── the marketers' app ──
     "home_m": ("partners", "mq_h2", "الرئيسية", "Home", {
         "ملخص أرباحك": [18, 0, 336, 118], "طلب الصرف": [249, 132, 106, 96], "طلبات الصرف": [133, 132, 106, 96], "بنكي": [18, 132, 106, 96],
@@ -187,38 +70,143 @@ SHOTS = {
 }
 
 
-# The computer's pages: the words found on the page that are the button's
-# value, not its name, and the buttons drawn as a symbol only.
-DESK_NAMES = {
-    "sale": {"عميل نقدي": "العميل", "دفع كامل": "طريقة الدفع", "كاش-SAR": "حساب الدفع", "المبلغ المدفوع...": "المبلغ المدفوع"},
-    "purchase": {"مورد نقدي": "المورد", "دفع كامل": "طريقة الدفع", "كاش-SAR": "حساب الدفع", "المبلغ المدفوع...": "المبلغ المدفوع"},
-    "home": {"ساره": "سارة"}, "banks": {"دولار أمريكي": "العملة"}, "employee_add": {"\U0001F1F8\U0001F1E6 ريال سعودي": "عملة الراتب"},
-    "product_add": {"قطعة": "الوحدة الأساسية"}, "reports": {"ريال سعودي": "العملة"},
+# The users' app: every page is captured from the app itself in both languages
+# (test/business_commerce_offline_screens_test.dart, «screens for Sara»), which
+# writes beside each picture where every button really is. Here: the words that
+# are a button's value and not its name, and the buttons drawn as a symbol only.
+NAMES = {
+    "عميل نقدي": ("العميل", "Customer"), "مورد نقدي": ("المورد", "Supplier"), "دفع كامل": ("طريقة الدفع", "Payment method"),
+    "كاش-SAR": ("حساب الدفع", "Payment account"), "ساره": ("سارة", "Sara"), "🇸🇦 ريال سعودي": ("العملة", "Currency"),
+    "دولار أمريكي": ("العملة", "Currency"), "ريال سعودي": ("العملة", "Currency"), "قطعة": ("الوحدة الأساسية", "Base unit"),
+    "المبلغ المدفوع...": ("المبلغ المدفوع", "Amount paid"), "مصرف الراجحي": ("فتح البنك", "Open the bank"),
+    "أحمد صالح": ("فتح العميل", "Open the customer"), "مؤسسة النور": ("فتح المورد", "Open the supplier"),
+    "قهوة عربية 500 جرام": ("فتح المنتج", "Open the product"), "INV-1": ("فتح الفاتورة", "Open the invoice"),
 }
-DESK_DROP = {"مساحة العمل", "بواسطة", "كاش", "حساب جاري", "رجوع", "فاتح", "العربية", "1 قطعة", "1 عملات", "الافتراضي", "Ctrl", "+", "N", "P", "Shift", "W",
-             "قهوة عربية 500 جرام", "تمر سكري 1 كيلو", "هيل أخضر 250 جرام", "زعفران 5 جرام", "بدء المطابقة",
-             "كل تغيير يُحفظ على جهازك وفي سيرفر فيونا", "ارجاع منتجات من قبل العميل", "ارجاع منتجات للمورد",
-             "مطابقة أرصدة البنوك والكاش مع الواقع", "جرد الكميات الفعلية وتسويتها", "كم بعت وكم اشتريت وكم دُفع", "دخل الحسابات وخرجها وأرصدتها"}
+# On these pages the words above are the button's own name.
+OWN = {"pay_kind": {"دفع كامل"}, "sale_customer": {"عميل نقدي"}}
+DROP = {"مساحة العمل", "بواسطة", "كاش", "حساب جاري", "رجوع", "فاتح", "العربية", "1 قطعة", "1 عملات", "الافتراضي", "Ctrl", "+", "N", "P", "Shift", "W",
+        "تمر سكري 1 كيلو", "هيل أخضر 250 جرام", "زعفران 5 جرام", "كل تغيير يُحفظ على جهازك وفي سيرفر فيونا", "ارجاع منتجات من قبل العميل",
+        "ارجاع منتجات للمورد", "مطابقة أرصدة البنوك والكاش مع الواقع", "جرد الكميات الفعلية وتسويتها", "كم بعت وكم اشتريت وكم دُفع",
+        "دخل الحسابات وخرجها وأرصدتها", "حساب الكاش", "فرع اختبار مستقل", "قسم الأعمال", "القسم الشخصي", "رصيد البداية", "SAR", "PDF", "حدث خطأ",
+        "غير مرتبط", "تجريبية", "نشط", "حالة الاشتراك", "إعادة المحاولة", "مستخدم", "لا توجد نسخة بعد", "آخر نسخة"}
+NAV = {"الرئيسية", "البنوك", "الديون", "التقارير", "الأهداف", "الميزانية"}
+NAV_HOME = {"home", "p_home"}
+# Symbols of the phone's top bar and page bars, measured on the Arabic page;
+# the English page is its mirror.
+BAR = {"القائمة الجانبية": ("Side menu", [338, 14, 28, 28]), "الملف الشخصي": ("Profile", [10, 12, 32, 32]), "الإشعارات": ("Notifications", [52, 12, 32, 32])}
+PLUS = [8, 60, 32, 32]
+MORE = {
+    "home": BAR, "p_home": BAR,
+    "customers": {"إضافة عميل": ("Add a customer", PLUS)}, "suppliers": {"إضافة مورد": ("Add a supplier", PLUS)},
+    "inventory": {"إضافة منتج": ("Add a product", [44, 60, 32, 32]), "المزيد": ("More", [6, 60, 28, 32]), "تحليل الصقر": ("Falcon analysis", [84, 58, 32, 34])},
+    "employees": {"إضافة موظف": ("Add an employee", PLUS)},
+    "product": {"تعديل المنتج": ("Edit the product", [44, 60, 32, 32]), "حذف المنتج": ("Delete the product", [8, 60, 32, 32])},
+    "categories": {"إضافة تصنيف": ("Add a category", PLUS)},
+}
 DESK_MORE = {
-    "customers": {"إضافة عميل": [6, 104, 36, 36]}, "suppliers": {"إضافة مورد": [6, 104, 36, 36]},
-    "home": {"الملف الشخصي": [8, 56, 36, 36], "الإشعارات": [50, 56, 36, 36]},
-    "shortcuts": {"طباعة الفاتورة التي صدرت الآن": [80, 792, 872, 52]},
+    "customers": {"إضافة عميل": ("Add a customer", [6, 104, 36, 36])}, "suppliers": {"إضافة مورد": ("Add a supplier", [6, 104, 36, 36])},
+    "home": {"الملف الشخصي": ("Profile", [8, 56, 36, 36]), "الإشعارات": ("Notifications", [50, 56, 36, 36])},
+    "shortcuts": {"طباعة الفاتورة التي صدرت الآن": ("Print the invoice just issued", [80, 792, 872, 52])},
 }
 
 
-def desk_spots(page, found):
-    names = DESK_NAMES.get(page, {})
-    out = {names.get(n, n): r for n, r in found.items() if n in names or n not in DESK_DROP}
-    if page == 'home':
-        out = {n: r for n, r in out.items() if not n.startswith('\U0001F1F8')}
-    if page == 'shortcuts':
-        out = {}
-    return {**out, **DESK_MORE.get(page, {})}
+def clean(label):
+    return ' '.join(re.sub(r'[\u200e\u200f\u2066-\u2069]', '', label or '').split()).strip(' :…')
 
 
-def main(src, desk=None):
+def pairs(page, ar, en, words, desk):
+    """{Arabic name: ([ar rect], English name, [en rect] or None)}: both
+    languages build the same page, so the same place in the list is the same
+    button; when the lists differ the app's own translation says which."""
+    same = len(ar) == len(en)
+    by = {}
+    for e in en:
+        if e:
+            by.setdefault(clean(e[0]).lower(), e)
+    out = {}
+    for i, a in enumerate(ar):
+        if not a:
+            continue
+        raw = clean(a[0])
+        own = raw in OWN.get(page, ())
+        if raw in DROP or (raw in NAV and not desk and page not in NAV_HOME) or (not own and raw not in NAMES and re.search(r'\d{3,}|\d/\d|[A-Z]{3}-', raw)):
+            continue
+        e = en[i] if same else None
+        if e is None:
+            e = next((by[t] for t in words.get(raw, ()) if t in by), None)
+        name, named = (raw, None) if own or raw not in NAMES else NAMES[raw]
+        if name in out:
+            continue
+        out[name] = (a[1:], named or (clean(e[0]) if e else next(iter(words.get(raw + '|text', ())), None)), e[1:] if e else None)
+    return out
+
+
+def translations():
+    a, e = (json.load(open(os.path.join(ROOT, f'assets/l10n/app_{x}.arb'), encoding='utf-8')) for x in ('ar', 'en'))
+    out = {}
+    for k, v in a.items():
+        if isinstance(v, str) and isinstance(e.get(k), str):
+            out.setdefault(clean(v), []).append(clean(e[k]).lower())
+            out.setdefault(clean(v) + '|text', []).append(clean(e[k]))
+    return out
+
+
+def users_pictures(root, folder, out):
+    words = translations()
+    for device, section in (('phone', 'business'), ('personal', 'personal'), ('desk', 'desktop')):
+        desk = device == 'desk'
+        src = {x: os.path.join(root, f'{device}-{x}') for x in ('ar', 'en')}
+        shown = {}                         # a long page's later parts: only what the parts before did not show
+        for f in sorted((f for f in os.listdir(src['ar']) if f.endswith('.json')), key=lambda f: (re.sub(r'_\d$', '', f[:-5]), f)):
+            page = f[:-5]
+            first = re.sub(r'_\d$', '', page)
+            if first in SKIP or not os.path.exists(os.path.join(src['en'], f)):
+                if first not in SKIP:
+                    print('no English capture:', device, page)
+                continue
+            m, n = (json.load(open(os.path.join(src[x], f), encoding='utf-8')) for x in ('ar', 'en'))
+            if len(m['spots']) != len(n['spots']):
+                print('different lists:', device, page, len(m['spots']), len(n['spots']))
+            found = {} if page == 'shortcuts' else pairs(first, m['spots'], n['spots'], words, desk)
+            found = {k: v for k, v in found.items() if k not in shown.get(first, ())}
+            if page == first:
+                w = m['w']
+                for k, (e, r) in (DESK_MORE if desk else MORE).get(page, {}).items():
+                    found[k] = (r, e, [w - r[0] - r[2], *r[1:]])
+            if not found:
+                continue
+            shown.setdefault(first, set()).update(found)
+            sid = ('d_' if desk else '') + page
+            files = []
+            for x in ('ar', 'en'):
+                im = Image.open(os.path.join(src[x], page + '.png')).convert('RGB')
+                if not desk:
+                    im = im.resize((round(m['w'] * 1.75), round(m['h'] * 1.75)), Image.LANCZOS)
+                buf = io.BytesIO()
+                im.save(buf, 'webp', quality=58, method=6)
+                # The name follows the picture: an app keeps showing the one its
+                # places were measured on, whatever is added later.
+                files.append(f"{sid}{'' if x == 'ar' else '_en'}_{hashlib.sha256(buf.getvalue()).hexdigest()[:8]}.webp")
+                with open(os.path.join(folder, files[-1]), 'wb') as h:
+                    h.write(buf.getvalue())
+            out[sid] = {"section": section, "files": files, "ar": m['ar'], "en": m['en'], "w": m['w'], "h": m['h'],
+                        "spots": {k: v[0] for k, v in found.items()},
+                        "names": {k: v[1] for k, v in found.items() if v[1]},
+                        "spots_en": {k: v[2] for k, v in found.items() if v[2]}}
+
+
+# Pages that need the server: nothing of them shows in a capture.
+SKIP = {"sessions", "falcon", "report_sales", "suggestions", "p_report", "smart_import"}
+
+
+def main(src, users=None):
     out = {}
     dirs = {"users": os.path.join(ROOT, 'assets/sara_shots'), "partners": os.path.join(ROOT, 'partners_app/assets/sara_shots')}
+    # The users' pictures stay on the server (the app would grow by 6 MB) and
+    # the app keeps what it showed. Old ones are never deleted: an older app
+    # still asks for them.
+    served = os.path.join(ROOT, 'backend/app/domain/data/sara_shots')
+    os.makedirs(served, exist_ok=True)
     for d in dirs.values():
         os.makedirs(d, exist_ok=True)
         for f in os.listdir(d):
@@ -235,21 +223,10 @@ def main(src, desk=None):
             draw.rectangle([x * k, y * k, (x + w) * k, (y + h) * k], fill=ink)
             soft = tuple(int(c + (128 - c) * .28) for c in ink)
             draw.rounded_rectangle([(x + 4) * k, (y + h * .28) * k, (x + w - 4) * k, (y + h * .72) * k], radius=h * .2 * k, fill=soft)
-        app = 'partners' if section == 'partners' else 'users'
-        (im.resize((w0 * 2, h0 * 2), Image.LANCZOS) if w0 < 500 else im).save(os.path.join(dirs[app], sid + '.webp'), quality=78, method=6)
+        (im.resize((w0 * 2, h0 * 2), Image.LANCZOS) if w0 < 500 else im).save(os.path.join(dirs['partners'], sid + '.webp'), quality=78, method=6)
         out[sid] = {"section": section, "ar": ar, "en": en, "w": w0, "h": h0, "spots": {n: [round(v) for v in r] for n, r in spots.items()}}
-    if desk:
-        # The computer's own screens: captured by «computer screens for Sara» in
-        # test/business_commerce_offline_screens_test.dart,
-        # which writes where every button really is beside each picture.
-        for f in sorted(os.listdir(desk)):
-            if not f.endswith('.json'):
-                continue
-            sid = 'd_' + f[:-5]
-            m = json.load(open(os.path.join(desk, f)))
-            im = Image.open(os.path.join(desk, f[:-5] + '.png')).convert('RGB')
-            im.save(os.path.join(dirs['users'], sid + '.webp'), quality=78, method=6)
-            out[sid] = {"section": "desktop", "ar": m["ar"], "en": m["en"], "w": m["w"], "h": m["h"], "spots": desk_spots(f[:-5], m["spots"])}
+    if users:
+        users_pictures(users, served, out)
     pick = lambda app: {k: v for k, v in out.items() if (v['section'] == 'partners') == (app == 'partners')}  # noqa: E731
     for app, d in dirs.items():
         json.dump(pick(app), open(os.path.join(d, 'shots.json'), 'w'), ensure_ascii=False, indent=0, separators=(',', ':'))

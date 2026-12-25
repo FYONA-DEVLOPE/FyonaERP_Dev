@@ -36,6 +36,14 @@ void main() {
     expect(route('open the cash box', ar: false), '/banks');
   });
 
+  test('the button reads as Arabic does', () {
+    for (final (asked, label) in [('افتح الموردين', 'فتح الموردين'), ('افتح الموظفين', 'فتح الموظفين'), ('افتح المخزون', 'فتح المنتجات')]) {
+      final out = saraEnsureScreenAction(
+          userQuery: asked, reply: 'تفضل، اضغط الزر', actions: const [], arabic: true, business: true);
+      expect(out.first.label, label);
+    }
+  });
+
   test('the missing banks button is attached in Business, never the Personal one', () {
     final out = saraEnsureScreenAction(
       userQuery: 'open the banks',

@@ -186,7 +186,7 @@ class _JobRequestsPageState extends ConsumerState<JobRequestsPage> {
                   ),
               ],
             ),
-            trailing: const Icon(Icons.chevron_left_rounded),
+            trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => _open('${inv['id']}'),
           ),
         ),

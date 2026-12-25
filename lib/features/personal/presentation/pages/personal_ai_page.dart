@@ -50,8 +50,8 @@ class _PersonalAiPageState extends ConsumerState<PersonalAiPage> {
     return SaraChatPage(
       prefixWelcomeWithName: false,
       welcomeMessage: l10n.locale.languageCode == 'ar'
-          ? 'أهلًا $firstName، أنا سارة. اسألني عن حسابك الشخصي أو اطلب عملية وسأساعدك.'
-          : 'Hi $firstName, I’m Sara. Ask about your personal finances or request an operation.',
+          ? 'أهلًا${firstName.isEmpty ? '' : ' $firstName'}، أنا سارة. اسألني عن حسابك الشخصي أو اطلب عملية وسأساعدك.'
+          : 'Hi${firstName.isEmpty ? '' : ' $firstName'}, I’m Sara. Ask about your personal finances or request an operation.',
       suggestedQuestions: [
         if (balance > 0) l10n.translate('personalAiQBalance'),
         if (txCount > 0) l10n.translate('personalAiQSpendingAnalysis'),

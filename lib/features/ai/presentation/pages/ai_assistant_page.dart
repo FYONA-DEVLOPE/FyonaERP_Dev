@@ -17,7 +17,7 @@ class AiAssistantPage extends ConsumerWidget {
     return SaraChatPage(
       prefixWelcomeWithName: false,
       enableFilePicker: true,
-      inputHint: ar ? 'اسأل عن الفرع أو اطلب تنفيذ عملية...' : 'Ask about this branch or request an operation…',
+      inputHint: ar ? 'اسأل سارة أو اطلب عملية…' : 'Ask Sara or request a task…',
       suggestedQuestions: ar ? const ['كيف وضع شغلي؟', 'كم أرصدة البنوك؟', 'إيش المنتجات القريبة من النفاد؟', 'اعرض ديون العملاء والموردين']
           : const ['How is my business?', 'Show bank balances', 'Which products are running low?', 'Show customer and supplier debts'],
       key: ValueKey('sara_${BranchScope.organizationId}_${BranchScope.allMode}_${BranchScope.branchId}'),

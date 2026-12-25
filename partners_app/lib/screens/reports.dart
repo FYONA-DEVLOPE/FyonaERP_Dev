@@ -88,7 +88,7 @@ class ReportsTab extends ConsumerWidget {
             for (final d in months)
               ListTile(
                 title: Text(DateFormat('MMMM y', lang == 'en' ? 'en' : 'ar').format(d), style: const TextStyle(fontWeight: FontWeight.w700)),
-                trailing: const Icon(Icons.chevron_left),
+                trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(c).pop(d),
               ),
           ]),

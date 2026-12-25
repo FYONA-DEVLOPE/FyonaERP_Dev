@@ -316,7 +316,7 @@ class EmployerWorkspacePage extends ConsumerWidget {
                               ),
                             ),
                           ),
-                          Icon(Icons.chevron_left_rounded, color: soft),
+                          Icon(Icons.chevron_right_rounded, color: soft),
                         ],
                       ),
                     ),

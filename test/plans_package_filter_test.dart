@@ -75,4 +75,47 @@ void main() {
       });
     }
   }
+
+  testWidgets('his own plan opens from its card and its button, as a renewal', (tester) async {
+    tester.view.physicalSize = const Size(800, 6000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final dio = Dio();
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (options, handler) =>
+        handler.resolve(Response(requestOptions: options, statusCode: 200, data: {'data': {}}))));
+    final opened = <Uri>[];
+    final router = GoRouter(initialLocation: '/subscription', routes: [
+      GoRoute(path: '/subscription', builder: (_, _) => PlansPage()),
+      GoRoute(path: '/subscription/pay', builder: (_, state) {
+        opened.add(state.uri);
+        return const Scaffold(body: Text('pay'));
+      }),
+    ]);
+    final end = DateTime.now().add(const Duration(days: 90)).toIso8601String();
+    await tester.pumpWidget(ProviderScope(overrides: [
+      authProvider.overrideWith((ref) => _Auth()),
+      apiClientProvider.overrideWithValue(ApiClient(dio: dio)),
+      subscriptionStatusProvider.overrideWith((ref) async => {'status': 'active',
+        'subscriptions': {'premium': {'status': 'active', 'end_date': end}}}),
+      subscriptionPlansProvider.overrideWith((ref) async => [
+        for (final key in ['personal', 'premium'])
+          SubscriptionPlan(id: key, name: 'paid-$key', packageType: key, priceYearly: 10),
+      ]),
+    ], child: MaterialApp.router(routerConfig: router, locale: const Locale('ar'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates, supportedLocales: AppLocalizations.supportedLocales)));
+    await tester.pumpAndSettle();
+    expect(find.text('الباقة الحالية'), findsOneWidget);
+    expect(find.text('تجديد الباقة'), findsOneWidget);
+    expect(find.byKey(const ValueKey('plan-subscribe-personal')), findsNothing, reason: 'the golden plan already covers it');
+    for (final target in [find.byKey(const ValueKey('plan-renew-premium')), find.text('paid-premium')]) {
+      opened.clear();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+      expect(opened.last.queryParameters, containsPair('renew', '1'));
+      expect(opened.last.queryParameters['plan_id'], 'premium');
+      router.pop();
+      await tester.pumpAndSettle();
+    }
+  });
 }

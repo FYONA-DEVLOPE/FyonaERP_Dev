@@ -95,6 +95,8 @@ Future<void> _fonts() async {
     loader.addFont(f.readAsBytes().then((b) => ByteData.view(b.buffer)));
   }
   await loader.load();
+  final icons = File('${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
+  if (icons.existsSync()) await (FontLoader('MaterialIcons')..addFont(Future.value(ByteData.sublistView(icons.readAsBytesSync())))).load();
 }
 
 void main() {
@@ -116,20 +118,26 @@ void main() {
     expect(partAt(parts, 129), 0);
     expect(partAt(parts, 130), 1);
     expect(partAt(const [], 5), -1);
-    expect(playerUrl('https://api.fyonacompany.com/api/v1', 'abc', lang: 'en'), 'https://api.fyonacompany.com/api/v1/tutorials/player?v=abc&s=0&hl=en&pv=2');
+    expect(playerUrl('https://api.fyonacompany.com/api/v1', 'abc', lang: 'en'), 'https://api.fyonacompany.com/api/v1/tutorials/player?v=abc&s=0&hl=en&pv=3');
   });
 
   for (final w in [320.0, 360.0, 430.0]) {
     for (final lang in ['ar', 'en']) {
       final tag = '${w.toInt()}-$lang';
       testWidgets('phone $tag: personal and business apart, sections and videos, nothing cut', (t) async {
-        _size(t, w, 1100);
+        _size(t, w, 1700);
         await t.pumpWidget(_app(const TutorialsPage(), lang));
         await _settle(t);
         final ar = lang == 'ar';
         expect(t.takeException(), isNull);
         expect(find.text(ar ? 'الشروحات التعليمية' : 'Tutorials'), findsOneWidget);
+        // Owner 25-12c: the filter stands at the top, business first, and
+        // each side shows its own lessons only.
+        expect(find.text(ar ? 'شرح الديون' : 'Debts'), findsNothing);
+        await t.tap(find.byKey(const ValueKey('track-personal')));
+        await _settle(t);
         expect(find.text(ar ? 'شرح الديون' : 'Debts'), findsOneWidget);
+        expect(find.text(ar ? 'شرح الفواتير' : 'Invoices'), findsNothing);
         await t.tap(find.byKey(const ValueKey('track-business_mobile')));
         await _settle(t);
         for (final s in ar ? ['شرح الفواتير', 'شرح المرتجعات', 'شرح المطابقة'] : ['Invoices', 'Returns', 'Reconciliation']) {
@@ -140,7 +148,7 @@ void main() {
         // line, never its description.
         expect(find.text('كل ما تحتاجه لتصدر فاتورتك الأولى وتطبعها'), findsNothing);
         final tile = t.getRect(find.byKey(const ValueKey('video-v1')));
-        final name = find.descendant(of: find.byKey(const ValueKey('video-v1')), matching: find.byType(FittedBox));
+        final name = find.descendant(of: find.byKey(const ValueKey('video-v1')), matching: find.byType(OneLineTitle));
         expect(t.getRect(name).right, lessThanOrEqualTo(tile.right));
         expect(t.getRect(name).left, greaterThanOrEqualTo(tile.left));
         expect(t.widget<Text>(find.descendant(of: name, matching: find.byType(Text))).maxLines, 1);
@@ -153,7 +161,7 @@ void main() {
         await _settle(t);
         // Owner 25-12: the reels way, upright and full screen.
         expect(find.byType(TutorialReelsScreen), findsOneWidget);
-        expect(t.getSize(find.byKey(const ValueKey('reel-touch'))), Size(w, 1100));
+        expect(t.getSize(find.byKey(const ValueKey('reel-touch'))), Size(w, 1700));
         expect(t.takeException(), isNull);
       });
 
@@ -235,6 +243,8 @@ void main() {
       e.c.add({'t': 'time', 'pos': 140, 'dur': 270, 'buf': .7, 'rate': 1, 'q': 'hd1080'});
       await t.pump(const Duration(milliseconds: 100));
       expect(t.takeException(), isNull);
+      await t.tap(find.byKey(const ValueKey('set-parts')));
+      await _settle(t);
       final player = t.getRect(find.byKey(const ValueKey('reel-touch'))), part = t.getRect(find.byKey(const ValueKey('part-0')));
       expect(part.left, greaterThan(player.right));                              // beside (right of) the upright picture
       expect(player.height, greaterThan(player.width));

@@ -510,7 +510,7 @@ class _EmployeeDebtsPageState extends ConsumerState<EmployeeDebtsPage> {
               ),
           ],
         ),
-        trailing: const Icon(Icons.chevron_left_rounded),
+        trailing: const Icon(Icons.chevron_right_rounded),
         onTap: () =>
             !widget.readOnly && _settle ? _payment(row) : _receipt(row),
       ),

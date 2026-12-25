@@ -16,6 +16,7 @@ import '../../../employees/presentation/pages/job_requests_page.dart';
 import '../../../employees/presentation/providers/employee_providers.dart';
 import '../providers/subscription_providers.dart';
 import 'desktop_subscribe_page.dart';
+import '../../domain/section_access.dart';
 import '../../../tutorials/tutorials_page.dart';
 
 /// The computer's subscription page (owner 11-12): one plan only, the
@@ -78,10 +79,12 @@ class _DesktopPlanPageState extends ConsumerState<DesktopPlanPage> {
   }
 
   Future<void> _subscribe(Map<String, dynamic> plan) async {
+    final status = ref.read(subscriptionStatusProvider).valueOrNull;
+    final renew = hasPaidPlan(status, 'business') || hasPaidPlan(status, 'premium');
     final done = await Navigator.of(context).push<bool>(
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 380),
-        pageBuilder: (_, _, _) => DesktopSubscribePage(plan: plan),
+        pageBuilder: (_, _, _) => DesktopSubscribePage(plan: plan, renew: renew),
         transitionsBuilder: (_, a, _, child) => FadeTransition(
           opacity: CurvedAnimation(parent: a, curve: Curves.easeOut),
           child: SlideTransition(

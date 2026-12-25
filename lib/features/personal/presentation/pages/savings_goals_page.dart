@@ -714,7 +714,7 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                     fontWeight: FontWeight.w600,
                     color: _bankId != null ? AppColors.textPrimary : AppColors.textSecondary,
                   ),
-                  textAlign: TextAlign.right,
+                  textAlign: TextAlign.start,
                 ),
               ),
               TwoToneIcon(data: TwoToneIcons.arrowDown, size: 18, outlineColor: AppColors.textSecondary),
@@ -826,7 +826,7 @@ class _SavingsGoalsPageState extends ConsumerState<SavingsGoalsPage> {
                   fontWeight: FontWeight.w600,
                   color: _selCurrencyForGoal != null ? AppColors.textPrimary : AppColors.textSecondary,
                 ),
-                textAlign: TextAlign.right,
+                textAlign: TextAlign.start,
               ),
             ),
             if (showTag) PersonalAccountTypeTag(accounts: bankAccs, account: acc),
@@ -1218,7 +1218,7 @@ class _FormField extends StatelessWidget {
     return FyonaTextField(
       controller: controller, keyboardType: keyboardType,
       inputFormatters: isAmount ? [AmountInputFormatter()] : null,
-      textAlign: TextAlign.right,
+      textAlign: TextAlign.start,
       style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 14), color: AppColors.textPrimary),
       decoration: InputDecoration(
         hintText: label, hintStyle: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 13), color: AppColors.textPlaceholder),

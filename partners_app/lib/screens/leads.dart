@@ -373,7 +373,7 @@ class LeadsButton extends ConsumerWidget {
             child: Text('$fresh', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 13)),
           ),
         const SizedBox(width: 4),
-        Icon(Directionality.of(context) == TextDirection.rtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded, color: p.text3),
+        Icon(Icons.chevron_right_rounded, color: p.text3),
       ]),
     );
   }

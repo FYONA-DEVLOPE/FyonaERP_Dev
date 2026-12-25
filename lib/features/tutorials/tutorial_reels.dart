@@ -34,21 +34,18 @@ const kReelSpeeds = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 /// What the viewer chose, kept while the app is open so the next lesson
 /// plays the same way.
 abstract final class ReelPrefs {
-  /// null = follow the app's language; '' = off; else a language code.
-  static String? captions;
+  /// '' = off, until the viewer turns them on himself (owner 25-12c); else
+  /// a language code.
+  static String captions = '';
   static double rate = 1;
   static String quality = 'auto';
 
   static void reset() {
-    captions = null;
+    captions = '';
     rate = 1;
     quality = 'auto';
   }
 }
-
-/// The speaker speaks Arabic: an Arabic app shows no captions, any other
-/// language gets them in that language — until the viewer chooses himself.
-String reelCaptionsFor(String appLang) => ReelPrefs.captions ?? (appLang == 'ar' ? '' : appLang);
 
 /// The first [count] words of a caption, as shown under a playing lesson.
 String reelFirstWords(String text, [int count = 4]) {
@@ -107,7 +104,7 @@ class _TutorialReelsScreenState extends State<TutorialReelsScreen> {
 
   @override
   Widget build(BuildContext context) => Theme(
-        data: ThemeData.dark(useMaterial3: true),
+        data: ThemeData(brightness: Brightness.dark, useMaterial3: true, fontFamily: 'Cairo'),
         child: DefaultTextStyle.merge(
           style: const TextStyle(fontFamily: 'Cairo', color: Colors.white),
           child: Scaffold(
@@ -322,8 +319,8 @@ class ReelState extends State<Reel> {
         // The lesson starts the way the viewer left the last one.
         if (ReelPrefs.rate != 1) _engine?.send('rate', ReelPrefs.rate);
         if (ReelPrefs.quality != 'auto') _engine?.send('quality', ReelPrefs.quality);
-        final cc = reelCaptionsFor(widget.lang);
-        if (cc.isNotEmpty) _engine?.send('cc', cc);
+        // Said also when off: YouTube may start them by its own memory.
+        _engine?.send('cc', ReelPrefs.captions);
       case 'state':
         final s = num0(e['s']).toInt();
         _set(() {
@@ -670,11 +667,7 @@ class ReelState extends State<Reel> {
             behavior: HitTestBehavior.opaque,
             onTap: text.isEmpty ? null : () => _caption(true),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: AlignmentDirectional.centerStart,
-                child: Text(title, maxLines: 1, softWrap: false, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16.5, shadows: [Shadow(blurRadius: 8)])),
-              ),
+              OneLineTitle(title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17, shadows: [Shadow(blurRadius: 8)])),
               if (text.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
@@ -745,86 +738,141 @@ class ReelSettings extends StatefulWidget {
 }
 
 class _ReelSettingsState extends State<ReelSettings> {
-  bool _languages = false;
+  /// One list at a time (owner 25-12c): a row shows its name and what is
+  /// chosen; a tap opens its own list under it and closes the other.
+  String? _open;
 
   ReelState get r => widget.reel;
 
-  Widget _chip(String key, String label, bool on, VoidCallback onTap) => Material(
+  Widget _choice(String key, String label, bool on, VoidCallback onTap) => InkWell(
         key: ValueKey(key),
-        color: on ? widget.accent : Colors.white10,
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: () {
-            HapticFeedback.selectionClick();
-            onTap();
-            if (mounted) setState(() {});
-          },
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-            child: Text(label, style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w800, fontSize: 13.5, color: on ? Colors.white : Colors.white70)),
-          ),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+          if (mounted) setState(() {});
+        },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+          child: Row(children: [
+            Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Cairo', fontWeight: on ? FontWeight.w900 : FontWeight.w700, fontSize: 14, color: on ? Colors.white : Colors.white70))),
+            AnimatedOpacity(
+              duration: const Duration(milliseconds: 160),
+              opacity: on ? 1 : 0,
+              child: Icon(Icons.check_circle_rounded, size: 20, color: Color.lerp(widget.accent, Colors.white, .35)),
+            ),
+          ]),
         ),
       );
 
-  Widget _head(IconData icon, String label) => Padding(
-        padding: const EdgeInsets.only(top: 14, bottom: 8),
-        child: Row(children: [
-          Icon(icon, size: 18, color: Colors.white60),
-          const SizedBox(width: 8),
-          Text(label, style: const TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w800, fontSize: 14, color: Colors.white)),
+  Widget _group(String key, IconData icon, String label, String value, List<Widget> Function() items) {
+    final open = _open == key;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      margin: const EdgeInsets.only(bottom: 8),
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: open ? Colors.white.withValues(alpha: .09) : Colors.white.withValues(alpha: .05),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: open ? widget.accent : Colors.white10),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          InkWell(
+            key: ValueKey('set-$key'),
+            onTap: () {
+              HapticFeedback.selectionClick();
+              setState(() => _open = open ? null : key);
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              child: Row(children: [
+                Icon(icon, size: 21, color: Colors.white70),
+                const SizedBox(width: 12),
+                Text(label, style: const TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w800, fontSize: 14.5, color: Colors.white)),
+                const SizedBox(width: 12),
+                Expanded(child: Text(value, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.end, style: const TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w700, fontSize: 13, color: Colors.white60))),
+                const SizedBox(width: 6),
+                AnimatedRotation(turns: open ? .5 : 0, duration: const Duration(milliseconds: 220), child: const Icon(Icons.keyboard_arrow_down_rounded, size: 22, color: Colors.white60)),
+              ]),
+            ),
+          ),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: !open
+                ? const SizedBox(width: double.infinity)
+                : ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 264),
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: items()),
+                    ),
+                  ),
+          ),
         ]),
+      ),
+    );
+  }
+
+  Widget _step(String key, IconData icon, String tip, VoidCallback onTap) => Tooltip(
+        message: tip,
+        child: Material(
+          color: Colors.white10,
+          shape: const CircleBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: ValueKey(key),
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap();
+              if (mounted) setState(() {});
+            },
+            child: Padding(padding: const EdgeInsets.all(11), child: Icon(icon, size: 24, color: Colors.white)),
+          ),
+        ),
       );
 
   @override
   Widget build(BuildContext context) {
     final t = r.t;
-    final wanted = reelCaptionsFor(r.widget.lang);
-    final shownRate = ReelPrefs.rate;
-    final first = [('ar', 'العربية'), ('en', 'English')];
-    final rest = [for (final l in kCaptionLanguages) if (l.$1 != 'ar' && l.$1 != 'en') l];
-    final picked = [for (final l in rest) if (l.$1 == wanted) l];
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-      _head(Icons.closed_caption_rounded, t('الترجمة', 'Captions')),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        _chip('cc-off', t('إيقاف', 'Off'), wanted.isEmpty, () => r.setCaptions('')),
-        for (final l in [...first, ...picked]) _chip('cc-${l.$1}', l.$2, wanted == l.$1, () => r.setCaptions(l.$1)),
-        _chip('cc-all', _languages ? t('إخفاء اللغات', 'Hide languages') : t('كل اللغات', 'All languages'), false, () => _languages = !_languages),
-      ]),
-      if (_languages)
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final l in rest) _chip('cc-${l.$1}', l.$2, wanted == l.$1, () => r.setCaptions(l.$1)),
-          ]),
-        ),
-      if (r.parts.isNotEmpty) ...[
-        _head(Icons.format_list_bulleted_rounded, t('أجزاء الشرح', 'Parts')),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (var i = 0; i < r.parts.length; i++)
-            _chip('part-$i', '${clock(num0(r.parts[i]['t']))}  ${str(r.parts[i][r.ar ? 'title_ar' : 'title_en'], str(r.parts[i]['title_ar']))}', partAt(r.parts, r.pos) == i, () => r.seek(num0(r.parts[i]['t']))),
-        ]),
-      ],
-      _head(Icons.speed_rounded, t('سرعة الشرح', 'Speed')),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final s in kReelSpeeds) _chip('speed-$s', s == 1 ? t('عادية', 'Normal') : '${s.toString().replaceAll(RegExp(r'\.0$'), '')}×', (shownRate - s).abs() < .01, () => r.setRate(s)),
-      ]),
-      _head(Icons.high_quality_rounded, t('جودة الفيديو', 'Quality')),
-      Wrap(spacing: 8, runSpacing: 8, children: [
-        _chip('quality-auto', t('تلقائية حسب الإنترنت', 'Auto, by your internet'), ReelPrefs.quality == 'auto', () => r.setQuality('auto')),
-        for (final q in r.levels) _chip('quality-$q', kQualityNames[q] ?? q, ReelPrefs.quality == q, () => r.setQuality(q)),
-      ]),
-      _head(Icons.swap_horiz_rounded, t('التقدم والرجوع', 'Step')),
+    final wanted = ReelPrefs.captions;
+    final off = t('موقفة', 'Off'), auto = t('تلقائية', 'Auto');
+    final langs = [const ('ar', 'العربية'), const ('en', 'English'), for (final l in kCaptionLanguages) if (l.$1 != 'ar' && l.$1 != 'en') l];
+    String speed(double s) => s == 1 ? t('عادية', 'Normal') : '${s.toString().replaceAll(RegExp(r'\.0$'), '')}×';
+    String part(int i) => str(r.parts[i][r.ar ? 'title_ar' : 'title_en'], str(r.parts[i]['title_ar']));
+    final at = r.parts.isEmpty ? -1 : partAt(r.parts, r.pos);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      _group('captions', Icons.closed_caption_rounded, t('الترجمة', 'Captions'),
+          langs.firstWhere((l) => l.$1 == wanted, orElse: () => ('', off)).$2,
+          () => [
+                _choice('cc-off', off, wanted.isEmpty, () => r.setCaptions('')),
+                for (final l in langs) _choice('cc-${l.$1}', l.$2, wanted == l.$1, () => r.setCaptions(l.$1)),
+              ]),
+      _group('speed', Icons.speed_rounded, t('سرعة الشرح', 'Speed'), speed(ReelPrefs.rate),
+          () => [for (final s in kReelSpeeds) _choice('speed-$s', speed(s), (ReelPrefs.rate - s).abs() < .01, () => r.setRate(s))]),
+      _group('quality', Icons.high_quality_rounded, t('جودة الفيديو', 'Quality'), ReelPrefs.quality == 'auto' ? auto : (kQualityNames[ReelPrefs.quality] ?? ReelPrefs.quality),
+          () => [
+                _choice('quality-auto', t('تلقائية حسب الإنترنت', 'Auto, by your internet'), ReelPrefs.quality == 'auto', () => r.setQuality('auto')),
+                for (final q in r.levels) _choice('quality-$q', kQualityNames[q] ?? q, ReelPrefs.quality == q, () => r.setQuality(q)),
+              ]),
+      if (r.parts.isNotEmpty)
+        _group('parts', Icons.format_list_bulleted_rounded, t('أجزاء الشرح', 'Parts'), at < 0 ? '${r.parts.length}' : part(at),
+            () => [for (var i = 0; i < r.parts.length; i++) _choice('part-$i', '${clock(num0(r.parts[i]['t']))}  ${part(i)}', at == i, () => r.seek(num0(r.parts[i]['t'])))]),
+      const SizedBox(height: 6),
       Directionality(
         textDirection: TextDirection.ltr,
-        child: Wrap(spacing: 8, runSpacing: 8, children: [
-          _chip('seek-back', t('رجوع 10 ثوانٍ', 'Back 10 s'), false, () => r.step(-10)),
-          _chip('seek-play', r.playing ? t('إيقاف مؤقت', 'Pause') : t('تشغيل', 'Play'), false, r.playPause),
-          _chip('seek-fwd', t('تقدم 10 ثوانٍ', 'Forward 10 s'), false, () => r.step(10)),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          _step('seek-back', Icons.replay_10_rounded, t('رجوع 10 ثوانٍ', 'Back 10 s'), () => r.step(-10)),
+          const SizedBox(width: 18),
+          _step('seek-play', r.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, r.playing ? t('إيقاف مؤقت', 'Pause') : t('تشغيل', 'Play'), r.playPause),
+          const SizedBox(width: 18),
+          _step('seek-fwd', Icons.forward_10_rounded, t('تقدم 10 ثوانٍ', 'Forward 10 s'), () => r.step(10)),
         ]),
       ),
-      const SizedBox(height: 6),
-      Text('${clock(r.pos)} / ${clock(r.dur)}', style: const TextStyle(color: Colors.white54, fontWeight: FontWeight.w700, fontSize: 12.5)),
+      const SizedBox(height: 8),
+      Text('${clock(r.pos)} / ${clock(r.dur)}', textAlign: TextAlign.center, style: const TextStyle(fontFamily: 'Cairo', color: Colors.white54, fontWeight: FontWeight.w700, fontSize: 12.5)),
     ]);
   }
 }

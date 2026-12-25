@@ -106,7 +106,7 @@ class PaginationControls extends StatelessWidget {
           Row(
             children: [
               IconButton(
-                icon: TwoToneIcon(data: TwoToneIcons.arrowRight, size: 20),
+                icon: TwoToneIcon(data: TwoToneIcons.arrowRight, turns: true, size: 20),
                 color: currentPage > 1 ? AppColors.textPrimary : AppColors.textDisabled,
                 onPressed: currentPage > 1 ? onPrevious : null,
               ),
@@ -119,7 +119,7 @@ class PaginationControls extends StatelessWidget {
                 ),
               ),
               IconButton(
-                icon: TwoToneIcon(data: TwoToneIcons.arrowLeft, size: 20),
+                icon: TwoToneIcon(data: TwoToneIcons.arrowLeft, turns: true, size: 20),
                 color: currentPage < totalPages ? AppColors.textPrimary : AppColors.textDisabled,
                 onPressed: currentPage < totalPages ? onNext : null,
               ),

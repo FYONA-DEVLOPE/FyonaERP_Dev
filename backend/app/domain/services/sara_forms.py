@@ -272,6 +272,52 @@ def _line(form, en: bool) -> str:
     return text
 
 
+def _same_rules(section: str, en: bool) -> str:
+    """She can do what the user's own buttons can, never more, and she answers
+    what he said now (owner 25-12c)."""
+    enable = ('add_currency' if section == 'personal' else 'PUT /business/project-settings (enabled_currencies)')
+    if en:
+        return (
+            "- Only currencies ENABLED in this section may be used (read them first). If he asks for one that is not enabled, do not prepare the operation and do not enable it on your own: say in one line that the currency is not enabled and that he can enable it in «Customize currencies» — or that you enable it if he asks. Only when he clearly asks to enable it, use " + enable + ".\n"
+            "- A bank takes each currency twice only: one checking and one savings account. Read the accounts before creating one; when it already exists say so in one line and offer what is still possible. If he does not name the kind, it is checking.\n"
+            "- Several operations in one message: prepare them ALL in this same reply, one tool call each. Skip the ones the rules refuse and say why in one line.\n"
+            "- A greeting or a short call («hello», «are you there») gets a short warm greeting and an offer to help. Never answer it with an earlier question, and never return to an unfinished request from before unless he does.\n")
+    return (
+        "- لا تُستخدم إلا العملات المفعّلة في هذا القسم (اقرأها أولاً). إن طلب عملة غير مفعّلة فلا تجهّز العملية ولا تفعّل العملة من نفسك: قل في سطر واحد إن العملة غير مفعّلة ويقدر يفعّلها من «تخصيص العملات»، أو تفعّلها أنت إن طلب. وفقط إذا طلب التفعيل صراحة استخدم " + enable + ".\n"
+        "- كل بنك يقبل العملة مرتين فقط: حساب جاري وحساب توفير. اقرأ الحسابات قبل إنشاء حساب؛ إن كان موجوداً فقل ذلك في سطر واحد واعرض ما بقي متاحاً. إن لم يذكر النوع فهو جاري.\n"
+        "- عدة عمليات في رسالة واحدة: جهّزها كلها في هذا الرد نفسه، نداء أداة لكل عملية. ما ترفضه القواعد اتركه وقل السبب في سطر.\n"
+        "- التحية أو النداء القصير («الو»، «هلا»، «سارة») جوابه ترحيب قصير وعرض المساعدة. لا تُجب عنه بسؤال قديم أبداً، ولا ترجع إلى طلب سابق لم يكتمل إلا إذا رجع إليه هو.\n")
+
+
+# Ordinary things a user does in one tap: Sara does them at once. Money,
+# prices, stock, people and deletions ask first (owner 25-12c).
+_AT_ONCE = {
+    ('POST', '/customers'), ('PUT', '/customers/{}'), ('POST', '/suppliers'), ('PUT', '/suppliers/{}'),
+    ('POST', '/categories'), ('PUT', '/categories/{}'), ('POST', '/products'), ('PUT', '/products/{}'),
+    ('POST', '/products/{}/barcodes'), ('POST', '/products/{}/units'),
+    ('POST', '/banking/accounts'), ('PUT', '/banking/accounts/{}'),
+    ('POST', '/reconciliation/bank/check'),
+}
+_MONEY_WORDS = ('price', 'cost', 'balance', 'amount', 'debt', 'credit', 'quantity', 'stock_quantity', 'currency', 'salary')
+
+
+def needs_confirmation(method: str, path: str, body) -> bool:
+    """Whether the user is asked before this operation runs."""
+    method = str(method or '').upper()
+    shape = re.sub(r'/(?:[0-9a-fA-F-]{8,}|\d+)(?=/|$)', '/{}', str(path or '').split('?')[0])
+    if (method, shape) not in _AT_ONCE:
+        return True
+    if shape == '/reconciliation/bank/check':
+        return False
+    sent = [k for k, v in (body or {}).items() if v not in (None, '', 0, '0', 0.0, [], {})]
+    if method == 'PUT':
+        # Renaming is ordinary; changing a price, a balance or a stock is not.
+        return any(w in str(k) for k in sent for w in _MONEY_WORDS)
+    if shape in ('/customers', '/suppliers'):
+        return any(w in str(k) for k in sent for w in ('balance', 'debt', 'amount'))
+    return False
+
+
 def rules(section: str, language: str = 'ar') -> str:
     """The prompt block: every form of this section + how to fill one."""
     en = language == 'en'
@@ -280,8 +326,8 @@ def rules(section: str, language: str = 'ar') -> str:
         "\n\nThe app's real forms (binding — these are the screens the user sees):\n"
         "- Ask ONLY for the FIRST missing field in the form's order (never skip an earlier field for a later one): ONE short question, one line. Never list the whole form or what you will ask later. An amount and its currency are one question.\n"
         "- Never ask again for what the user already said, anywhere in the conversation.\n"
-        "- When the form is complete (in one message or over several): prepare the operation at once with its tool — no question, no summary, no typed confirmation: the app's confirmation card is the confirmation.\n"
-        "- Never say «done» or «created» unless you called the tool in this reply; the operation is done only after the user confirms the card.\n"
+        "- When the form is complete (in one message or over several): prepare the operation at once with its tool — no question, no summary, no typed confirmation: the app itself asks him when the operation is sensitive and shows the result.\n"
+        "- Never say «done» or «created» unless you called the tool in this reply; the app shows the real result in its own message.\n"
         "- Never ask for anything outside the form: no account number, IBAN, card number, branch of the bank, holder name, tax number, address or e-mail. They do not exist in the app.\n"
         "- A field the user skips («none», «zero») takes its default; do not insist.\n"
         "- Read from the app what the app already knows (accounts, products, customers, rates) instead of asking.\n"
@@ -292,15 +338,15 @@ def rules(section: str, language: str = 'ar') -> str:
         "\n\nنماذج التطبيق الحقيقية (ملزمة — هذه هي الشاشات التي يراها المستخدم):\n"
         "- اسأل فقط عن أول حقل ناقص في ترتيب النموذج (لا تتخطَّ حقلاً سابقاً إلى لاحق): سؤال واحد قصير في سطر واحد. لا تسرد حقول النموذج كلها ولا ما ستسأل عنه لاحقاً. المبلغ وعملته سؤال واحد.\n"
         "- ما ذكره المستخدم في أي رسالة لا يُسأل عنه مرة ثانية.\n"
-        "- إذا اكتملت حقول النموذج (في رسالة واحدة أو على عدة رسائل): جهّز العملية فوراً بأداتها — بلا سؤال ولا تلخيص ولا طلب تأكيد كتابي؛ بطاقة التأكيد في التطبيق هي التأكيد.\n"
-        "- لا تقل «تم» أو «تم الإنشاء» إلا إذا استدعيت الأداة في هذا الرد؛ والعملية لا تتم إلا بعد أن يؤكد المستخدم البطاقة.\n"
+        "- إذا اكتملت حقول النموذج (في رسالة واحدة أو على عدة رسائل): جهّز العملية فوراً بأداتها — بلا سؤال ولا تلخيص ولا طلب تأكيد كتابي؛ التطبيق نفسه يسأله إن كانت العملية حساسة ويعرض النتيجة.\n"
+        "- لا تقل «تم» أو «تم الإنشاء» إلا إذا استدعيت الأداة في هذا الرد؛ والتطبيق يعرض النتيجة الحقيقية في رسالتها.\n"
         "- ممنوع طلب أي شيء خارج النموذج: لا رقم حساب ولا آيبان ولا رقم بطاقة ولا فرع البنك ولا اسم صاحب الحساب ولا رقم ضريبي ولا عنوان ولا بريد. هذه غير موجودة في التطبيق.\n"
         "- الحقل الذي يتخطاه المستخدم («بدون»، «صفر») يأخذ قيمته الافتراضية؛ لا تُلح.\n"
         "- ما يعرفه التطبيق (الحسابات، المنتجات، العملاء، سعر الصرف) يُقرأ منه ولا يُسأل عنه.\n"
         "- المستخدم يجيب بترتيبه هو وبكلامه هو. قبل أي سؤال أعد قراءة كل رسائله في هذه المحادثة واملأ كل حقل من معناه أينما ورد: اسم وعملة ورقم ونوع في سطر واحد تملأ أربعة حقول دفعة واحدة. الكلمة المفردة بعد سؤالك هي جواب ذلك السؤال. أول حقل ناقص يُحدَّد بعد هذه التعبئة فقط.\n"
         "- كلام الناس: «قديم/صنعاء/ريال قديم» = YER_OLD، «جديد/عدن/ريال جديد» = YER_NEW، «سعودي» = SAR، «دولار» = USD؛ «ألف/الف» ×1000، «مليون» ×1,000,000؛ «ما فيه»، «بدون»، «ولا شي»، «فاضي» = صفر أو القيمة الافتراضية؛ «توفير» = ادخار، «جاري» = جاري. سطر مثل «جيب وعملة قديم ورصيد 20000 توفير» جواب كامل: الاسم جيب، العملة YER_OLD، الرصيد 20000، النوع توفير.\n"
         "- لا ترسل السؤال نفسه مرتين أبداً. إن أجاب ولم تفهم الحقل فقل في سطر ما فهمته واسأل فقط عن الشيء الواحد الناقص بصيغة أخرى.\n")
-    return head + '\n'.join('• ' + _line(f, en) for f in forms.values())
+    return head + _same_rules(section, en) + '\n'.join('• ' + _line(f, en) for f in forms.values())
 
 
 ADVISOR = {
@@ -441,8 +487,8 @@ SCREENS = {
         ":::screen Short title\n| picture name | button name | what to do in this step, one short sentence |\n:::\n"
         "  - One row a step, in order, one to four rows. Each row reaches the user as its own message with its picture.\n"
         "  - One sentence before it only; never repeat the steps in words or points.\n"
-        "  - The picture and button names exactly from this list only (keep the button name in Arabic in the row, and write "
-        "the sentence in English), the button from its own picture. What is not listed, explain in words without a picture. "
+        "  - The picture and button names exactly from this list only, the button from its own picture; the sentence in English, "
+        "with the button's name as the list writes it. What is not listed, explain in words without a picture. "
         "Never invent a shape, a button or a screen.\n"
         "  - A question about a figure, an operation to carry out or advice: no screen pictures.\n"
         "List — picture name (page): its buttons\n"),
@@ -452,9 +498,9 @@ SCREENS = {
 def screens(section: str, lang: str) -> str:
     """The pictures this user's app holds: the phone's section, or the
     computer's pages. An older app is offered none."""
-    level = sara_presentation.rich_level()
-    key = {3: section, 4: 'desktop' if section == 'business' else None}.get(level)
-    names = sara_shots.listing(key) if key else ''
+    book, v1 = sara_presentation.shot_book()
+    key = {'phone': section, 'desktop': 'desktop' if section == 'business' else None}.get(book)
+    names = sara_shots.listing(key, lang, v1) if key else ''
     return SCREENS[lang] + names + '\n' if names else ''
 
 

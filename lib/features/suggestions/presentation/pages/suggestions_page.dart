@@ -187,7 +187,7 @@ class _SuggestionsPageState extends ConsumerState<SuggestionsPage> {
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
                         color: AppColors.textPrimary)),
-                trailing: Icon(Icons.chevron_left,
+                trailing: Icon(Icons.chevron_right,
                     color: AppColors.textDisabled),
                 onTap: () {
                   Navigator.pop(ctx);
@@ -203,7 +203,7 @@ class _SuggestionsPageState extends ConsumerState<SuggestionsPage> {
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
                         color: AppColors.textPrimary)),
-                trailing: Icon(Icons.chevron_left,
+                trailing: Icon(Icons.chevron_right,
                     color: AppColors.textDisabled),
                 onTap: () {
                   Navigator.pop(ctx);
@@ -980,7 +980,7 @@ class _TicketTile extends StatelessWidget {
               ),
             ),
             SizedBox(width: 6),
-            Icon(Icons.chevron_left, size: 18, color: AppColors.textDisabled),
+            Icon(Icons.chevron_right, size: 18, color: AppColors.textDisabled),
           ],
         ),
       ),

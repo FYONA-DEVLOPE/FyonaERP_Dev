@@ -21,7 +21,7 @@ def test_the_prompt_carries_every_form_and_the_rules():
     ar = F.prompt('personal', 'ar')
     assert 'اسم البنك ← العملة ← الرصيد الافتتاحي' in ar
     assert 'رقم حساب' in ar and 'آيبان' in ar           # named as forbidden
-    assert 'بطاقة التأكيد في التطبيق هي التأكيد' in ar
+    assert 'التطبيق نفسه يسأله إن كانت العملية حساسة' in ar
     assert '| البند | المبلغ |' in ar and '## ' in ar   # the layout the app draws
     assert 'ولا تذكر القسم الشخصي' in F.SECTION['business']['ar']
     assert 'إلا إذا طلبها هو' in F.SECTION['personal']['ar']
@@ -206,3 +206,30 @@ def test_an_answer_to_her_question_is_read_with_thought():
     assert sara_model.options('جيب', later)['extra_body']['thinking']['type'] == 'enabled'
     assert sara_model.options('رصيد 20000', [])['extra_body']['thinking']['type'] == 'enabled'
     assert sara_model.options('مرحبا', [{'role': 'user', 'content': 'مرحبا'}])['extra_body']['thinking']['type'] == 'disabled'
+
+
+def test_sara_has_the_users_own_limits():
+    """Owner 25-12c: enabled currencies, one account per kind, no old
+    question in answer to a greeting — in both sections and languages."""
+    for section, tool in (('personal', 'add_currency'), ('business', '/business/project-settings')):
+        ar, en = F.prompt(section, 'ar'), F.prompt(section, 'en')
+        assert 'العملات المفعّلة في هذا القسم' in ar and tool in ar and tool in en
+        assert 'حساب جاري وحساب توفير' in ar and 'one checking and one savings' in en
+        assert '«الو»' in ar and 'greeting' in en
+
+
+def test_only_sensitive_business_operations_ask_first():
+    uid = 'a' * 8 + '-' + 'b' * 4
+    for method, path, body in (
+            ('POST', '/customers', {'name': 'قاسم', 'phone': '777'}), ('PUT', f'/customers/{uid}', {'name': 'x'}),
+            ('POST', '/banking/accounts', {'bank_name': 'جيب', 'currency': 'SAR'}),
+            ('PUT', f'/banking/accounts/{uid}', {'bank_name': 'جديد'}),
+            ('POST', '/products', {'name': 'تمر', 'sale_price': 5}), ('PUT', f'/products/{uid}', {'name': 'x'})):
+        assert not F.needs_confirmation(method, path, body), path
+    for method, path, body in (
+            ('POST', '/banking/transfer', {}), ('POST', '/invoices/issue-sale', {}), ('POST', '/expenses', {}),
+            ('DELETE', f'/customers/{uid}', {}), ('PUT', f'/products/{uid}', {'sale_price': 9}),
+            ('PUT', f'/banking/accounts/{uid}', {'balance': 9}), ('POST', '/employees', {'name': 'x'}),
+            ('POST', '/customers', {'name': 'x', 'opening_balance': 10}),
+            ('PUT', '/business/project-settings', {'enabled_currencies': ['EGP']}), ('POST', '/unknown', {})):
+        assert F.needs_confirmation(method, path, body), path

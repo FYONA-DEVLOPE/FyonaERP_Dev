@@ -1000,6 +1000,7 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
     }
     final result = await FyonaCardPaymentScreen.push(
       context,
+      renew: widget.renew,
       planId: widget.planId,
       planName: widget.planName,
       period: widget.period,
@@ -1807,7 +1808,7 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
                       ],
                     ),
                   ),
-                   Icon(Icons.chevron_left_rounded, color: AppColors.textSecondary, size: 20),
+                   Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary, size: 20),
                 ],
               ),
             ),

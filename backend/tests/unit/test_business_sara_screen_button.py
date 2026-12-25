@@ -42,6 +42,13 @@ def test_business_words_name_business_screens(text, route):
     assert route in BUSINESS_FALLBACK_ROUTES
 
 
+@pytest.mark.parametrize('asked,label', [
+    ('افتح الموردين', 'فتح الموردين'), ('افتح الموظفين', 'فتح الموظفين'), ('افتح المخزون', 'فتح المخزون'),
+])
+def test_the_button_reads_as_arabic_does(asked, label):
+    assert business_sara.with_screen_button([], asked, 'تفضل، اضغط الزر', 'ar')[0]['label'] == label
+
+
 def test_personal_table_is_unchanged():
     assert screen_from_text('افتح البنوك')[2] == '/personal/banks'
     assert missing_open_action('افتح البنوك', 'اضغط الزر', [])['route'] == '/personal/banks'

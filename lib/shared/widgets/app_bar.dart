@@ -56,6 +56,7 @@ class AppBarWidget extends StatelessWidget implements PreferredSizeWidget {
               IconButton(
                 icon: TwoToneIcon(
                   data: showBack ? TwoToneIcons.arrowRight : TwoToneIcons.menu,
+                  turns: showBack,
                   outlineColor: AppColors.textPrimary,
                   size: 22,
                 ),

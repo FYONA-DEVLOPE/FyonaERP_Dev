@@ -332,7 +332,7 @@ class InventoryProductTile extends StatelessWidget {
                 height: 40,
                 child: trailing ??
                     Icon(
-                      Icons.chevron_left,
+                      Icons.chevron_right,
                       size: 20,
                       color: AppColors.textSecondary,
                     ),

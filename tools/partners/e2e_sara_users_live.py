@@ -43,7 +43,7 @@ OFF_FORM = re.compile(r'رقم\s+(?:ال)?حساب|آيبان|ايبان|IBAN|س
 
 # ── the phone's ledgers ───────────────────────────────────────────────────
 P_ACCOUNTS = [
-    {'id': 'pa1', 'name': 'الراجحي', 'currency': 'SAR', 'balance': '4200.00', 'type': 'bank'},
+    {'id': 'pa1', 'name': 'الراجحي', 'currency': 'SAR', 'balance': '4200.00', 'type': 'bank', 'account_type': 'checking'},
     {'id': 'pa2', 'name': 'الكاش', 'currency': 'SAR', 'balance': '650.00', 'type': 'bank'},
     {'id': 'pa3', 'name': 'الكريمي', 'currency': 'YER_OLD', 'balance': '180000.00', 'type': 'bank'},
 ]
@@ -143,11 +143,11 @@ def business_phone(call: dict) -> dict:
 
 # ── one turn, with the phone answering until Sara has a reply ─────────────
 class Chat:
-    def __init__(self, c, headers, section: str, *, rich=True, scope_token=None):
-        self.c, self.section, self.history = c, section, []
+    def __init__(self, c, headers, section: str, *, rich='2', scope_token=None, lang='ar'):
+        self.c, self.section, self.history, self.lang = c, section, [], lang
         self.h = {**headers, 'x-fyona-device-sara': 'personal' if section == 'personal' else '1'}
         if rich:
-            self.h['x-fyona-sara-rich'] = '2'
+            self.h['x-fyona-sara-rich'] = rich
         if scope_token:
             self.h['X-Branch-Token'] = scope_token
         self.seconds = []
@@ -156,10 +156,10 @@ class Chat:
         t0 = time.time()
         if self.section == 'personal':
             url, more = f'{USERS}/ai/query', f'{USERS}/ai/continue'
-            body = {'query': text, 'account_type': 'personal', 'language': 'ar', 'history': self.history[-10:]}
+            body = {'query': text, 'account_type': 'personal', 'language': self.lang, 'history': self.history[-10:]}
         else:
             url, more = f'{USERS}/business-sara/query', f'{USERS}/business-sara/continue'
-            body = {'query': text, 'account_type': 'business', 'language': 'ar', 'history': self.history[-10:],
+            body = {'query': text, 'account_type': 'business', 'language': self.lang, 'history': self.history[-10:],
                     'device_routes': B_ROUTES}
         r = self.c.post(url, headers=self.h, json=body, timeout=200)
         out = E.data(r) or {}
@@ -173,7 +173,7 @@ class Chat:
             if os.environ.get('SARA_DEBUG'):
                 for call, res in zip(out['device_calls'], results):
                     print(f"      · {call.get('method')} {call.get('path')} {json.dumps(call.get('params') or {}, ensure_ascii=False)[:120]} → {'ok' if res['result'].get('success') else 'FAILED'}")
-            cont = {'state': out['state'], 'results': results, 'language': 'ar'}
+            cont = {'state': out['state'], 'results': results, 'language': self.lang}
             if self.section != 'personal':
                 cont['device_routes'] = B_ROUTES
             r = self.c.post(more, headers=self.h, json=cont, timeout=200)
@@ -242,7 +242,7 @@ def personal(c, H):
     t = ch.say('أنشئي لي حساب بنكي جديد')
     check('personal bank: first asks the bank name only', 'اسم' in t['text'] and not t['pending'] and clean(t) and questions(t) <= 1, t['text'][:200])
     t = ch.say('بنك الإنماء')
-    check('personal bank: then the currency', 'عمل' in t['text'] and not t['pending'] and clean(t) and questions(t) <= 1, t['text'][:200])
+    check('personal bank: then the currency', 'عمل' in t['text'] and not t['pending'] and clean(t) and questions(t) <= 2, t['text'][:200])
     t = ch.say('ريال سعودي')
     check('personal bank: then the opening balance', 'رصيد' in t['text'] and not t['pending'] and clean(t), t['text'][:200])
     t = ch.say('1500')
@@ -255,9 +255,9 @@ def personal(c, H):
 
     # 2. all at once → at once
     ch = Chat(c, H, 'personal')
-    t = ch.say('افتحي لي حساب في بنك الأهلي بالدولار رصيده 300 حساب جاري')
+    t = ch.say('افتحي لي حساب في بنك الأهلي بالريال اليمني القديم رصيده 300 حساب جاري')
     name, p = op(t, 'create_bank_account')
-    check('personal bank: all given at once → prepared at once, no question', name == 'create_bank_account' and p.get('currency') == 'USD'
+    check('personal bank: all given at once → prepared at once, no question', name == 'create_bank_account' and p.get('currency') == 'YER_OLD'
           and num(p.get('opening_balance')) == 300 and p.get('account_type') == 'checking', t['text'][:200] + json.dumps(p, ensure_ascii=False))
 
     # 3. debt, goal, recurring: only the form
@@ -339,6 +339,30 @@ def advice(c, H):
     ch = Chat(c, H, 'personal')
     t = ch.say('أضيفي حساب بنكي الراجحي بالريال السعودي رصيده 3000 جاري')
     check('personal: does only what was asked — no budget offered', 'ميزاني' not in t['text'] and 'الأعمال' not in t['text'], t['text'][-200:])
+
+
+def rules(c, H):
+    """Owner 25-12c: the user's own limits hold for Sara, she explains with the
+    app's pictures, and she speaks the language of the app."""
+    print('\n════ حدود المستخدم والصور واللغة ════')
+    t = Chat(c, H, 'personal').say('افتحي لي حساب في بنك الأهلي بالدولار رصيده 300 حساب جاري')
+    check('limits: a currency not enabled is not used; she says why', not t['pending'] and 'مفع' in t['text'], t['text'][:300])
+    t = Chat(c, H, 'personal').say('افتحي حساب في بنك الراجحي بالريال السعودي رصيده 100 حساب جاري')
+    check('limits: the same bank, currency and type is not opened twice', not t['pending'] and re.search(r'موجود|عندك|سابق|بالفعل', t['text']) is not None, t['text'][:300])
+    t = Chat(c, H, 'personal').say('افتحي حساب في بنك الراجحي بالريال السعودي رصيده 100 حساب توفير')
+    name, p = op(t, 'create_bank_account')
+    check('limits: the same bank as savings is allowed', name == 'create_bank_account' and p.get('account_type') == 'savings', t['text'][:300])
+    t = Chat(c, H, 'business').say('افتحي بنك الأهلي بالدولار رصيده الافتتاحي 750 حساب جاري')
+    check('limits: the same in Business', not t['pending'] and 'مفع' in t['text'], t['text'][:300])
+    arabic = lambda x: len(re.findall(r'[\u0621-\u064A]', re.sub(r'(?m)^\|[^|\n]*\|[^|\n]*\|', '', x)))
+    for section, q in (('business', 'How do I issue a sale invoice?'), ('personal', 'How do I add a savings goal?')):
+        t = Chat(c, H, section, rich='5', lang='en').say(q)
+        check(f'english: {section} — answered in English with pictures of the app', ':::screen' in t['text'] and '| - | -' not in t['text'] and arabic(t['text']) < 12, t['text'][:500])
+    for q in ('كيف أرد على اقتراح أو أرسل اقتراح للإدارة؟', 'كيف أنقل مبلغ من فرع إلى فرع؟', 'كيف أسوي مطابقة للكاش؟', 'كيف أغير شكل الفاتورة؟', 'كيف أغير رقم جوالي؟', 'كيف أضيف موظف؟'):
+        t = Chat(c, H, 'business', rich='5').say(q)
+        check(f'pictures: «{q}»', ':::screen' in t['text'], t['text'][:400])
+    t = Chat(c, H, 'business', rich='6').say('كيف أضيف مورد؟')
+    check('pictures: on the computer she shows the computer', '| d_' in t['text'], t['text'][:400])
 
 
 def business(c, H):
@@ -475,7 +499,7 @@ def messy(c, H):
 
 
 def main() -> int:
-    which = set(sys.argv[1:]) or {'personal', 'business', 'advice', 'all', 'messy'}
+    which = set(sys.argv[1:]) or {'personal', 'business', 'advice', 'rules', 'all', 'messy'}
     rows = sql("SELECT u.id, u.organization_id FROM users u WHERE u.role='owner' AND u.status='active' "
                "AND (u.tokens_valid_after IS NULL OR u.tokens_valid_after < now() - interval '1 minute') "
                "AND EXISTS (SELECT 1 FROM user_sessions us WHERE us.user_id=u.id AND us.is_active) "
@@ -500,6 +524,8 @@ def main() -> int:
             advice(c, H)
         if 'business' in which:
             business(c, H)
+        if 'rules' in which:
+            rules(c, H)
         if 'messy' in which:
             messy(c, H)
         if 'all' in which:

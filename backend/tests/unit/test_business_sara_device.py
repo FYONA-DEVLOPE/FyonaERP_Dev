@@ -92,6 +92,20 @@ async def test_an_operation_is_prepared_for_the_phone_to_run_after_confirmation(
     assert pending['params']['device_call'] == {'method': 'POST', 'path': '/invoices/issue-sale',
                                                 'params': {}, 'body': {'customer_id': 'c', 'items': []}}
     assert 'token' not in pending['params']  # nothing to execute on the server
+    assert pending['params']['confirm'] is True
+
+
+@pytest.mark.asyncio
+async def test_every_operation_of_one_message_is_prepared_and_the_rest_is_said(model):
+    script, _ = model
+    sale = {'method': 'POST', 'path': '/invoices/issue-sale', 'summary': 'بيع', 'body': {'customer_id': 'c', 'items': []}}
+    script.append(_reply(calls=[_call('prepare_operation', sale, 'c1'), _call('prepare_operation', {**sale, 'summary': 'بيع ثان'}, 'c2'),
+                                _call('prepare_operation', {**sale, 'path': '/banking/transfer'}, 'c3')]))
+    result = await business_sara.answer(
+        AIQuery(query='بيعتين وتحويل', account_type='business', device_routes=ROUTES),
+        SimpleNamespace(app=app), _identity(), None, device=True)
+    assert [p['params']['summary'] for p in result['pending_tools']] == ['بيع', 'بيع ثان']
+    assert 'لم يُجهز' in result['text'] and 'غير متاحة على الجهاز' in result['text']
 
 
 @pytest.mark.asyncio

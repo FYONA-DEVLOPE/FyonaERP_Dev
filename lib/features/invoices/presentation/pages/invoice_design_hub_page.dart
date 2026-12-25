@@ -224,7 +224,7 @@ class _DesignCard extends StatelessWidget {
                   tooltip: l10n.translate('clear'),
                   onPressed: onReset,
                 ),
-                Icon(Icons.arrow_back_ios_new,
+                Icon(Icons.arrow_forward_ios,
                     size: 18, color: AppColors.textDisabled),
               ],
             ),

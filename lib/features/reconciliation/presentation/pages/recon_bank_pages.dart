@@ -174,7 +174,7 @@ class _BankNameCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final name = '${accounts.first['bank_name'] ?? ''}';
+    final name = shownBankName(accounts.first['bank_name']);
     final isCash = isCashName(name);
     final ids = accounts.map((a) => '${a['id']}').join(',');
     void open() {
@@ -373,7 +373,7 @@ class _ReconBankSelectPageState extends ConsumerState<ReconBankSelectPage> {
           onPressed: () => reconBack(context),
         ),
         title: Text(
-          '${allowed && _accounts.isNotEmpty ? _accounts.first['bank_name'] : ''}',
+          shownBankName(allowed && _accounts.isNotEmpty ? _accounts.first['bank_name'] : ''),
           style: TextStyle(
             fontFamily: 'Cairo',
             fontSize: R.fontSize(context, 15),
@@ -717,7 +717,7 @@ class _ReconBankRunPageState extends ConsumerState<ReconBankRunPage> {
             (widget.localLink?.matches(current) ?? current.isDeviceLedger) &&
             ref.watch(localBankReconciliationAllowedProvider));
     final bankName = allowed && _accounts.isNotEmpty
-        ? '${_accounts.first['bank_name']}'
+        ? shownBankName(_accounts.first['bank_name'])
         : '';
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -985,7 +985,7 @@ class _ReconBankResultPageState extends ConsumerState<ReconBankResultPage> {
       return;
     }
     final bankName =
-        '${_lines.isNotEmpty ? _lines.first['bank_name'] ?? '' : ''}';
+        shownBankName(_lines.isNotEmpty ? _lines.first['bank_name'] : '');
     final multi = ReconPdfLayout.currenciesWithMultipleTypes(_lines);
     setState(() => _busy = true);
     final ok = await showEqualizeSummary(

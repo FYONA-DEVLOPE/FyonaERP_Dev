@@ -287,7 +287,7 @@ class _PrintOption extends StatelessWidget {
                       fontWeight: FontWeight.w700,
                       color: AppColors.textPrimary)),
             ),
-            Icon(Icons.chevron_left_rounded,
+            Icon(Icons.chevron_right_rounded,
                 size: 22, color: AppColors.textSecondary),
           ],
         ),

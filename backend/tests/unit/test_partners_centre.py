@@ -96,6 +96,138 @@ async def test_the_discussion_under_a_post(pg):  # noqa: F811
         await centre.add_comment(s, post, partner=None, author="إدارة FYONA", body="للتوضيح")   # the administration still can
 
 
+async def test_each_template_keeps_only_what_the_centre_knows(pg):  # noqa: F811
+    """Owner 25-12c: distinct templates chosen by the administration."""
+    from app.domain.services.partners import centre
+    async with S(pg)() as s:
+        async def post(kind="news", **opt):
+            return await centre.save_post(s, None, kind=kind, title="منشور", body="", link=None, comments_on=True,
+                                          pinned=False, actor=None, options=opt)
+        opt = centre.options_of(await post(template="offer", junk=1, slow=7, level="boom", features={"images": True, "x": True},
+                                           offer={"price": " 20% ", "code": "FYONA20", "ends_at": "2027-01-31T20:00:00Z"}))
+        assert opt["template"] == "offer" and "junk" not in opt and opt["slow"] == 0 and opt["level"] == "info"
+        assert opt["features"]["images"] is True and "x" not in opt["features"] and set(opt["features"]) == set(centre.FEATURES)
+        assert opt["offer"]["price"] == "20%" and opt["offer"]["ends_at"].startswith("2027-01-31T20:00")
+        assert centre.options_of(await post(template="nothing"))["template"] in centre.TEMPLATES
+        with pytest.raises(centre.core.PartnerError):
+            await post(template="poll")
+        with pytest.raises(centre.core.PartnerError):
+            await post(template="poll", poll={"choices": ["واحد"]})
+        # an old administration app sends no options: what was chosen stays
+        kept = await post(template="alert", level="urgent", ack=True)
+        await centre.save_post(s, kept, kind="news", title="منشور آخر", body="", link=None, comments_on=True, pinned=False, actor=None)
+        assert centre.options_of(kept)["level"] == "urgent" and centre.options_of(kept)["ack"] is True
+        with pytest.raises(centre.core.PartnerError):
+            await centre.save_post(s, kept, kind=centre.ROOM, title="مركز", body="", link=None, comments_on=True, pinned=False, actor=None)
+
+
+async def test_one_tap_marks_of_a_marketer(pg):  # noqa: F811
+    from app.domain.services.partners import centre
+    async with S(pg)() as s:
+        a, b = await _partner(s), await _partner(s)
+        post = await centre.save_post(s, None, kind="event", title="ورشة", body="", link=None, comments_on=True, pinned=False, actor=None,
+                                      options={"template": "poll", "ack": True, "steps": ["زيارة", "متابعة"], "event": {"place": "صنعاء"},
+                                               "poll": {"question": "متى؟", "choices": ["السبت", "الأحد"]}})
+        await centre.publish(s, post)
+        sat, sun = [c["id"] for c in centre.options_of(post)["poll"]["choices"]]
+
+        async def view(p):
+            return (await centre.full_post(s, post, viewer=p))["post"]
+        assert "votes" not in await view(a)                          # the result only after his vote
+        await centre.mark(s, post, a, "vote", sat)
+        await centre.mark(s, post, a, "vote", sun)                   # changed his mind: one vote
+        await centre.mark(s, post, b, "vote", sun)
+        seen = await view(a)
+        assert seen["votes"] == {sun: 2} and seen["voters"] == 2 and seen["my"]["vote"] == [sun]
+        await centre.mark(s, post, a, "react", "🔥")
+        assert (await view(b))["reactions"] == {"🔥": 1} and (await view(b))["my"]["react"] is None
+        await centre.mark(s, post, a, "react", "🔥")                 # the same tap takes it back
+        assert (await view(a))["reactions"] == {}
+        await centre.mark(s, post, a, "ack")
+        await centre.mark(s, post, a, "ack")                         # «قرأت» is never taken back
+        await centre.mark(s, post, a, "rsvp", "yes")
+        await centre.mark(s, post, a, "step", "0")
+        await centre.mark(s, post, a, "step", "1")
+        mine = (await view(a))["my"]
+        assert mine["ack"] is True and mine["rsvp"] == "yes" and mine["steps"] == [0, 1]
+        for kind, value in (("vote", "zz"), ("step", "9"), ("react", "💩"), ("rsvp", "x"), ("boom", "")):
+            with pytest.raises(centre.core.PartnerError):
+                await centre.mark(s, post, a, kind, value)
+        await centre.see(s, post, a)
+        people = {x["id"]: x for x in (await centre.insight(s, post))["people"]}
+        assert people[str(a.id)]["seen_at"] and people[str(b.id)]["seen_at"] is None and people[str(a.id)]["steps"] == 2
+
+
+async def test_a_discussion_centre_of_one_governorate_and_its_rules(pg):  # noqa: F811
+    """Independent centres per governorate; the administration decides what
+    marketers may do there and stops it any time."""
+    from app.domain.services.partners import centre
+    async with S(pg)() as s:
+        a, b, far = await _partner(s), await _partner(s), await _partner(s)
+        a.geo_country = b.geo_country = far.geo_country = "YE"
+        a.geo_region = b.geo_region = "11"
+        far.geo_region = "12"
+        opts = {"regions": [{"country": "ye", "id": "11", "ar": "صنعاء", "en": "Sanaa"}]}
+
+        async def room(comments_on=True, post=None, **more):
+            return await centre.save_post(s, post, kind=centre.ROOM, title="مركز صنعاء", body="", link=None,
+                                          comments_on=comments_on, pinned=False, actor=None, options={**opts, **more})
+        r = await room()
+        assert await centre.publish(s, r) == 2 and {x[0] for x in _queued(s)} == {a.id, b.id}
+        assert [x["id"] for x in await centre.list_posts(s, viewer=a, rooms=True)] == [str(r.id)]
+        assert await centre.list_posts(s, viewer=far, rooms=True) == [] and await centre.list_posts(s, viewer=a) == []
+
+        async def say(p, text, **k):
+            return await centre.add_comment(s, r, partner=p, author=p.full_name if p else "إدارة FYONA", body=text, **k)
+        m1 = await say(a, "السلام عليكم")
+        m2 = await say(b, "وعليكم السلام", reply_to=str(m1.id))
+        assert m2.reply_to == m1.id and (await centre.list_posts(s, viewer=a, rooms=True))[0]["unread"] == 1
+        await centre.see(s, r, a)
+        assert (await centre.list_posts(s, viewer=a, rooms=True))[0]["unread"] == 0
+        # the administration rings everybody except who silenced it
+        await centre.mark(s, r, b, "mute")
+        s.info.clear()
+        await say(None, "اجتماع اليوم")
+        assert [x[0] for x in _queued(s)] == [a.id]
+        # reported, pinned
+        await centre.mark(s, r, b, "report", comment_id=str(m1.id))
+        assert (await centre.insight(s, r))["reported"] == {str(m1.id): 1}
+        await centre.moderate(s, r, str(m1.id), "clear")
+        await centre.moderate(s, r, str(m1.id), "pin")
+        assert (await centre.insight(s, r))["reported"] == {} and m1.pinned is True
+        # what is switched off is off
+        await room(post=r, features={"links": False, "edit": False, "delete": False, "reactions": False, "names": False, "approval": True})
+        with pytest.raises(centre.core.PartnerError):
+            await say(a, "شاهد https://example.com")
+        with pytest.raises(centre.core.PartnerError):
+            await centre.edit_comment(s, str(m1.id), partner=a, body="تعديل")
+        with pytest.raises(centre.core.PartnerError):
+            await centre.delete_comment(s, str(m1.id), partner=a)
+        with pytest.raises(centre.core.PartnerError):
+            await centre.mark(s, r, a, "react", "👍", comment_id=str(m2.id))
+        wait = await say(a, "رسالة تنتظر")
+        ids = [c["id"] for c in (await centre.full_post(s, r, viewer=b))["comments"]]
+        assert wait.waiting is True and str(wait.id) not in ids
+        assert {c["author"] for c in (await centre.full_post(s, r, viewer=b))["comments"] if not c["mine"] and not c["admin"]} == {"مسوق"}
+        await centre.moderate(s, r, str(wait.id), "approve")
+        assert str(wait.id) in [c["id"] for c in (await centre.full_post(s, r, viewer=b))["comments"]]
+        # one marketer silenced; slow mode; the whole centre stopped
+        await room(post=r)
+        await centre.ban(s, r, str(b.id), True)
+        with pytest.raises(centre.core.PartnerError):
+            await say(b, "أنا هنا")
+        await centre.ban(s, r, str(b.id), False)
+        await say(b, "عدت")
+        await room(post=r, slow=3600)
+        with pytest.raises(centre.core.PartnerError):
+            await say(b, "بسرعة")
+        await room(post=r, comments_on=False)
+        with pytest.raises(centre.core.PartnerError) as closed:
+            await say(a, "متاح؟")
+        assert closed.value.code == "centre_closed"
+        await say(None, "نعود غداً")
+
+
 async def test_a_bank_change_waits_for_the_administration(pg):  # noqa: F811
     from app.domain.entities.partner_entities import PartnerAccount, PartnerNotification
     from app.domain.services.partners import centre, core

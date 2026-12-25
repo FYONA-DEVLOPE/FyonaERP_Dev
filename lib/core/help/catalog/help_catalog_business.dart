@@ -519,7 +519,7 @@ const List<HelpEntry> kHelpBusiness = [
   ),
   HelpEntry(
     id: 'b.banks.pickAccount',
-    icons: [Icons.chevron_left_rounded, Icons.account_balance_rounded],
+    icons: [Icons.chevron_right_rounded, Icons.account_balance_rounded],
     scopes: _banks,
     icon: Icons.account_balance_wallet_rounded,
     arTitle: 'اختيار الحساب',
@@ -1638,7 +1638,7 @@ const List<HelpEntry> kHelpBusiness = [
   ),
   HelpEntry(
     id: 'b.ret.successRow',
-    icons: [Icons.chevron_left_rounded],
+    icons: [Icons.chevron_right_rounded],
     scopes: _docs,
     icon: Icons.touch_app_rounded,
     arTitle: 'فتح',

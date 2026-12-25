@@ -107,15 +107,15 @@ void main() {
       expect(find.text('Assigned Name'), findsOneWidget);
       expect(find.text('777123456'), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
-      for (final key in [
-        'profileSubscription',
-        'profileResetAccount',
-        'profileAccountSecurity',
-      ]) {
-        expect(find.text(l10n.translate(key)), findsNothing, reason: key);
+      // The buttons are folded under their group (owner 25-12c).
+      Future<void> open(String group) async {
+        final fold = find.byKey(ValueKey('profile-fold-$group'));
+        await tester.ensureVisible(fold);
+        await tester.tap(fold);
+        await tester.pumpAndSettle();
       }
-      expect(find.text(l10n.translate('activeSessionsTitle')), findsNothing);
-      expect(find.text(l10n.translate('profileSessionsTile')), findsNothing);
+
+      await open('preferences');
       for (final key in [
         'invDesignHubTitle',
         'prefAllowNegative',
@@ -127,10 +127,20 @@ void main() {
           reason: key,
         );
       }
+      await open('security');
       expect(
         find.text(l10n.sessionTimeout),
         findsOneWidget,
       );
+      for (final key in [
+        'profileSubscription',
+        'profileResetAccount',
+        'profileAccountSecurity',
+      ]) {
+        expect(find.text(l10n.translate(key)), findsNothing, reason: key);
+      }
+      expect(find.text(l10n.translate('activeSessionsTitle')), findsNothing);
+      expect(find.text(l10n.translate('profileSessionsTile')), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }

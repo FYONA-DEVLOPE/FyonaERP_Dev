@@ -90,6 +90,14 @@ const _expenseReasons = [
   _otherOption,
 ];
 
+/// The stored word stays one in every language; only what is read changes.
+const _categoryEn = {
+  'رأس مال': 'Capital', 'استثمار': 'Investment', 'تمويل': 'Financing', 'دخل إضافي': 'Extra income',
+  'عمولة': 'Commission', 'تأجير': 'Rental', 'خدمات': 'Services', 'إيجار': 'Rent',
+  'كهرباء وماء': 'Electricity & water', 'نقل': 'Transport', 'تسويق': 'Marketing', 'صيانة': 'Maintenance',
+  'مشتريات تشغيلية': 'Operating purchases', 'رسوم': 'Fees', 'أخرى': 'Other',
+};
+
 class _BusinessAddMovementSheet extends ConsumerStatefulWidget {
   final String initialType;
   final VoidCallback? onDone;
@@ -606,7 +614,7 @@ class _BusinessAddMovementSheetState
                       ? AppColors.textPrimary
                       : AppColors.textSecondary,
                 ),
-                textAlign: TextAlign.right,
+                textAlign: TextAlign.start,
               ),
             ),
             TwoToneIcon(
@@ -849,7 +857,7 @@ class _BusinessAddMovementSheetState
                   fontWeight: FontWeight.w600,
                   color: AppColors.textPrimary,
                 ),
-                textAlign: TextAlign.right,
+                textAlign: TextAlign.start,
               ),
             ),
             TwoToneIcon(
@@ -1012,7 +1020,7 @@ class _BusinessAddMovementSheetState
                 fontWeight: FontWeight.w600,
                 color: AppColors.textPrimary,
               ),
-              textAlign: TextAlign.right,
+              textAlign: TextAlign.start,
             ),
           ],
         ),
@@ -1045,7 +1053,7 @@ class _BusinessAddMovementSheetState
                   fontWeight: FontWeight.w600,
                   color: AppColors.textPrimary,
                 ),
-                textAlign: TextAlign.right,
+                textAlign: TextAlign.start,
               ),
             ),
             TwoToneIcon(
@@ -1179,7 +1187,7 @@ class _BusinessAddMovementSheetState
       runSpacing: 8,
       children: categories.map((c) {
         final selected = _selCategory == c;
-        final label = c;
+        final label = arEn(c, _categoryEn[c] ?? c);
         return DeskTap(
           onTap: () => setState(() {
             _selCategory = c;
@@ -1214,7 +1222,7 @@ class _BusinessAddMovementSheetState
     final l10n = AppLocalizations.of(context);
     return FyonaTextField(
       controller: _otherCtrl,
-      textAlign: TextAlign.right,
+      textAlign: TextAlign.start,
       style: const TextStyle(fontFamily: 'Cairo'),
       decoration: InputDecoration(
         hintText: l10n.translate(
@@ -1245,7 +1253,7 @@ class _BusinessAddMovementSheetState
     return FyonaTextField(
       key: const ValueKey('business_movement_description'),
       controller: _descCtrl,
-      textAlign: TextAlign.right,
+      textAlign: TextAlign.start,
       style: const TextStyle(fontFamily: 'Cairo'),
       decoration: InputDecoration(
         hintText: l10n.translate('notesOptional'),

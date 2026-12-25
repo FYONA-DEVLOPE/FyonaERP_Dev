@@ -38,20 +38,27 @@ _DRAW = re.compile(r'^:{3,}\s*([A-Za-z]+)?\s*(.*)$')
 
 async def mark_rich(request: Request):
     value = (request.headers.get(RICH_HEADER) or '').strip()
-    _rich.set(int(value) if value in ('1', '2', '3', '4') else 0)
+    _rich.set(int(value) if value in ('1', '2', '3', '4', '5', '6') else 0)
 
 
 def rich_level() -> int:
     return _rich.get()
 
 
-def _shot_rows(raw_rows, section):
+def shot_book():
+    """(whose pictures, v1) of this app: 3/4 the phone and the computer of
+    25-12b, 5/6 the ones holding every page in both languages."""
+    level = _rich.get()
+    return {3: 'phone', 5: 'phone', 4: 'desktop', 6: 'desktop'}.get(level), level < 5
+
+
+def _shot_rows(raw_rows, section, v1=False):
     """[(picture, button, words)] — the pictures and buttons that exist, by
     the names the app writes; anything else keeps its words only."""
     out = []
     for cells in raw_rows:
         cells = (cells + ['', '', ''])[:3]
-        found = sara_shots.find(cells[0], cells[1], section)
+        found = sara_shots.find(cells[0], cells[1], section, v1)
         words = cells[2] or cells[1]
         out.append((*found, words) if found else (None, None, words))
     return [r for r in out if r[2]]
@@ -63,7 +70,7 @@ def shots(text, section=None):
     shows no pictures gets the steps."""
     if ':::' not in str(text or ''):
         return text
-    level = _rich.get()
+    book, v1 = shot_book()
     lines, out, i = str(text).split('\n'), [], 0
     while i < len(lines):
         m = _DRAW.match(lines[i].strip())
@@ -83,7 +90,7 @@ def shots(text, section=None):
             i += 1
         if i < len(lines) and re.fullmatch(r':{3,}', lines[i].strip()):
             i += 1
-        rows = _shot_rows(rows, 'desktop' if level == 4 else section if level == 3 else 'none')[:5]
+        rows = _shot_rows(rows, {'desktop': 'desktop', 'phone': section}.get(book, 'none'), v1)[:5]
         if not rows:
             continue
         if any(r[0] for r in rows):

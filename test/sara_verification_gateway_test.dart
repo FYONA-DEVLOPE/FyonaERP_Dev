@@ -131,7 +131,7 @@ void main() {
         failureAr: 'فشل', failureEn: 'failed',
       );
       expect(r.state, SaraVerificationState.successLocalPendingSync);
-      expect(r.messageAr, contains('بانتظار المزامنة'));
+      expect(r.messageAr, contains('محفوظ على جهازك'));
       expect(SaraVerificationResult.toneFor(r.state), '⏳');
     });
 

@@ -323,6 +323,16 @@ class _SaraWordRevealState extends State<SaraWordReveal> {
       });
     });
   }
+  @override
+  void didUpdateWidget(SaraWordReveal old) {
+    super.didUpdateWidget(old);
+    // The words are always the message's own, whatever this state showed.
+    if (old.text == widget.text) return;
+    _plain = saraPlainText(widget.text);
+    _rich = saraHasLayout(widget.text);
+    _words = RegExp(r'\S+\s*').allMatches(_plain).map((m) => m[0]!).toList();
+    _visible = _finished || !widget.animate ? _words.length : math.min(_visible, _words.length);
+  }
   void _finish() {
     if (_finished || !mounted) return;
     _finished = true;

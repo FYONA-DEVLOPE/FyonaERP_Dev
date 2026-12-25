@@ -5,7 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:printing/printing.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../core/api.dart';
@@ -18,6 +17,10 @@ import '../core/theme.dart';
 import '../widgets/fyona_refresh.dart';
 import '../widgets/glass.dart';
 import '../widgets/ui.dart';
+import 'centre_chat.dart';
+import 'centre_templates.dart';
+
+export 'centre_chat.dart' show PostScreen;
 
 /// «مركز الإدارة والمراقبة» (owner 24-12c): what the administration publishes
 /// to every marketer — marketing plans, promotions, events, news, workshops
@@ -37,7 +40,11 @@ final centreImageProvider = FutureProvider.family<Uint8List, (String, String)>((
   return Uint8List.fromList(await ref.watch(apiProvider).bytes('/partners/centre/posts/${k.$1}/files/${k.$2}'));
 });
 
+/// The picture a post opens with.
+Map<String, dynamic>? coverOf(Map<String, dynamic> post) => maps(post['files']).where((f) => str(f['kind']) == 'image').firstOrNull;
+
 (Color, HIcon) centreLook(String kind) => switch (kind) {
+      'room' => (const Color(0xFF0F766E), HugeIcons.strokeRoundedBubbleChat),
       'plan' => (Fy.primary, HugeIcons.strokeRoundedTask01),
       'promotion' => (const Color(0xFFDB2777), HugeIcons.strokeRoundedGift),
       'event' => (const Color(0xFF7C3AED), HugeIcons.strokeRoundedCalendar03),
@@ -55,7 +62,7 @@ double fitText(String text, double base, {double min = 12.5, int from = 40, int 
   return base - (base - min) * (n - from) / (to - from);
 }
 
-String _size(int bytes) => bytes >= 1024 * 1024 ? '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB' : '${(bytes / 1024).ceil()} KB';
+String fileSize(int bytes) => bytes >= 1024 * 1024 ? '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB' : '${(bytes / 1024).ceil()} KB';
 
 /// The home screen's button, with what is new since his last visit.
 class CentreButton extends ConsumerWidget {
@@ -94,15 +101,15 @@ class CentreButton extends ConsumerWidget {
             child: Text('$fresh', textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 13)),
           ),
         const SizedBox(width: 4),
-        Icon(Directionality.of(context) == TextDirection.rtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded, color: p.text3),
+        Icon(Icons.chevron_right_rounded, color: p.text3),
       ]),
     );
   }
 }
 
 /// Content never grows wider than a comfortable column (tablets, computers).
-class _Column extends StatelessWidget {
-  const _Column({required this.child});
+class CentreColumn extends StatelessWidget {
+  const CentreColumn({super.key, required this.child});
   final Widget child;
   @override
   Widget build(BuildContext context) =>
@@ -117,7 +124,7 @@ class CentreScreen extends ConsumerStatefulWidget {
 
 class _CentreScreenState extends ConsumerState<CentreScreen> {
   String _kind = '';
-  bool _seen = false;
+  bool _seen = false, _rooms = false;
 
   @override
   Widget build(BuildContext context) {
@@ -133,6 +140,10 @@ class _CentreScreenState extends ConsumerState<CentreScreen> {
     final v = _kind.isEmpty ? all : ref.watch(centreProvider(_kind));
     final ar = ref.watch(localeProvider) != 'en';
     final kinds = maps(all.valueOrNull?['kinds']);
+    final rooms = maps(all.valueOrNull?['rooms']);
+    // The centres closed or moved to another governorate while he was inside.
+    final inRooms = _rooms && rooms.isNotEmpty;
+    final waiting = rooms.where((r) => (num0(r['unread']) > 0 || r['my_seen'] == false) && map(r['my'])['mute'] != true).length;
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(
@@ -141,9 +152,18 @@ class _CentreScreenState extends ConsumerState<CentreScreen> {
       ),
       body: GlassBackdrop(
         child: SafeArea(
-          child: _Column(
+          child: CentreColumn(
             child: Column(children: [
-              if (kinds.isNotEmpty)
+              if (rooms.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 6, 18, 6),
+                  child: _Tabs(
+                    rooms: inRooms,
+                    waiting: waiting,
+                    onChanged: (v) => setState(() => _rooms = v),
+                  ),
+                ),
+              if (kinds.isNotEmpty && !inRooms)
                 SizedBox(
                   height: 46,
                   child: ListView(
@@ -177,6 +197,15 @@ class _CentreScreenState extends ConsumerState<CentreScreen> {
                       ErrorView(e is ApiError ? e.message : '$e', onRetry: () => ref.invalidate(centreProvider), retryLabel: ref.tr('retry')),
                     ]),
                     data: (d) {
+                      if (inRooms) {
+                        return ListView.separated(
+                          key: const ValueKey('centre-rooms'),
+                          padding: const EdgeInsets.fromLTRB(18, 8, 18, 30),
+                          itemCount: rooms.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 10),
+                          itemBuilder: (_, i) => RoomCard(room: rooms[i]),
+                        );
+                      }
                       final items = maps(d['items']);
                       if (items.isEmpty) return ListView(children: [Empty(ref.tr('centreEmpty'), icon: HugeIcons.strokeRoundedMegaphone01)]);
                       return ListView.separated(
@@ -197,8 +226,150 @@ class _CentreScreenState extends ConsumerState<CentreScreen> {
   }
 }
 
-class _KindChip extends ConsumerWidget {
-  const _KindChip(this.post);
+/// Posts | discussion centres, one sliding pill.
+class _Tabs extends ConsumerWidget {
+  const _Tabs({required this.rooms, required this.waiting, required this.onChanged});
+  final bool rooms;
+  final int waiting;
+  final ValueChanged<bool> onChanged;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.fy;
+    Widget side(bool v, HIcon icon, String label, [int badge = 0]) {
+      final on = rooms == v;
+      final color = on ? Colors.white : p.text2;
+      return Expanded(
+        child: GestureDetector(
+          key: ValueKey(v ? 'centre-tab-rooms' : 'centre-tab-posts'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onChanged(v);
+          },
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Ic(icon, size: 18, color: color),
+                  const SizedBox(width: 7),
+                  Text(label, style: TextStyle(color: color, fontWeight: FontWeight.w900, fontSize: 14)),
+                  if (badge > 0) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                      decoration: BoxDecoration(color: on ? Colors.white : Fy.danger, borderRadius: BorderRadius.circular(99)),
+                      child: Text('$badge', style: TextStyle(color: on ? Fy.primary : Colors.white, fontSize: 11.5, fontWeight: FontWeight.w900)),
+                    ),
+                  ],
+                ]),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      height: 48,
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(16), border: Border.all(color: p.border)),
+      child: Stack(children: [
+        AnimatedAlign(
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOutCubic,
+          alignment: rooms ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+          child: FractionallySizedBox(
+            widthFactor: .5,
+            heightFactor: 1,
+            child: DecoratedBox(
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(12), gradient: const LinearGradient(colors: [Fy.primaryLight, Fy.primary])),
+            ),
+          ),
+        ),
+        Row(children: [
+          side(false, HugeIcons.strokeRoundedNews, ref.tr('centrePosts')),
+          side(true, HugeIcons.strokeRoundedBubbleChat, ref.tr('centreRooms'), waiting),
+        ]),
+      ]),
+    );
+  }
+}
+
+/// A discussion centre in the list, like a conversation: the last message,
+/// when, and what he has not read.
+class RoomCard extends ConsumerWidget {
+  const RoomCard({super.key, required this.room});
+  final Map<String, dynamic> room;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final p = context.fy;
+    final (color, icon) = centreLook('room');
+    final last = map(room['last']);
+    final unread = num0(room['unread']).toInt();
+    final mute = map(room['my'])['mute'] == true;
+    final regions = maps(optionsOf(room)['regions']);
+    final said = last.isEmpty
+        ? str(room['body'], ref.tr('centreRoomEmpty'))
+        : '${last['mine'] == true ? ref.tr('centreYou') : str(last['author'])}: ${str(last['body']).isEmpty ? ref.tr('centrePhoto') : str(last['body'])}';
+    return Box(
+      key: ValueKey('room-${str(room['id'])}'),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PostScreen(id: str(room['id']), preview: room))),
+      child: Row(children: [
+        GlassIcon(icon, size: 50, color: color),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text(str(room['title']), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15.5))),
+              const SizedBox(width: 6),
+              if (last.isNotEmpty) Text(chatWhen(date(last['created_at']), ref), style: TextStyle(color: unread > 0 ? Fy.primary : p.text3, fontSize: 11.5, fontWeight: FontWeight.w700)),
+            ]),
+            const SizedBox(height: 3),
+            Row(children: [
+              Expanded(
+                child: Text(said,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: unread > 0 ? p.text : p.text2, fontSize: 13, height: 1.6, fontWeight: unread > 0 ? FontWeight.w800 : FontWeight.w600)),
+              ),
+              if (mute) Padding(padding: const EdgeInsetsDirectional.only(start: 6), child: Ic(HugeIcons.strokeRoundedNotificationOff01, size: 16, color: p.text3)),
+              if (room['open'] == false) Padding(padding: const EdgeInsetsDirectional.only(start: 6), child: Ic(HugeIcons.strokeRoundedSquareLock02, size: 16, color: p.text3)),
+              if (unread > 0)
+                Container(
+                  margin: const EdgeInsetsDirectional.only(start: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                  decoration: BoxDecoration(color: mute ? p.text3 : Fy.danger, borderRadius: BorderRadius.circular(99)),
+                  child: Text(unread > 99 ? '99+' : '$unread', style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w900)),
+                ),
+            ]),
+            if (regions.isNotEmpty) ...[const SizedBox(height: 5), RegionsLine(regions)],
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+class RegionsLine extends ConsumerWidget {
+  const RegionsLine(this.regions, {super.key});
+  final List<Map<String, dynamic>> regions;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final names = regions.map((r) => str(r[ref.isEn ? 'en' : 'ar'])).where((x) => x.isNotEmpty).join(ref.isEn ? ', ' : '، ');
+    return Row(children: [
+      const Ic(HugeIcons.strokeRoundedLocation01, size: 14, color: Color(0xFF0F766E)),
+      const SizedBox(width: 4),
+      Expanded(
+          child: Text(names, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Color(0xFF0F766E), fontSize: 12, fontWeight: FontWeight.w800))),
+    ]);
+  }
+}
+
+class KindChip extends ConsumerWidget {
+  const KindChip(this.post, {super.key});
   final Map<String, dynamic> post;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -226,35 +397,41 @@ class PostCard extends ConsumerWidget {
     final p = context.fy;
     final lang = ref.watch(localeProvider);
     final files = maps(post['files']);
-    final cover = files.where((f) => str(f['kind']) == 'image').firstOrNull;
+    final cover = coverOf(post);
     final pdfs = files.where((f) => str(f['kind']) == 'pdf').length;
     final videos = files.where((f) => str(f['kind']) == 'video').length + (str(post['link']).isNotEmpty ? 1 : 0);
     final pics = files.where((f) => str(f['kind']) == 'image').length;
-    final title = str(post['title']), body = str(post['body']);
     final fresh = post['new'] == true;
-    Widget count(HIcon icon, String text) => Padding(
-          padding: const EdgeInsetsDirectional.only(end: 12),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            Ic(icon, size: 16, color: p.text3),
-            const SizedBox(width: 4),
-            Text(text, style: TextStyle(color: p.text2, fontSize: 12, fontWeight: FontWeight.w700)),
-          ]),
-        );
+    final reactions = map(post['reactions']);
+    Widget count(HIcon icon, String text) => Row(mainAxisSize: MainAxisSize.min, children: [
+          Ic(icon, size: 16, color: p.text3),
+          const SizedBox(width: 4),
+          Text(text, style: TextStyle(color: p.text2, fontSize: 12, fontWeight: FontWeight.w700)),
+        ]);
+    final foot = [
+      if (reactions.isNotEmpty) ReactionsLine(reactions),
+      if (pics > 1) count(HugeIcons.strokeRoundedImage01, '$pics'),
+      if (pdfs > 0) count(HugeIcons.strokeRoundedPdf01, 'PDF${pdfs > 1 ? ' $pdfs' : ''}'),
+      if (videos > 0) count(HugeIcons.strokeRoundedPlayCircle, ref.tr('centreVideo')),
+      if (post['comments_on'] == true || num0(post['comments']) > 0) count(HugeIcons.strokeRoundedComment01, '${num0(post['comments']).toInt()}'),
+      if (post['views'] != null) count(HugeIcons.strokeRoundedView, '${num0(post['views']).toInt()}'),
+    ];
     return Box(
       key: ValueKey('post-${str(post['id'])}'),
       padding: EdgeInsets.zero,
       onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PostScreen(id: str(post['id']), preview: post))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (cover != null)
+        // «banner» puts its title on the picture itself.
+        if (cover != null && templateOf(post) != 'banner')
           ClipRRect(
             borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-            child: AspectRatio(aspectRatio: 16 / 9, child: _Picture(postId: str(post['id']), fileId: str(cover['id']))),
+            child: AspectRatio(aspectRatio: 16 / 9, child: CentrePicture(postId: str(post['id']), fileId: str(cover['id']))),
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
-              _KindChip(post),
+              KindChip(post),
               if (post['pinned'] == true) ...[const SizedBox(width: 8), Ic(HugeIcons.strokeRoundedPin, size: 15, color: p.text3)],
               const Spacer(),
               if (fresh)
@@ -267,20 +444,8 @@ class PostCard extends ConsumerWidget {
                 Text(fmtDate(date(post['published_at']), lang), style: TextStyle(color: p.text3, fontSize: 11.5)),
             ]),
             const SizedBox(height: 10),
-            Text(title, maxLines: 3, overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontWeight: FontWeight.w900, fontSize: fitText(title, 17, min: 14, from: 30, to: 160), height: 1.45)),
-            if (body.isNotEmpty) ...[
-              const SizedBox(height: 6),
-              Text(body, maxLines: 4, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.text2, fontSize: 13.5, height: 1.7)),
-            ],
-            const SizedBox(height: 10),
-            Wrap(runSpacing: 6, children: [
-              if (pics > 1) count(HugeIcons.strokeRoundedImage01, '$pics'),
-              if (pdfs > 0) count(HugeIcons.strokeRoundedPdf01, 'PDF${pdfs > 1 ? ' $pdfs' : ''}'),
-              if (videos > 0) count(HugeIcons.strokeRoundedPlayCircle, ref.tr('centreVideo')),
-              if (post['comments_on'] == true || num0(post['comments']) > 0)
-                count(HugeIcons.strokeRoundedComment01, '${num0(post['comments']).toInt()}'),
-            ]),
+            PostFace(post: post),
+            if (foot.isNotEmpty) ...[const SizedBox(height: 10), Wrap(spacing: 12, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: foot)],
           ]),
         ),
       ]),
@@ -288,8 +453,24 @@ class PostCard extends ConsumerWidget {
   }
 }
 
-class _Picture extends ConsumerWidget {
-  const _Picture({required this.postId, required this.fileId, this.fit = BoxFit.cover});
+/// «🔥 3  👍 2» — the most used first.
+class ReactionsLine extends StatelessWidget {
+  const ReactionsLine(this.reactions, {super.key});
+  final Map<String, dynamic> reactions;
+  @override
+  Widget build(BuildContext context) {
+    final all = reactions.entries.toList()..sort((a, b) => num0(b.value).compareTo(num0(a.value)));
+    final total = all.fold<int>(0, (s, e) => s + num0(e.value).toInt());
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      Text(all.take(3).map((e) => e.key).join(), style: const TextStyle(fontSize: 13)),
+      const SizedBox(width: 4),
+      Text('$total', style: TextStyle(color: context.fy.text2, fontSize: 12, fontWeight: FontWeight.w800)),
+    ]);
+  }
+}
+
+class CentrePicture extends ConsumerWidget {
+  const CentrePicture({super.key, required this.postId, required this.fileId, this.fit = BoxFit.cover});
   final String postId, fileId;
   final BoxFit fit;
   @override
@@ -305,209 +486,8 @@ class _Picture extends ConsumerWidget {
   }
 }
 
-/// The whole post: details, pictures, PDF and video files, and the discussion.
-class PostScreen extends ConsumerStatefulWidget {
-  const PostScreen({super.key, required this.id, this.preview});
-  final String id;
-  final Map<String, dynamic>? preview;
-  @override
-  ConsumerState<PostScreen> createState() => _PostScreenState();
-}
-
-class _PostScreenState extends ConsumerState<PostScreen> {
-  final _text = TextEditingController();
-  final _scroll = ScrollController();
-  bool _sending = false;
-
-  @override
-  void dispose() {
-    _text.dispose();
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  Future<void> _send() async {
-    final body = _text.text.trim();
-    if (body.isEmpty || _sending) return;
-    setState(() => _sending = true);
-    try {
-      await ref.read(apiProvider).post('/partners/centre/posts/${widget.id}/comments', {'body': body});
-      _text.clear();
-      ref.invalidate(centrePostProvider(widget.id));
-      ref.invalidate(centreProvider);
-      await ref.read(centrePostProvider(widget.id).future);
-      if (mounted && _scroll.hasClients) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (_scroll.hasClients) _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
-        });
-      }
-    } on ApiError catch (e) {
-      if (mounted) toast(context, e.message, error: true);
-    } catch (_) {
-      if (mounted) toast(context, ref.read(localeProvider) == 'en' ? 'Could not send' : 'تعذر الإرسال', error: true);
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
-  }
-
-  Future<void> _delete(Map<String, dynamic> c) async {
-    if (!await ask(context, ref.tr('centreDeleteComment'), str(c['body']), ok: ref.tr('delete'), cancel: ref.tr('cancel'), danger: true)) return;
-    try {
-      await ref.read(apiProvider).delete('/partners/centre/comments/${str(c['id'])}');
-      ref.invalidate(centrePostProvider(widget.id));
-      ref.invalidate(centreProvider);
-    } on ApiError catch (e) {
-      if (mounted) toast(context, e.message, error: true);
-    }
-  }
-
-  Future<void> _openFile(Map<String, dynamic> post, Map<String, dynamic> f) async {
-    final kind = str(f['kind']);
-    final path = '/partners/centre/posts/${str(post['id'])}/files/${str(f['id'])}';
-    if (kind == 'image') {
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => _ImageScreen(postId: str(post['id']), fileId: str(f['id']), name: str(f['name']))));
-    } else if (kind == 'pdf') {
-      Navigator.of(context).push(MaterialPageRoute(builder: (_) => PdfScreen(path: path, name: str(f['name']))));
-    } else {
-      try {
-        final t = map(await ref.read(apiProvider).post('/partners/centre/file-token'));
-        if (!mounted) return;
-        Navigator.of(context).push(MaterialPageRoute(
-            builder: (_) => VideoScreen(url: '${AppConfig.api}$path?t=${Uri.encodeQueryComponent(str(t['token']))}', name: str(f['name']))));
-      } on ApiError catch (e) {
-        if (mounted) toast(context, e.message, error: true);
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    ref.listen(pushTickProvider, (_, _) => ref.invalidate(centrePostProvider(widget.id)));
-    final v = ref.watch(centrePostProvider(widget.id));
-    final p = context.fy;
-    final lang = ref.watch(localeProvider);
-    final post = map(v.valueOrNull?['post']).isNotEmpty ? map(v.valueOrNull?['post']) : (widget.preview ?? const <String, dynamic>{});
-    final comments = maps(v.valueOrNull?['comments']);
-    final open = post['comments_on'] == true;
-    return Scaffold(
-      appBar: AppBar(title: post.isEmpty ? Text(ref.tr('centre')) : FittedBox(fit: BoxFit.scaleDown, child: Text(str(post[ref.isEn ? 'kind_en' : 'kind_ar'])))),
-      body: SafeArea(
-        child: _Column(
-          child: post.isEmpty
-              ? (v.hasError
-                  ? ErrorView(v.error is ApiError ? (v.error as ApiError).message : '${v.error}',
-                      onRetry: () => ref.invalidate(centrePostProvider(widget.id)), retryLabel: ref.tr('retry'))
-                  : const Loading())
-              : Column(children: [
-                  Expanded(
-                    child: ListView(controller: _scroll, padding: const EdgeInsets.fromLTRB(18, 8, 18, 20), children: [
-                      Row(children: [
-                        _KindChip(post),
-                        const Spacer(),
-                        Text(fmtDateTime(date(post['published_at']), lang), style: TextStyle(color: p.text3, fontSize: 12)),
-                      ]),
-                      const SizedBox(height: 12),
-                      SelectableText(str(post['title']),
-                          style: TextStyle(fontWeight: FontWeight.w900, height: 1.5, fontSize: fitText(str(post['title']), 21, min: 16, from: 30, to: 180))),
-                      if (str(post['body']).isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        SelectableText(str(post['body']),
-                            key: const ValueKey('post-body'),
-                            style: TextStyle(color: p.text, height: 1.85, fontSize: fitText(str(post['body']), 15.5, min: 13.5, from: 400, to: 3000))),
-                      ],
-                      for (final f in maps(post['files']).where((f) => str(f['kind']) == 'image')) ...[
-                        const SizedBox(height: 12),
-                        GestureDetector(
-                          key: ValueKey('file-${str(f['id'])}'),
-                          onTap: () => _openFile(post, f),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(18),
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .6),
-                              child: _Picture(postId: str(post['id']), fileId: str(f['id']), fit: BoxFit.contain),
-                            ),
-                          ),
-                        ),
-                      ],
-                      for (final f in maps(post['files']).where((f) => str(f['kind']) != 'image')) ...[
-                        const SizedBox(height: 10),
-                        _FileTile(
-                          key: ValueKey('file-${str(f['id'])}'),
-                          icon: str(f['kind']) == 'pdf' ? HugeIcons.strokeRoundedPdf01 : HugeIcons.strokeRoundedPlayCircle,
-                          color: str(f['kind']) == 'pdf' ? Fy.danger : const Color(0xFF7C3AED),
-                          title: str(f['name']),
-                          sub: '${ref.tr(str(f['kind']) == 'pdf' ? 'centreOpenPdf' : 'centrePlay')} · ${_size(num0(f['size']).toInt())}',
-                          onTap: () => _openFile(post, f),
-                        ),
-                      ],
-                      if (str(post['link']).isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        _FileTile(
-                          key: const ValueKey('post-link'),
-                          icon: HugeIcons.strokeRoundedLink01,
-                          color: Fy.info,
-                          title: ref.tr('centreLink'),
-                          sub: Uri.tryParse(str(post['link']))?.host ?? str(post['link']),
-                          onTap: () => launchUrl(Uri.parse(str(post['link'])), mode: LaunchMode.externalApplication),
-                        ),
-                      ],
-                      const SizedBox(height: 20),
-                      Row(children: [
-                        Ic(HugeIcons.strokeRoundedComment01, color: p.text2, size: 19),
-                        const SizedBox(width: 8),
-                        Text('${ref.tr('centreDiscussion')} (${comments.length})', style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
-                      ]),
-                      const SizedBox(height: 10),
-                      if (comments.isEmpty)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          child: Text(ref.tr(open ? 'centreFirst' : 'centreClosed'), textAlign: TextAlign.center, style: TextStyle(color: p.text3)),
-                        ),
-                      for (final c in comments)
-                        _Comment(c: c, lang: lang, onLongPress: c['mine'] == true ? () => _delete(c) : null),
-                      if (!open && comments.isNotEmpty)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Text(ref.tr('centreClosed'), textAlign: TextAlign.center, style: TextStyle(color: p.text3, fontSize: 12.5)),
-                        ),
-                    ]),
-                  ),
-                  if (open)
-                    Container(
-                      padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
-                      decoration: BoxDecoration(color: p.surface, border: Border(top: BorderSide(color: p.border))),
-                      child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('comment-field'),
-                            controller: _text,
-                            minLines: 1,
-                            maxLines: 4,
-                            maxLength: 1500,
-                            textInputAction: TextInputAction.newline,
-                            decoration: InputDecoration(hintText: ref.tr('centreWrite'), counterText: '', isDense: true),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        IconButton.filled(
-                          key: const ValueKey('comment-send'),
-                          style: IconButton.styleFrom(backgroundColor: Fy.primary, foregroundColor: Colors.white, minimumSize: const Size(46, 46)),
-                          onPressed: _sending ? null : _send,
-                          icon: _sending
-                              ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2.2, color: Colors.white))
-                              : const Ic(HugeIcons.strokeRoundedSent, color: Colors.white, size: 20),
-                        ),
-                      ]),
-                    ),
-                ]),
-        ),
-      ),
-    );
-  }
-}
-
-class _FileTile extends StatelessWidget {
-  const _FileTile({super.key, required this.icon, required this.color, required this.title, required this.sub, required this.onTap});
+class CentreFile extends StatelessWidget {
+  const CentreFile({super.key, required this.icon, required this.color, required this.title, required this.sub, required this.onTap});
   final HIcon icon;
   final Color color;
   final String title, sub;
@@ -532,71 +512,20 @@ class _FileTile extends StatelessWidget {
             Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.text2, fontSize: 12)),
           ]),
         ),
-        Icon(Directionality.of(context) == TextDirection.rtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded, color: p.text3),
+        Icon(Icons.chevron_right_rounded, color: p.text3),
       ]),
     );
   }
 }
 
-class _Comment extends StatelessWidget {
-  const _Comment({required this.c, required this.lang, this.onLongPress});
-  final Map<String, dynamic> c;
-  final String lang;
-  final VoidCallback? onLongPress;
-  @override
-  Widget build(BuildContext context) {
-    final p = context.fy;
-    final admin = c['admin'] == true, mine = c['mine'] == true;
-    final name = str(c['author']);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        CircleAvatar(
-          radius: 17,
-          backgroundColor: admin ? Fy.primary : p.surface2,
-          child: admin
-              ? const Ic(HugeIcons.strokeRoundedMegaphone01, color: Colors.white, size: 16)
-              : Text(name.isEmpty ? '?' : name.characters.first, style: TextStyle(color: p.text, fontWeight: FontWeight.w900, fontSize: 14)),
-        ),
-        const SizedBox(width: 9),
-        Expanded(
-          child: GestureDetector(
-            onLongPress: onLongPress,
-            child: Container(
-              padding: const EdgeInsets.fromLTRB(12, 9, 12, 10),
-              decoration: BoxDecoration(
-                color: admin ? Fy.primary.withValues(alpha: p.dark ? .2 : .08) : (mine ? p.surface2 : p.surface),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: admin ? Fy.primary.withValues(alpha: .35) : p.border),
-              ),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Flexible(
-                    child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12.5, color: admin ? Fy.primary : p.text)),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(fmtDateTime(date(c['created_at']), lang), style: TextStyle(color: p.text3, fontSize: 10.5)),
-                ]),
-                const SizedBox(height: 4),
-                Text(str(c['body']), style: TextStyle(height: 1.65, fontSize: fitText(str(c['body']), 14, min: 12.5, from: 200, to: 1200), color: p.text)),
-              ]),
-            ),
-          ),
-        ),
-      ]),
-    );
-  }
-}
-
-class _ImageScreen extends StatelessWidget {
-  const _ImageScreen({required this.postId, required this.fileId, required this.name});
+class CentreImageScreen extends StatelessWidget {
+  const CentreImageScreen({super.key, required this.postId, required this.fileId, required this.name});
   final String postId, fileId, name;
   @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: Colors.black,
         appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, title: Text(name, style: const TextStyle(fontSize: 14))),
-        body: InteractiveViewer(maxScale: 5, child: Center(child: _Picture(postId: postId, fileId: fileId, fit: BoxFit.contain))),
+        body: InteractiveViewer(maxScale: 5, child: Center(child: CentrePicture(postId: postId, fileId: fileId, fit: BoxFit.contain))),
       );
 }
 

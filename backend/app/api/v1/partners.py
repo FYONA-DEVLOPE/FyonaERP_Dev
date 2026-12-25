@@ -40,7 +40,7 @@ from app.domain.services.auth2_service import AuthError
 from app.domain.services.otp import engine
 from app.domain.services.otp.engine import OtpError
 from app.domain.services.partners import centre, config, core, geo, leads, notify, sara, team
-from app.domain.services import tutorials
+from app.domain.services import sara_shots, tutorials
 
 logger = get_logger("partners_api")
 router = APIRouter(prefix="/partners", tags=["FYONA Partners"])
@@ -1121,18 +1121,39 @@ class SaraTurn(BaseModel):
 class SaraIn(BaseModel):
     message: str = Field(..., min_length=1, max_length=1200)
     history: list[SaraTurn] = Field(default_factory=list, max_length=12)
+    language: str = Field("ar", max_length=8)
+
+
+@router.get("/sara/shots/{name}")
+async def sara_shot(name: str):
+    """A picture of the users' app for the marketers' Sara: the app's own empty
+    demo screens, nobody's data. The same name may get a newer picture, so a
+    phone keeps it for a day only."""
+    if not re.fullmatch(r"[a-z0-9_]{1,60}\.webp", name):
+        raise HTTPException(404)
+    path = os.path.join(sara_shots.PICTURES, name)
+    if not os.path.isfile(path):
+        raise HTTPException(404)
+    return FileResponse(path, media_type="image/webp", headers={"Cache-Control": "public, max-age=86400"})
 
 
 @router.get("/sara/brief")
-async def sara_brief(p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
+async def sara_brief(language: str = "ar", p: Partner = Depends(approved_partner), db: AsyncSession = Depends(get_db)):
     """What Sara opens with: advice from his own figures and questions to tap."""
     f = await sara.facts(db, p)
     first = (p.full_name or "").split()[0] if (p.full_name or "").strip() else ""
+    figures = {"operations": f["operations"]["approved"], "leads_done": f["leads"]["done"], "team": f["team"]["size"]}
+    if language == "en":
+        return ok({
+            "hello": f"Hi {first} 👋 I'm Sara, your marketing coach. Ask me anything." if first else "Hi 👋 I'm Sara.",
+            "advice": sara.advice(f, "en"), "figures": figures,
+            "ask": ["How do I convince a merchant?", "Where does the merchant enter my code?", "How do I raise my commission?",
+                    "What if they say it is expensive?", "How do I grow my team?", "How do I request a payout?"],
+        })
     return ok({
         "hello": f"هلا {first} 👋 أنا سارة، مدرّبتك في التسويق. اسألني أي شي." if first else "هلا 👋 أنا سارة.",
         "advice": sara.advice(f),
-        "figures": {"operations": f["operations"]["approved"], "leads_done": f["leads"]["done"],
-                    "team": f["team"]["size"]},
+        "figures": figures,
         "ask": ["كيف أقنع التاجر يشترك؟", "وين يكتب التاجر كودي؟", "كيف أزيد عمولتي؟",
                 "ايش أقول لتاجر يقول غالي؟", "كيف أكبّر فريقي؟", "كيف أطلب الصرف؟"],
     })
@@ -1147,7 +1168,8 @@ async def sara_chat(body: SaraIn, p: Partner = Depends(approved_partner), db: As
                                          "message_ar": "سألت كثير في وقت قصير، ارجع لي بعد شوي.",
                                          "message_en": "Too many questions in a short time. Try again shortly."})
     try:
-        out = await sara.answer(db, p, body.message, [t.model_dump() for t in body.history])
+        out = await sara.answer(db, p, body.message, [t.model_dump() for t in body.history],
+                                lang="en" if body.language == "en" else "ar")
     except sara.SaraUnavailable:
         raise HTTPException(503, detail={"code": "sara_unavailable",
                                          "message_ar": "سارة مش متاحة دحين، جرّب بعد شوي.",

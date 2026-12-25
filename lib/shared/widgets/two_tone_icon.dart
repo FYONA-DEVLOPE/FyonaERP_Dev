@@ -25,6 +25,10 @@ class TwoToneIcon extends StatelessWidget {
   final Color? detailColor;
   final double strokeWidth;
 
+  /// An arrow drawn for the Arabic page: turned round on a page that reads
+  /// from the left. It stays the same icon for the long-press help.
+  final bool turns;
+
   const TwoToneIcon({
     super.key,
     required this.data,
@@ -32,6 +36,7 @@ class TwoToneIcon extends StatelessWidget {
     this.outlineColor,
     this.detailColor,
     this.strokeWidth = 1.8,
+    this.turns = false,
   });
 
   @override
@@ -40,12 +45,13 @@ class TwoToneIcon extends StatelessWidget {
     final accent = detailColor ?? AppColors.primary;
 
     if (data.detail == null) {
-      return HugeIcon(
+      final icon = HugeIcon(
         icon: data.outline,
         color: base,
         size: size,
         strokeWidth: strokeWidth,
       );
+      return turns && Directionality.of(context) == TextDirection.ltr ? Transform.flip(flipX: true, child: icon) : icon;
     }
 
     return Stack(

@@ -844,7 +844,7 @@ class _PartyDetailPageState extends ConsumerState<PartyDetailPage> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    '${pick.bankName} - ${currencyName(pick.currency)}',
+                    '${shownBankName(pick.bankName)} - ${currencyName(pick.currency)}',
                     style: TextStyle(
                       fontFamily: 'Cairo',
                       color: AppColors.textSecondary,

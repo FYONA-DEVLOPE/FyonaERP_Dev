@@ -245,7 +245,7 @@ class _ReminderListPageState extends ConsumerState<ReminderListPage> {
               children: [
                 FyonaTextField(
                   controller: titleCtrl,
-                  textAlign: TextAlign.right,
+                  textAlign: TextAlign.start,
                   decoration: InputDecoration(
                     labelText: AppLocalizations.of(context).translate('notificationsReminderAddress'),
                     hintText: AppLocalizations.of(context).translate('notificationsExampleCarPayment'),
@@ -254,7 +254,7 @@ class _ReminderListPageState extends ConsumerState<ReminderListPage> {
                 SizedBox(height: 12),
                 FyonaTextField(
                   controller: messageCtrl,
-                  textAlign: TextAlign.right,
+                  textAlign: TextAlign.start,
                   maxLines: 2,
                   decoration: InputDecoration(
                     labelText: AppLocalizations.of(context).translate('notificationsNoteOptional'),

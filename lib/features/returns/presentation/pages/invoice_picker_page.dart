@@ -339,7 +339,7 @@ class _InvoiceResultTile extends StatelessWidget {
             ],
           ),
           trailing: Icon(
-            Icons.chevron_left_rounded,
+            Icons.chevron_right_rounded,
             color: AppColors.textSecondary,
           ),
           onTap: onTap,

@@ -38,6 +38,13 @@ void main() {
       for (var i = 0; i < 20; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
+      // Folded under «الأمان والخصوصية» (owner 25-12c): one press shows it.
+      final fold = find.byKey(const ValueKey('profile-fold-security'));
+      await tester.ensureVisible(fold);
+      await tester.tap(fold);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
       expect(find.text('الجلسات والأجهزة'), findsOneWidget);
     });
   }

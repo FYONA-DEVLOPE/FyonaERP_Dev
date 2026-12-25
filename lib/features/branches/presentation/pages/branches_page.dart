@@ -180,7 +180,7 @@ class BranchesPage extends ConsumerWidget {
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_left_rounded, color: Colors.white70),
+              const Icon(Icons.chevron_right_rounded, color: Colors.white70),
             ],
           ),
         ),

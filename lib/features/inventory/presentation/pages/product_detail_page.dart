@@ -504,11 +504,15 @@ class _ProductDetailView extends ConsumerWidget {
               borderRadius: BorderRadius.circular(12)),
         ),
         icon: Icon(icon, size: 19),
-        label: Text(label,
-            style: TextStyle(
-                fontFamily: 'Cairo',
-                fontSize: R.fontSize(context, 13),
-                fontWeight: FontWeight.w600)),
+        label: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(label,
+              maxLines: 1,
+              style: TextStyle(
+                  fontFamily: 'Cairo',
+                  fontSize: R.fontSize(context, 13),
+                  fontWeight: FontWeight.w600)),
+        ),
       ),
     );
   }

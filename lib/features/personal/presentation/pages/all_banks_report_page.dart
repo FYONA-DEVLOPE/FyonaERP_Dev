@@ -275,12 +275,12 @@ Widget _buildHeader(BuildContext context, Map<String, List<PersonalBankAccount>>
       child: Row(children: [
         IconButton(
           onPressed: () => setState(() { _month--; if (_month < 1) { _month = 12; _year--; } }),
-          icon: Icon(Icons.chevron_right, color: AppColors.textSecondary),
+          icon: Icon(Icons.chevron_left, color: AppColors.textSecondary),
         ),
         Expanded(child: Center(child: Text('${_monthName(_month)} $_year', style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 14), fontWeight: FontWeight.w700, color: AppColors.textPrimary)))),
         IconButton(
           onPressed: () => setState(() { _month++; if (_month > 12) { _month = 1; _year++; } }),
-          icon: Icon(Icons.chevron_left, color: AppColors.textSecondary),
+          icon: Icon(Icons.chevron_right, color: AppColors.textSecondary),
         ),
       ]),
     );

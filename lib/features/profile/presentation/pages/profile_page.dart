@@ -4,6 +4,7 @@ import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import 'package:fyona_flutter/core/update/update_gate.dart' show PendingUpdateButton;
 import 'package:fyona_flutter/shared/widgets/fyona_dev_credit.dart';
 import '../../../../core/utils/app_restart.dart';
+import '../widgets/profile_fold.dart';
 import 'package:fyona_flutter/features/subscription/presentation/widgets/apple_store_section.dart' show fyonaPrivacyUrl;
 import 'package:url_launcher/url_launcher.dart';
 import '../../../workspace/presentation/workspace_profile_tile.dart';
@@ -98,8 +99,12 @@ class ProfilePage extends ConsumerStatefulWidget {
   final bool business;
   final Map<String, dynamic>? employee;
   final bool employeeFull;
+
+  /// Opens «تخصيص العملات» at once (from Sara, when a currency is off).
+  final bool openCurrencies;
   const ProfilePage({
     super.key,
+    this.openCurrencies = false,
     this.business = false,
     this.employee,
     this.employeeFull = false,
@@ -131,9 +136,23 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
   double _pulsePhase = 0.0;
   double _pulse = 1.0;
 
+  /// The open group of the page: preferences, security or backup.
+  int? _openGroup;
+  void _toggleGroup(int group) {
+    HapticFeedback.selectionClick();
+    setState(() => _openGroup = _openGroup == group ? null : group);
+  }
+
   @override
   void initState() {
     super.initState();
+    if (widget.openCurrencies) {
+      _openGroup = 0;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(widget.business ? _openBizCurrencyCustomization() : _openCurrencyCustomization());
+      });
+    }
     if (_employee)
       return; // Never reconcile/upload merchant identity from an employee device.
     _pulseTimer = Timer.periodic(const Duration(milliseconds: 120), (_) {
@@ -477,29 +496,36 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
             ],
           ],
           const SizedBox(height: 24),
-          _sectionHeader(
-            AppLocalizations.of(context).translate('profilePreferences'),
+          // Owner 25-12c: three groups, folded; one opens at a time.
+          ProfileFold(
+            key: const ValueKey('profile-fold-preferences'),
+            title: AppLocalizations.of(context).translate('profilePreferences'),
             icon: Icons.tune,
+            open: _openGroup == 0,
+            onTap: () => _toggleGroup(0),
+            child: _buildPreferencesSection(isDark),
           ),
           const SizedBox(height: 10),
-          _buildPreferencesSection(isDark),
-          const SizedBox(height: 24),
-          _sectionHeader(
-            AppLocalizations.of(context).translate('profileSecurity'),
+          ProfileFold(
+            key: const ValueKey('profile-fold-security'),
+            title: AppLocalizations.of(context).translate('profileSecurity'),
             icon: Icons.shield_outlined,
+            open: _openGroup == 1,
+            onTap: () => _toggleGroup(1),
+            child: _buildSecuritySection(),
           ),
-          const SizedBox(height: 10),
-          _buildSecuritySection(),
           if (!_limitedEmployee) ...[
-            const SizedBox(height: 24),
-            _sectionHeader(
-              AppLocalizations.of(context).translate('profileBackupSync'),
-              icon: Icons.backup_outlined,
-            ),
             const SizedBox(height: 10),
             // Sync runs by itself in the background (no section, no button);
             // the connection dot in the header already shows its state.
-            _buildBackupSection(isOnline),
+            ProfileFold(
+              key: const ValueKey('profile-fold-backup'),
+              title: AppLocalizations.of(context).translate('profileBackupSync'),
+              icon: Icons.backup_outlined,
+              open: _openGroup == 2,
+              onTap: () => _toggleGroup(2),
+              child: _buildBackupSection(isOnline),
+            ),
           ],
           // An optional update not installed yet (nothing when there is none).
           const SizedBox(height: 18),

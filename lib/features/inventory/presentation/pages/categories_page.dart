@@ -236,7 +236,7 @@ class _CategoriesPageState extends ConsumerState<CategoriesPage> {
                                 width: 40,
                                 height: 40,
                                 child: Icon(
-                                  Icons.chevron_left,
+                                  Icons.chevron_right,
                                   size: 20,
                                   color: AppColors.textSecondary,
                                 ),

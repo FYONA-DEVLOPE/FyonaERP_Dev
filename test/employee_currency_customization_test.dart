@@ -112,11 +112,16 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        // Folded under «التفضيلات» (owner 25-12c).
+        await tester.ensureVisible(find.byKey(const ValueKey('profile-fold-preferences')));
+        await tester.tap(find.byKey(const ValueKey('profile-fold-preferences')));
+        await tester.pumpAndSettle();
         final title = count > 1
             ? 'تخصيص عملات هذا الفرع'
             : 'تخصيص عملات قسم الأعمال';
         expect(find.text(title), findsOneWidget);
         Future<void> openAndSearch(String code) async {
+          await tester.ensureVisible(find.text(title));
           await tester.tap(find.text(title));
           await tester.pumpAndSettle();
           expect(find.text(title), findsNWidgets(2));

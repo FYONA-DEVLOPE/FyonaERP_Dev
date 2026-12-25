@@ -15,6 +15,7 @@ import '../widgets/phone_field.dart';
 import '../widgets/logo.dart';
 import '../widgets/ui.dart';
 import '../widgets/switchers.dart';
+import 'training.dart';
 
 enum _Mode { login, register, reset }
 
@@ -196,6 +197,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
             Text(ref.tr('welcome'), textAlign: TextAlign.center, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w900)),
             const SizedBox(height: 4),
             Text(ref.tr('welcomeHint'), textAlign: TextAlign.center, style: TextStyle(color: p.text2, height: 1.5)),
+            if ((ref.watch(openTutorialsProvider).valueOrNull ?? const []).isNotEmpty) ...[
+              const SizedBox(height: 14),
+              const Center(child: TrainingButton(key: ValueKey('auth-training'), open: true)),
+            ],
             const SizedBox(height: 22),
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 320),

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 import '../core/api.dart';
+import '../core/config.dart';
 import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/session.dart';
@@ -33,7 +34,7 @@ final saraTalkProvider = StateProvider.family<List<SaraMsg>, String>((ref, id) =
 final _places = <String, double>{};
 
 final saraBriefProvider = FutureProvider.autoDispose<Map<String, dynamic>>((ref) async {
-  return map(await ref.watch(apiProvider).get('/partners/sara/brief'));
+  return map(await ref.watch(apiProvider).get('/partners/sara/brief?language=${ref.watch(localeProvider)}'));
 });
 
 /// Sara is always her photo (never an «AI» icon).
@@ -169,6 +170,21 @@ class _TitleSub extends StatelessWidget {
   }
 }
 
+/// A page of the users' app: its picture is on the server, with the button's
+/// place, so this app does not carry the other app's pictures (25-12c).
+SaraShot? _served(Map<String, dynamic> d) {
+  final file = str(d['file']), rect = d['rect'];
+  if (file.isEmpty || rect is! List || rect.length != 4 || d['w'] is! num || d['h'] is! num) return null;
+  final n = [for (final v in rect) (v as num).toDouble()];
+  return SaraShot(
+    id: str(d['shot']),
+    title: str(d['page']),
+    size: Size((d['w'] as num).toDouble(), (d['h'] as num).toDouble()),
+    spots: {str(d['spot']): Rect.fromLTWH(n[0], n[1], n[2], n[3])},
+    url: '${AppConfig.api}/partners/sara/shots/$file',
+  );
+}
+
 /// The drawing of one answer. Unknown kinds draw nothing.
 class SaraDiagram extends StatelessWidget {
   const SaraDiagram(this.d, {super.key});
@@ -179,7 +195,7 @@ class SaraDiagram extends StatelessWidget {
     final p = context.fy;
     final kind = str(d['kind']);
     if (kind == 'shot') {
-      return SaraShotView(id: str(d['shot']), spot: str(d['spot']), text: '', style: const TextStyle(), direction: Directionality.of(context), wordless: true);
+      return SaraShotView(id: str(d['shot']), spot: str(d['spot']), served: _served(d), text: '', style: const TextStyle(), direction: Directionality.of(context), wordless: true);
     }
     final Widget? body = switch (kind) {
       'steps' => _steps(context),
@@ -372,7 +388,7 @@ List<SaraMsg> saraReply(Map<String, dynamic> r) {
       SaraMsg(
         mine: false,
         text: str(x['text']).isEmpty ? str(x['spot']) : str(x['text']),
-        diagram: {'kind': 'shot', 'shot': str(x['shot']), 'spot': str(x['spot'])},
+        diagram: {'kind': 'shot', 'shot': str(x['shot']), 'spot': str(x['spot']), for (final k in ['file', 'w', 'h', 'rect', 'page']) if (x[k] != null) k: x[k]},
         tips: i == shots.length - 1 ? tips : const [],
       ),
   ];
@@ -413,7 +429,7 @@ class _SaraButtonState extends State<SaraButton> with SingleTickerProviderStateM
 
   @override
   Widget build(BuildContext context) => Tooltip(
-        message: 'سارة',
+        message: trIn(ProviderScope.containerOf(context).read(localeProvider), 'sara'),
         child: GestureDetector(
           key: const ValueKey('sara-button'),
           onTap: () {
@@ -506,7 +522,7 @@ class _SaraScreenState extends ConsumerState<SaraScreen> {
     _toEnd();
     try {
       final history = saraHistory(before);
-      final r = map(await api.post('/partners/sara/chat', {'message': text, 'history': history}));
+      final r = map(await api.post('/partners/sara/chat', {'message': text, 'history': history, 'language': ref.read(localeProvider)}));
       talk.state = [...talk.state, ...saraReply(r)];
     } on ApiError catch (e) {
       talk.state = [...talk.state, SaraMsg(mine: false, text: e.message, failed: true)];

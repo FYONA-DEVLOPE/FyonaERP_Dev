@@ -340,7 +340,7 @@ class _PersonalAccountTreePageState extends ConsumerState<PersonalAccountTreePag
               child: Container(
                 width: 36, height: 36,
                 decoration: BoxDecoration(color: Colors.white.withAlpha(20), borderRadius: BorderRadius.circular(10)),
-                child: const Icon(Icons.arrow_forward_ios, color: Colors.white, size: 18),
+                child: const Icon(Icons.arrow_back_ios_new, color: Colors.white, size: 18),
               ),
             ),
             const SizedBox(width: 12),

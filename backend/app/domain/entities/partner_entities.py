@@ -426,6 +426,9 @@ class PartnerPost(Base):
     link = Column(String(500))                   # a video (or page) on the web
     comments_on = Column(Boolean, nullable=False, default=True)
     pinned = Column(Boolean, nullable=False, default=False)
+    # Owner 25-12c, JSON: the template, what marketers may do under it, the
+    # governorates it is for, its poll / offer / event … (services/partners/centre).
+    options = Column(Text)
     created_by = Column(String(120))
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     # A draft (files still being attached) has no date and reaches nobody.
@@ -445,6 +448,29 @@ class PartnerPostComment(Base):
     body = Column(Text, nullable=False)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
     deleted_at = Column(DateTime(timezone=True))
+    reply_to = Column(PG_UUID(as_uuid=True))     # another message of the same discussion
+    file = Column(Text)                          # JSON {id, kind, name, file, mime, size}
+    edited_at = Column(DateTime(timezone=True))
+    pinned = Column(Boolean, nullable=False, default=False)
+    waiting = Column(Boolean, nullable=False, default=False)   # until the administration lets it in
+
+
+class PartnerPostMark(Base):
+    """What one marketer did on a post or a message: opened it, reacted,
+    voted, confirmed, answered an invitation, finished a step, reported,
+    silenced it — or was stopped from writing by the administration."""
+    __tablename__ = "partner_post_marks"
+    __table_args__ = (UniqueConstraint("target", "partner_id", "kind", "value", name="uq_partner_post_mark"),
+                      Index("ix_partner_post_marks_post", "post_id", "kind"))
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    post_id = Column(PG_UUID(as_uuid=True), ForeignKey("partner_posts.id", ondelete="CASCADE"), nullable=False)
+    target = Column(PG_UUID(as_uuid=True), nullable=False)     # the post itself or one of its messages
+    partner_id = Column(PG_UUID(as_uuid=True), ForeignKey("partners.id", ondelete="CASCADE"), nullable=False,
+                        index=True)
+    kind = Column(String(12), nullable=False)
+    value = Column(String(24), nullable=False, default="")
+    at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
 class PartnerBankRequest(Base):
@@ -471,7 +497,8 @@ class PartnerBankRequest(Base):
 ALL_TABLES = (Partner, PartnerDevice, PartnerReferral, PartnerLedger, PartnerAccount,
               PartnerPayout, PartnerNotification, PartnerSetting, PartnerWallet, PartnerDocument,
               PartnerArea, PartnerLead, PartnerLeadEvent, PartnerLocationRequest,
-              TutorialSection, TutorialVideo, PartnerPost, PartnerPostComment, PartnerBankRequest)
+              TutorialSection, TutorialVideo, PartnerPost, PartnerPostComment, PartnerBankRequest,
+              PartnerPostMark)
 
 # Columns added after the first test build (16-12b): ``ADD COLUMN IF NOT
 # EXISTS`` on servers whose tables already exist.
@@ -511,6 +538,14 @@ BACKFILLS = (
          status <> 'pending' OR (geo_country IS NOT NULL AND id IN (
            SELECT partner_id FROM partner_documents WHERE slot IN (1, 2)
            GROUP BY partner_id HAVING count(*) >= 2)))""",
+)
+POST_COLUMNS = (("options", "TEXT"),)
+COMMENT_COLUMNS = (
+    ("reply_to", "UUID"),
+    ("file", "TEXT"),
+    ("edited_at", "TIMESTAMPTZ"),
+    ("pinned", "BOOLEAN NOT NULL DEFAULT FALSE"),
+    ("waiting", "BOOLEAN NOT NULL DEFAULT FALSE"),
 )
 REFERRAL_COLUMNS = (
     ("team_leader_id", "UUID"),

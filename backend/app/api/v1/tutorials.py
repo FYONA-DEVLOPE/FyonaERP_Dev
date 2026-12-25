@@ -2,6 +2,7 @@
 
   /tutorials                    the users' app (signed-in user)
   /partners/tutorials           the marketers' app (signed-in marketer)
+  /partners/tutorials/open      its own lessons only, on the sign-in page
   /admin/partners/tutorials/…   FYONA Control (through its bridge)
   /tutorials/player             the small page both apps open to play a
                                 video from YouTube (no data of ours in it)
@@ -50,6 +51,12 @@ async def user_tutorials(platform: str = Query("mobile", pattern="^(mobile|deskt
 @router.get("/partners/tutorials")
 async def partner_tutorials(_p: Partner = Depends(current_partner), db: AsyncSession = Depends(get_db)):
     return ok({"lists": await T.for_viewer(db, "partners")})
+
+
+@router.get("/partners/tutorials/open")
+async def open_partner_tutorials(db: AsyncSession = Depends(get_db)):
+    """Before signing in: how the marketers' app itself works, nothing else."""
+    return ok({"lists": await T.for_viewer(db, "partners", ["partners_app"])})
 
 
 # ── administration ──
@@ -189,7 +196,7 @@ PLAYER = """<!doctype html><html><head><meta charset="utf-8">
 <link rel="preconnect" href="https://www.google.com"><link rel="dns-prefetch" href="https://googlevideo.com">
 <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p,iframe{position:absolute;inset:0;width:100%;height:100%;border:0}</style>
 </head><body><div id="p"></div><script>
-var q=new URLSearchParams(location.search),player=null,ready=false,last='',began=false;
+var q=new URLSearchParams(location.search),player=null,ready=false,last='',began=false,want='';
 function send(o){var s=JSON.stringify(o);if(o.t!=='time')document.documentElement.setAttribute('data-last',o.t+(o.s!==undefined?':'+o.s:'')+(o.code!==undefined?':'+o.code:''));
  try{if(window.Fyona&&Fyona.postMessage){Fyona.postMessage(s);return}}catch(e){}
  try{if(window.chrome&&chrome.webview){chrome.webview.postMessage(s);return}}catch(e){}}
@@ -202,7 +209,8 @@ function onYouTubeIframeAPIReady(){player=new YT.Player('p',{videoId:q.get('v'),
  events:{onReady:function(){ready=true;send({t:'ready',dur:player.getDuration()||0,
    rates:player.getAvailablePlaybackRates()||[1]});player.playVideo();setInterval(tick,400);
    setTimeout(function(){if(!began){try{player.mute();player.playVideo();send({t:'muted'})}catch(e){}}},4000)},
-  onStateChange:function(e){if(e.data===1||e.data===3)began=true;send({t:'state',s:e.data,levels:player.getAvailableQualityLevels()||[]})},
+  onStateChange:function(e){if(e.data===1||e.data===3)began=true;send({t:'state',s:e.data,levels:player.getAvailableQualityLevels()||[]});if(e.data===1&&!want)quiet()},
+  onApiChange:function(){if(!want)quiet()},
   onPlaybackQualityChange:function(e){send({t:'quality',q:e.data})},
   onError:function(e){send({t:'error',code:e.data})}}})}
 function cmd(c,a){if(!ready)return;
@@ -211,14 +219,18 @@ function cmd(c,a){if(!ready)return;
  else if(c==='unmute'){player.unMute();player.playVideo()}
  else if(c==='quality'){if(!a||a==='auto'){try{player.setPlaybackQualityRange('default','default')}catch(e){}try{player.setPlaybackQuality('default')}catch(e){}}
   else{try{player.setPlaybackQualityRange(a,a)}catch(e){}try{player.setPlaybackQuality(a)}catch(e){}}}
- else if(c==='cc')captions(a)}
+ else if(c==='cc'){want=a||'';captions(want)}}
+/* Off until the viewer asks (owner 25-12c): YouTube starts captions by its
+   own memory of the browser, so they are taken down each time it tries. */
+function quiet(){var on=false;try{on=(player.getOptions()||[]).indexOf('captions')>=0}catch(e){}
+ if(on){try{player.setOption('captions','track',{})}catch(e){}try{player.unloadModule('captions')}catch(e){}}}
 /* Captions (owner 25-12): a language code shows the video's captions in that
    language - its own track when it has one, else YouTube's translation of
    the first track; empty turns them off. */
 function captions(lang){
  if(!lang){try{player.setOption('captions','track',{})}catch(e){}try{player.unloadModule('captions')}catch(e){}send({t:'cc',lang:''});return}
  try{player.loadModule('captions')}catch(e){}
- var tries=0;(function pick(){var list=[];try{list=player.getOption('captions','tracklist')||[]}catch(e){}
+ var tries=0;(function pick(){if(want!==lang)return;var list=[];try{list=player.getOption('captions','tracklist')||[]}catch(e){}
   if(!list.length&&tries++<12){setTimeout(pick,350);return}
   var own=null;for(var i=0;i<list.length;i++){if(list[i].languageCode===lang){own=list[i];break}}
   try{if(own)player.setOption('captions','track',{languageCode:lang});

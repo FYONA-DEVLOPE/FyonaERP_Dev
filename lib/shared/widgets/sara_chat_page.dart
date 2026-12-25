@@ -1,5 +1,4 @@
 import 'package:fyona_flutter/core/desktop/desk_keys.dart';
-import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import '../../features/workspace/domain/workspace_sara.dart';
 import '../../features/gold/data/gold_sara_tools.dart';
 import '../../features/gold/gold_feature.dart';
@@ -21,6 +20,7 @@ import '../../features/branches/data/branch_scope.dart';
 import '../../core/router/route_names.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart' hide TextDirection;
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'liquid_glass_nav_bar.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -46,7 +46,6 @@ import '../../features/ai/di/ai_providers.dart';
 import '../../features/auth/presentation/providers/auth_provider.dart';
 import '../../features/profile/presentation/providers/avatar_provider.dart';
 import '../../features/personal/di/personal_providers.dart';
-import '../../features/personal/presentation/providers/personal_providers.dart' as personal_ui;
 import '../../features/personal/domain/services/personal_finance_service.dart';
 import '../../features/personal/data/merchant_api.dart' show MerchantApi, merchantApiProvider;
 import '../../features/personal/presentation/providers/financial_tree_provider.dart' show financialTreeProvider;
@@ -63,6 +62,9 @@ import '../../features/ai/domain/agent/sara_link_fallback.dart';
 import '../../features/ai/domain/services/sara_speech.dart';
 import '../../features/ai/domain/agent/chat_persistence.dart';
 import '../../features/ai/domain/agent/sara_display.dart';
+import '../../features/ai/domain/agent/business_sara_guard.dart';
+import '../../features/ai/domain/agent/sara_operation.dart';
+import '../../features/ai/presentation/widgets/sara_operation_card.dart';
 import '../../features/ai/presentation/widgets/sara_premium.dart';
 import '../../features/ai/presentation/widgets/sara_rich_text.dart';
 import '../../features/ai/presentation/widgets/sara_shots.dart';
@@ -98,9 +100,6 @@ Color _saraBar(BuildContext context) =>
 Color _saraBubble(BuildContext context) =>
     _saraLight(context) ? Colors.white : const Color(0xFF17181D);
 
-Color _saraConfirmBg(BuildContext context) =>
-    _saraLight(context) ? Colors.white : const Color(0xFF17181D);
-
 Color _saraLine(BuildContext context) =>
     _saraLight(context) ? const Color(0xFFE6E3DF) : const Color(0xFF24262D);
 
@@ -124,12 +123,6 @@ Color _saraFaint(BuildContext context) =>
 Color _saraAvatarBg(BuildContext context) =>
     _saraLight(context) ? const Color(0xFFE9E6E3) : const Color(0xFF1E1F25);
 
-
-Color _saraCardStrong(BuildContext context) =>
-    _saraLight(context) ? const Color(0xFF23272E) : Colors.white70;
-
-Color _saraCardSoft(BuildContext context) =>
-    _saraLight(context) ? const Color(0xFF6B7280) : Colors.white54;
 
 /// The user's bubbles: one deep crimson ink, lit from the top corner.
 const _saraUserInk = LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight,
@@ -198,7 +191,7 @@ class SaraChatPage extends ConsumerStatefulWidget {
   ConsumerState<SaraChatPage> createState() => _SaraChatPageState();
 }
 
-enum MessageRole { user, assistant, typing, error, reportCard, image, audio, assistantAudio, confirmation }
+enum MessageRole { user, assistant, typing, error, reportCard, image, audio, assistantAudio, operation }
 enum AssistantStatus { connected, typing, thinking, preparing, recording, executing }
 
 class _ChatMessage {
@@ -213,11 +206,8 @@ class _ChatMessage {
   final String? routeLink;
   final List<SaraAction> actions;
 
-  // Confirmation card fields
-  final String? confirmToolName;
-  final Map<String, dynamic>? confirmParams;
-  final String? confirmTitle;
-  final RiskLevel? confirmRiskLevel;
+  /// What Sara did (or asks to do) in this message.
+  final SaraOperation? operation;
 
   // Welcome message marker — persists but is re-localized on every open.
   final bool isWelcome;
@@ -240,18 +230,37 @@ class _ChatMessage {
     this.audioDuration = 0,
     this.routeLink,
     this.actions = const [],
-    this.confirmToolName,
-    this.confirmParams,
-    this.confirmTitle,
-    this.confirmRiskLevel,
+    this.operation,
     this.isWelcome = false,
     this.fileName,
     this.mimeType,
     this.fileSize,
     this.transcript,
     this.analysis,
-  }) : id = id ?? DateTime.now().microsecondsSinceEpoch.toString(),
-       time = time ?? DateTime.now();
+  }) : id = id ?? newId(),
+       time = time ?? _now();
+
+  static int _seq = 0;
+  static DateTime _last = DateTime(2000);
+
+  /// Never the same twice: two messages written in the same instant used to
+  /// share an id, and one of them vanished from the saved conversation.
+  static String newId() => '${DateTime.now().microsecondsSinceEpoch}_${_seq++}';
+
+  /// Each message is later than the one before it, whatever the phone's
+  /// clock does, so the saved order is the order he saw.
+  static DateTime _now() {
+    final now = DateTime.now();
+    final behind = _last.difference(now);
+    return _last = behind.isNegative || behind > const Duration(minutes: 5) ? now : _last.add(const Duration(microseconds: 1));
+  }
+
+  _ChatMessage copyWith({String? text, DateTime? time, String? imagePath, String? audioPath, String? transcript, String? analysis}) => _ChatMessage(
+        id: id, text: text ?? this.text, role: role, query: query, time: time ?? this.time,
+        imagePath: imagePath ?? this.imagePath, audioPath: audioPath ?? this.audioPath, audioDuration: audioDuration,
+        routeLink: routeLink, actions: actions, operation: operation, isWelcome: isWelcome,
+        fileName: fileName, mimeType: mimeType, fileSize: fileSize,
+        transcript: transcript ?? this.transcript, analysis: analysis ?? this.analysis);
 }
 
 class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProviderStateMixin {
@@ -307,6 +316,13 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
       });
     }
   }
+  /// What she is really doing until her answer comes (owner 25-12c).
+  final List<String> _steps = [];
+
+  /// The operation waiting for his yes, inside the conversation itself.
+  Completer<bool>? _review;
+  String? _reviewId;
+
   // Personal Sara is online-only: offline → calm notice, no local loop.
   bool _offline = false;
   StreamSubscription<bool>? _netSub;
@@ -322,7 +338,6 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
   String? _audioPath;
   Timer? _recordingTimer;
   Timer? _waveformTimer;
-  String _lastQuery = '';
   final _history = <Map<String, String>>[];
   List<String> _dynamicSuggestions = [];
   SaraActionDispatcher? _dispatcher;
@@ -339,7 +354,6 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
   // ── Voice Agent (TTS) settings ──
   static const _saraSpeed = 1.0;
   bool _isSpeaking = false;
-  bool _isVoiceMessage = false;
 
   // NOTE: canned casual replies were removed — every turn flows to the real
   // path (route continuation → collecting → confirmation → backend), so
@@ -418,6 +432,11 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
     });
     _netSub?.cancel();
     _storeSub?.cancel();
+    _followTimer?.cancel();
+    // Leaving without a yes is a no: nothing runs behind his back.
+    final review = _review;
+    _review = null;
+    if (review != null && !review.isCompleted) review.complete(false);
     _composerFocus.removeListener(_ambientFocusChanged);
     _composerFocus.dispose();
     _ambient.dispose();
@@ -567,13 +586,20 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
             ));
             continue;
           }
+          // The card of an older version, saved without its content.
+          if (pm.role == 'confirmation' && pm.text.trim().isEmpty) continue;
           final role = MessageRole.values.firstWhere(
             (r) => r.name == pm.role, orElse: () => MessageRole.assistant);
+          var operation = pm.operation == null ? null : SaraOperation.fromJson(pm.operation!, arabic: !_isEn());
+          if (operation?.state == SaraOpState.unknown && pm.operation!['state'] == SaraOpState.running.name &&
+              ChatPersistence.instance.working(key)) {
+            operation = operation!.to(SaraOpState.running, note: ''); // still running behind the closed screen
+          }
           // Skip error/typing/reportCard from history for LLM
           final histRole = role == MessageRole.user || role == MessageRole.image || role == MessageRole.audio
-              ? 'user' : role == MessageRole.assistant || role == MessageRole.assistantAudio ? 'assistant' : null;
+              ? 'user' : role == MessageRole.assistant || role == MessageRole.assistantAudio || role == MessageRole.operation ? 'assistant' : null;
           // Rebuild display text for voice/image/file from persisted transcript/fileName
-          String displayText = pm.text;
+          String displayText = operation?.plain(arabic: !_isEn()) ?? pm.text;
           if (pm.messageType == 'voice' && (pm.transcript ?? '').isNotEmpty) {
             // Legacy instructional notes (saraVoiceQuery) were once persisted
             // as transcripts — never render them; keep the bubble title.
@@ -589,10 +615,11 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
             imagePath: pm.imagePath, audioPath: pm.audioPath, audioDuration: pm.audioDuration,
             isWelcome: pm.isWelcome, fileName: pm.fileName, mimeType: pm.mimeType,
             fileSize: pm.fileSize, transcript: pm.transcript, analysis: pm.analysis,
+            operation: operation,
           ));
           if (histRole != null) {
             // For LLM history, use the real textual content (transcript for voice, analysis for image/file if present)
-            String histContent = pm.transcript != null && pm.transcript!.isNotEmpty ? pm.transcript! : pm.text;
+            String histContent = pm.transcript != null && pm.transcript!.isNotEmpty ? pm.transcript! : operation == null ? pm.text : displayText;
             if ((pm.analysis ?? '').isNotEmpty) {
               histContent = histContent.isNotEmpty ? '$histContent\n[analysis: ${pm.analysis}]' : pm.analysis!;
             }
@@ -609,6 +636,11 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
         if (_ownTurns == 0 && ChatPersistence.instance.working(key)) {
           _busyFlag = true;
           _assistantStatus = AssistantStatus.thinking;
+          if (_messages.lastOrNull?.operation?.state != SaraOpState.running) {
+            _steps..clear()..add(_isEn() ? 'Finishing your request' : 'أكمل طلبك');
+          }
+        } else if (_ownTurns == 0) {
+          _steps.clear();
         }
       });
       _refreshWelcomeIfPersisted();
@@ -643,20 +675,107 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
     if (!mounted) return;
     final userId = _getUserId();
     final key = _conversationKey(userId);
-    final conversationId = key;
-    final persistMsgs = _messages.where((m) => m.role != MessageRole.typing).map((m) => ChatPersistMessage(
+    await ChatPersistence.instance.saveMessages(key,
+        [for (final m in _messages) if (m.role != MessageRole.typing) _stored(m, key, userId)]);
+  }
+
+  /// A message as it is kept on the phone.
+  ChatPersistMessage _stored(_ChatMessage m, String key, String userId) => ChatPersistMessage(
       id: m.id, text: m.text, role: m.role.name, time: m.time,
       routeLink: m.routeLink,
       actions: m.actions.map((a) => {'type': a.type.name, 'params': a.params, 'label': a.label}).toList(),
       imagePath: m.imagePath, audioPath: m.audioPath, audioDuration: m.audioDuration,
       isWelcome: m.isWelcome,
-      conversationId: conversationId, userId: userId, accountType: widget.accountType,
+      conversationId: key, userId: userId, accountType: widget.accountType,
       messageType: m.role == MessageRole.audio ? 'voice' : m.role == MessageRole.image ? 'image' : m.role == MessageRole.assistantAudio ? 'assistant_voice' : m.fileName != null ? 'file' : 'text',
       transcript: m.transcript,
       fileName: m.fileName, mimeType: m.mimeType, fileSize: m.fileSize, analysis: m.analysis,
-    )).toList();
-    await ChatPersistence.instance.saveMessages(key, persistMsgs);
+      operation: m.operation?.toJson());
+
+  /// Writes [m] at the end of the conversation, or in the place of the
+  /// message with its id. Works the same after the user left the chat.
+  Future<void> _put(String saveKey, _ChatMessage m, {bool toEnd = false}) async {
+    if (!mounted) {
+      await ChatPersistence.instance.appendMessage(saveKey, _stored(m, saveKey, _getUserId()), replace: true);
+      return;
+    }
+    setState(() {
+      final at = _messages.indexWhere((x) => x.id == m.id);
+      if (at >= 0 && !toEnd) {
+        _messages[at] = m.copyWith(time: _messages[at].time);
+      } else {
+        if (at >= 0) _messages.removeAt(at);
+        _messages.add(at >= 0 ? m.copyWith(time: _ChatMessage._now()) : m);
+      }
+      _steps.clear();
+    });
+    _scrollDown();
+    await _saveMessages();
   }
+
+  /// Shows what she is doing now; each step once.
+  void _step(String label) {
+    if (!mounted || (_steps.isNotEmpty && _steps.last == label)) return;
+    setState(() => _steps..remove(label)..add(label));
+    _scrollDown();
+  }
+
+  /// Waits for his yes or no on the operation shown in message [id].
+  Future<bool> _askFor(String id) {
+    final review = Completer<bool>();
+    _review = review;
+    _reviewId = id;
+    if (mounted) setState(() => _assistantStatus = AssistantStatus.connected);
+    return review.future;
+  }
+
+  void _answerReview(bool yes) {
+    final review = _review;
+    if (review == null) return;
+    _review = null;
+    _reviewId = null;
+    HapticFeedback.lightImpact();
+    if (!review.isCompleted) review.complete(yes);
+  }
+
+  SaraOperation? get _reviewed => _review == null ? null
+      : _messages.where((m) => m.id == _reviewId).firstOrNull?.operation;
+
+  /// A message written while an operation waits for his yes: «نعم» and «لا»
+  /// answer it, a corrected value asks again with it, anything else drops
+  /// the operation and is answered as a new request.
+  void _replyToReview(String msg) {
+    final words = msg.trim().split(RegExp(r'\s+')).length;
+    final said = ConfirmationHandler.parseConfirmation(msg);
+    final op = _reviewed;
+    final tool = op?.tool == null ? null : AgentToolRegistry.findByName(op!.tool!);
+    final fixed = tool == null ? const <String, dynamic>{}
+        : Map.fromEntries(_extractParamFromInput(tool, msg).entries.where((e) => op!.params[e.key] != null && '${op.params[e.key]}' != '${e.value}'));
+    if (fixed.isEmpty && words <= 3 && said != ConfirmResult.unknown) {
+      final id = _reviewId;
+      setState(() {
+        _messages.add(_ChatMessage(text: msg, role: MessageRole.user));
+        _inputCtrl.clear();
+        // The result belongs under his answer.
+        final at = _messages.indexWhere((m) => m.id == id);
+        if (at >= 0) _messages.add(_messages.removeAt(at).copyWith(time: _ChatMessage._now()));
+      });
+      _scrollDown();
+      _answerReview(said == ConfirmResult.confirmed);
+      return;
+    }
+    _inputCtrl.clear();
+    if (fixed.isNotEmpty) {
+      _corrected = (msg, op!.tool!, {...op.params, ...fixed});
+    } else {
+      _queued = true;
+      _queuedText = msg;
+    }
+    _answerReview(false);
+  }
+
+  /// His correction of the operation on screen, carried out right after it.
+  (String, String, Map<String, dynamic>)? _corrected;
 
   /// Bounded retrieval: recent 6 + up to 4 relevant older messages for the current query.
   /// Excludes the current user turn (already in _history as last entry) — history
@@ -750,22 +869,7 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
             }
           }
         }
-        return _ChatMessage(
-          id: m.id,
-          text: m.text,
-          role: m.role,
-          time: m.time,
-          routeLink: m.routeLink,
-          actions: m.actions,
-          imagePath: image,
-          audioPath: audio,
-          audioDuration: m.audioDuration,
-          confirmToolName: m.confirmToolName,
-          confirmParams: m.confirmParams,
-          confirmTitle: m.confirmTitle,
-          confirmRiskLevel: m.confirmRiskLevel,
-          isWelcome: m.isWelcome,
-        );
+        return m.copyWith(imagePath: image, audioPath: audio);
       }).toList();
 
       if (changed && mounted) {
@@ -837,7 +941,19 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
         _scrollCtrl.jumpTo(_scrollCtrl.position.maxScrollExtent);
       }
     });
+    // A card grows into place after its first frame: follow it to its end,
+    // so its buttons are never left under the edge.
+    _followTimer?.cancel();
+    var left = 8;
+    _followTimer = Timer.periodic(const Duration(milliseconds: 90), (t) {
+      if (!mounted || !_autoFollow || --left < 0 || !_scrollCtrl.hasClients) return t.cancel();
+      final pos = _scrollCtrl.position;
+      if (pos.isScrollingNotifier.value && pos.userScrollDirection != ScrollDirection.idle) return t.cancel();
+      if (pos.maxScrollExtent - pos.pixels > .5) _scrollCtrl.jumpTo(pos.maxScrollExtent);
+    });
   }
+
+  Timer? _followTimer;
 
   String _getStatusText(BuildContext context) {
     final l10n = AppLocalizations.of(context);
@@ -1249,26 +1365,11 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
     return s.endsWith('.00') ? s.substring(0, s.length - 3) : s;
   }
 
-  /// Show the standard irreversible-operation confirmation, then let the
-  /// existing awaiting-confirmation flow execute it.
+  /// Asks for his yes on the deletion, then carries it out in place.
   void _askDeleteBankConfirm(dynamic acc) {
-    final en = _isEn();
-    final bank = (acc.bankName ?? '').toString();
-    final cur = (acc.currency ?? '').toString();
-    final bal = _fmtAmt(acc.balance);
-    final id = (acc.id ?? '').toString();
-    _agentContext.cancel();
     _pendingDeleteBank = null;
-    _agentContext.startCollecting('delete_bank_account');
-    _agentContext.updateCollectedParams({'account_id': id});
-    _agentContext.startConfirmation();
-    setState(() {
-      _addAssistantMessage(en
-          ? '⚠️ You are about to permanently delete bank "$bank" ($cur, balance $bal)!\n🔴 Warning: this cannot be undone!\nProceed? (yes / no)'
-          : '⚠️ أنت على وشك حذف بنك "$bank" (عملة $cur، رصيد $bal) نهائياً!\n🔴 تحذير: لا يمكن التراجع عن الحذف!\nهل أنت متأكد؟ (نعم / لا)');
-    });
-    _saveMessages();
-    _scrollDown();
+    unawaited(_saveMessages());
+    unawaited(_executeToolFromContext('delete_bank_account', {'account_id': '${acc.id ?? ''}'}));
   }
 
   Future<void> _sendBusiness(String message, {required int visualGeneration}) async {
@@ -1298,7 +1399,9 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
       _audioPath = null;
       _pendingImage = null;
       _pendingFileName = null;
+      _steps..clear()..add(_firstStep(audio: audio != null, image: image != null));
     });
+    final askedId = _messages.last.id;
     await _saveMessages();
     _scrollDown();
     try {
@@ -1329,10 +1432,13 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
           onRound: (round) {
             if (mounted && round > 0) setState(() => _assistantStatus = AssistantStatus.thinking);
           },
-          handle: (call) => BusinessDeviceRouter.handle(read,
+          handle: (call) {
+            _step(saraStepLabel('${call['path'] ?? ''}', arabic: language != 'en'));
+            return BusinessDeviceRouter.handle(read,
               method: '${call['method'] ?? 'GET'}', path: '${call['path'] ?? ''}',
               params: call['params'] is Map ? Map<String, dynamic>.from(call['params'] as Map) : null,
-              screen: mounted ? ref : null),
+              screen: mounted ? ref : null);
+          },
           resume: (state, results) => api.continueBusiness(state: state, results: results,
               deviceRoutes: deviceRoutes, language: language, screenCatalog: catalog));
         if (finished == null) return;
@@ -1347,97 +1453,54 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
             'No complete answer arrived. Rephrase or narrow the question.'),
             actions: response.actions, userQuery: response.userQuery);
       }
+      final arabic = language != 'en';
+      final operations = [
+        for (final pending in response.pendingTools)
+          if (pending['tool'] == 'business_operation' && pending['params'] is Map)
+            Map<String, dynamic>.from(pending['params'] as Map),
+      ];
+      var replyText = saraDisplayText(_cleanMarkdown(response.text), arabic: arabic);
+      // The operation's own message says it all; the old «review the details»
+      // line above it only repeated it.
+      if (operations.isNotEmpty && saraReviewLine(replyText)) replyText = '';
+      final spoken = response.userQuery;
       if (!mounted) {
         // The user left the chat: the reply is written to the conversation
         // exactly as the screen would show it, with its screen buttons.
-        final arabic = language != 'en';
-        final text = saraDisplayText(_cleanMarkdown(response.text), arabic: arabic);
-        final buttons = saraEnsureScreenAction(userQuery: response.userQuery ?? query, reply: text,
-            actions: response.actions, arabic: arabic, business: true);
-        await ChatPersistence.instance.appendMessage(saveKey, ChatPersistMessage(
-          id: 'sara_${DateTime.now().microsecondsSinceEpoch}',
-          text: '$text${response.pendingTools.isNotEmpty ? (arabic ? '\nلم يتم التنفيذ؛ أعد طلب العملية لتأكيدها.' : '\nNothing was executed; ask again to confirm it.') : ''}',
-          role: 'assistant', time: DateTime.now(),
-          routeLink: SaraActionDispatcher.resolveRouteFromActions(buttons),
-          actions: buttons.map((a) => {'type': a.type.name, 'params': a.params, 'label': a.label}).toList()));
-        return;
-      }
-      _ambient.responseReady(visualGeneration);
-      // A response can only be applied to the originating branch conversation.
-      if (BranchScope.token != scope) {
-        _addAssistantMessage(_toolText('تغير الفرع أثناء الطلب. ارجع للفرع الأصلي وأعد الطلب.', 'The branch changed. Return to the original branch and retry.'));
-        return;
-      }
-      final spoken = response.userQuery;
-      if (audio != null && spoken != null && spoken.isNotEmpty) {
-        final last = _messages.removeLast();
-        _messages.add(_ChatMessage(id: last.id, text: spoken, role: MessageRole.audio,
-            audioPath: audio, transcript: spoken));
-      }
-      _history.add({'role': 'user', 'content': spoken ?? query});
-      _history.add({'role': 'assistant', 'content': response.text});
-      final replyText = _cleanMarkdown(response.text);
-      // «اضغط الزر لفتح البنوك» always comes with that button.
-      final replyActions = _withScreenLink(spoken ?? query, replyText, response.actions);
-      setState(() => _addAssistantMessage(replyText, actions: replyActions,
-          routeLink: SaraActionDispatcher.resolveRouteFromActions(replyActions), visualGeneration: effectGeneration));
-      await _saveMessages();
-      for (final pending in response.pendingTools) {
-        if (pending['tool'] != 'business_operation' || BranchScope.readOnly) continue;
-        final params = Map<String, dynamic>.from(pending['params'] as Map);
-        final arabic = language != 'en';
-        final rows = (params['fields'] as List?)?.whereType<Map>().map((e) => MapEntry('${e['label']}', '${e['value']}')).toList()
-            ?? saraDetailRows(Map<String, dynamic>.from(params['details'] as Map? ?? {}), arabic: arabic);
-        setState(() => _assistantStatus = AssistantStatus.connected);
-        final approved = await showFyDialog<bool>(context: context, builder: (ctx) => AlertDialog(
-          title: Text(arabic ? 'راجع تفاصيل العملية' : 'Review operation'),
-          content: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(saraDisplayText('${params['summary']}', arabic: arabic), style: const TextStyle(fontFamily: 'Cairo', height: 1.6)),
-              const SizedBox(height: 16),
-              for (final row in rows) Padding(padding: const EdgeInsets.only(bottom: 12), child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(row.key, style: Theme.of(ctx).textTheme.labelMedium),
-                  const SizedBox(height: 3), Text(row.value, style: const TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w600, height: 1.5)),
-                ])),
-            ]))),
-          actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(arabic ? 'إلغاء' : 'Cancel')),
-            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(arabic ? 'تأكيد التنفيذ' : 'Confirm'))],
-        ));
-        if (!mounted || approved != true) {
-          _ambient.cancel();
-          if (mounted) setState(() => _addAssistantMessage(_toolText('لم يتم تنفيذ العملية.', 'The operation was not executed.')));
-          continue;
+        if (replyText.isNotEmpty) {
+          final buttons = saraEnsureScreenAction(userQuery: spoken ?? query, reply: replyText,
+              actions: response.actions, arabic: arabic, business: true);
+          await _put(saveKey, _ChatMessage(text: replyText, role: MessageRole.assistant, actions: buttons,
+              routeLink: SaraActionDispatcher.resolveRouteFromActions(buttons)));
         }
-        if (BranchScope.token != scope || BranchScope.readOnly) {
-          setState(() => _addAssistantMessage(_toolText('تغير نطاق الفرع. لم يتم التنفيذ.', 'The branch changed. Nothing was executed.')));
-          continue;
+      } else {
+        _ambient.responseReady(visualGeneration);
+        // A response can only be applied to the originating branch conversation.
+        if (BranchScope.token != scope) {
+          _addAssistantMessage(_toolText('تغير الفرع أثناء الطلب. ارجع للفرع الأصلي وأعد الطلب.', 'The branch changed. Return to the original branch and retry.'));
+          return;
         }
-        setState(() => _assistantStatus = AssistantStatus.executing);
-        final effectOperation = _ambient.beginOperation();
-        effectGeneration = _ambient.generation;
-        final Map<String, dynamic> outcome;
-        final deviceCall = params['device_call'];
-        if (deviceCall is Map) {
-          // Confirmed by the user: executed on this phone, like the button.
-          outcome = await BusinessDeviceRouter.handle(read,
-              method: '${deviceCall['method']}', path: '${deviceCall['path']}',
-              params: deviceCall['params'] is Map ? Map<String, dynamic>.from(deviceCall['params'] as Map) : null,
-              body: deviceCall['body'] is Map ? Map<String, dynamic>.from(deviceCall['body'] as Map) : null,
-              screen: ref);
-        } else {
-          final result = await network.post('/business-sara/execute', data: {'token': params['token']});
-          final envelope = result.data as Map;
-          outcome = Map<String, dynamic>.from((envelope['data'] ?? envelope) as Map);
+        if (audio != null && spoken != null && spoken.isNotEmpty) {
+          final at = _messages.indexWhere((m) => m.id == askedId);
+          if (at >= 0) _messages[at] = _messages[at].copyWith(text: spoken, transcript: spoken);
         }
-        final success = outcome['success'] == true;
-        if (effectOperation != null) _ambient.finishOperation(confirmed: success, failed: !success, token: effectOperation);
-        _flashOutcome(success);
-        if (!mounted) return;
-        final text = saraOutcomeMessage(outcome, arabic: arabic);
-        setState(() => _addAssistantMessage(text, visualGeneration: effectGeneration));
-        _history.add({'role': 'assistant', 'content': text});
+        _history.add({'role': 'user', 'content': spoken ?? query});
+        if (replyText.isNotEmpty) {
+          _history.add({'role': 'assistant', 'content': replyText});
+          // «اضغط الزر لفتح البنوك» always comes with that button.
+          final replyActions = _withScreenLink(spoken ?? query, replyText, response.actions);
+          setState(() {
+            _steps.clear();
+            _addAssistantMessage(replyText, actions: replyActions,
+              routeLink: SaraActionDispatcher.resolveRouteFromActions(replyActions), visualGeneration: effectGeneration);
+          });
+        }
         await _saveMessages();
+      }
+      for (final operation in operations) {
+        await _businessOperation(operation, read: read, network: network, scope: scope, saveKey: saveKey, arabic: arabic);
+        effectGeneration = _ambient.generation;
+        if (_queued) break; // he moved on to something else
       }
     } catch (error) {
       if (mounted) {
@@ -1458,13 +1521,131 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
     } finally {
       _ownTurns--;
       if (mounted) {
-        setState(() { _busy = false; _assistantStatus = AssistantStatus.connected; });
+        setState(() { _steps.clear(); _busy = false; _assistantStatus = AssistantStatus.connected; });
         await _saveMessages();
         _scrollDown();
       }
       ChatPersistence.instance.end(saveKey, announce: !mounted);
     }
   }
+
+  String _firstStep({bool audio = false, bool image = false}) => audio
+      ? _toolText('أسمع رسالتك', 'Listening to your message')
+      : image ? _toolText('أنظر إلى الصورة', 'Looking at the picture') : _toolText('أقرأ طلبك', 'Reading your request');
+
+  /// One Business operation in one message: asked (only when it is
+  /// sensitive), carried out, and its result — or the reason it was refused,
+  /// by the same rules that stop the user's own buttons.
+  Future<void> _businessOperation(Map<String, dynamic> params, {
+    required ProviderReader read,
+    required ApiClient network,
+    required String? scope,
+    required String saveKey,
+    required bool arabic,
+  }) async {
+    final id = _ChatMessage.newId();
+    final deviceCall = params['device_call'] is Map ? Map<String, dynamic>.from(params['device_call'] as Map) : null;
+    final method = '${deviceCall?['method'] ?? params['method'] ?? ''}'.toUpperCase();
+    final path = '${deviceCall?['path'] ?? params['path'] ?? ''}';
+    final body = <String, dynamic>{if (deviceCall?['body'] is Map) ...Map<String, dynamic>.from(deviceCall!['body'] as Map)};
+    var op = SaraOperation(
+      state: SaraOpState.review,
+      title: saraDisplayText('${params['summary'] ?? ''}', arabic: arabic),
+      rows: (params['fields'] as List?)?.whereType<Map>().map((e) => MapEntry('${e['label']}', saraDisplayText('${e['value']}', arabic: arabic))).toList()
+          ?? saraDetailRows(await BusinessDeviceRouter.named(read, Map<String, dynamic>.from(params['details'] as Map? ?? {}),
+              onDevice: deviceCall != null), arabic: arabic),
+      critical: method == 'DELETE',
+    );
+    Future<void> show(SaraOpState state, {String note = '', List<SaraAction> actions = const []}) {
+      op = op.to(state, note: note);
+      return _put(saveKey, _ChatMessage(id: id, role: MessageRole.operation, operation: op,
+          text: op.plain(arabic: arabic), actions: actions));
+    }
+
+    Future<void> refuse(SaraRefusal why) async {
+      await show(why.code == 'NETWORK' ? SaraOpState.failed : SaraOpState.refused,
+          note: arabic ? why.ar : why.en, actions: _solveActions(why.code, arabic: arabic, business: true));
+      _history.add({'role': 'assistant', 'content': op.plain(arabic: arabic)});
+      _flashOutcome(false);
+    }
+
+    const locked = SaraRefusal('READ_ONLY',
+        'هذا العرض للقراءة فقط. ادخل إلى فرع لديك صلاحية التعديل فيه ثم اطلب العملية من جديد.',
+        'This view is read-only. Enter a branch you can edit, then ask again.');
+    if (BranchScope.token != scope || BranchScope.readOnly) return refuse(locked);
+    if (deviceCall != null) {
+      final why = await BusinessDeviceRouter.check(read, method: method, path: path, body: body);
+      if (why != null) return refuse(why);
+    }
+    if (params['confirm'] != false) {
+      if (!mounted) {
+        return show(SaraOpState.cancelled, note: arabic ? 'خرجت من المحادثة قبل التأكيد فلم يُنفذ شيء. اطلبها مرة ثانية لتأكيدها.'
+            : 'You left before confirming, so nothing was carried out. Ask again to confirm it.');
+      }
+      await show(SaraOpState.review);
+      final approved = await _askFor(id);
+      if (approved != true) {
+        if (mounted) _ambient.cancel();
+        await show(SaraOpState.cancelled, note: arabic ? 'لم يُنفذ شيء.' : 'Nothing was carried out.');
+        _history.add({'role': 'assistant', 'content': op.plain(arabic: arabic)});
+        return;
+      }
+      if (BranchScope.token != scope || BranchScope.readOnly) return refuse(locked);
+    }
+    if (mounted) setState(() => _assistantStatus = AssistantStatus.executing);
+    await show(SaraOpState.running);
+    final seen = Future<void>.delayed(Duration(milliseconds: mounted ? 450 : 0));
+    final effect = mounted ? _ambient.beginOperation() : null;
+    Map<String, dynamic> outcome;
+    try {
+      if (deviceCall != null) {
+        // Executed on this phone, like the button.
+        outcome = await BusinessDeviceRouter.handle(read, method: method, path: path,
+            params: deviceCall['params'] is Map ? Map<String, dynamic>.from(deviceCall['params'] as Map) : null,
+            body: body, screen: mounted ? ref : null);
+      } else {
+        final result = await network.post('/business-sara/execute', data: {'token': params['token']});
+        final envelope = result.data as Map;
+        outcome = Map<String, dynamic>.from((envelope['data'] ?? envelope) as Map);
+      }
+    } on DioException catch (error) {
+      if (error.response != null) {
+        outcome = saraReason(error).toJson();
+      } else {
+        // No answer is not a failure: it may have been carried out.
+        await show(SaraOpState.unknown, note: arabic ? 'انقطع الاتصال قبل وصول النتيجة. تحقق من السجل قبل إعادة الطلب.'
+            : 'The connection dropped before the result came. Check the records before asking again.');
+        if (mounted && effect != null) _ambient.finishOperation(confirmed: false, failed: false, token: effect);
+        return;
+      }
+    } catch (error) {
+      outcome = saraReason(error).toJson();
+    }
+    await seen;
+    final success = outcome['success'] == true;
+    if (mounted && effect != null) _ambient.finishOperation(confirmed: success, failed: !success, token: effect);
+    if (!success) {
+      return refuse(outcome['refused'] == true
+          ? SaraRefusal('${outcome['code']}', '${outcome['message']}', '${outcome['message_en'] ?? outcome['message']}')
+          : SaraRefusal('RULE', saraOutcomeMessage(outcome, arabic: true), saraOutcomeMessage(outcome, arabic: false)));
+    }
+    final link = saraResultScreen(path, arabic: arabic);
+    await show(SaraOpState.done, actions: [
+      if (link != null) SaraAction(type: SaraActionType.openScreen, params: {'route': link.$1}, label: link.$2),
+    ]);
+    _history.add({'role': 'assistant', 'content': op.plain(arabic: arabic)});
+    _flashOutcome(true);
+  }
+
+  /// The button that solves a refusal.
+  List<SaraAction> _solveActions(String code, {required bool arabic, required bool business}) => [
+        if (code == 'CURRENCY_NOT_ENABLED')
+          SaraAction(type: SaraActionType.openScreen, label: arabic ? 'تخصيص العملات' : 'Customize currencies',
+              params: {'route': '${business ? RouteNames.businessProfile : RouteNames.profile}?open=currencies'}),
+        if (code == 'DUPLICATE_ACCOUNT')
+          SaraAction(type: SaraActionType.openScreen, label: arabic ? 'عرض البنوك' : 'Show banks',
+              params: {'route': business ? RouteNames.banks : RouteNames.personalBanks}),
+      ];
 
   /// Live network state (true when unknown, so a provider hiccup never
   /// silences Sara).
@@ -1491,6 +1672,10 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
   Future<void> _send({String? text}) async {
     final msg = text ?? _inputCtrl.text.trim();
     if (msg.isEmpty && _pendingFileName == null && _pendingImage == null && _audioPath == null) return;
+    if (_review != null && msg.isNotEmpty && _pendingFileName == null && _pendingImage == null && _audioPath == null) {
+      _replyToReview(msg);
+      return;
+    }
     if (_busy) {
       // Accepted at once (the input clears); sent right after the reply.
       if (_queued) return;
@@ -1557,7 +1742,6 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
       if (pendingRoute != null) {
         final positive = ['نعم', 'ايوه', 'اه', 'طيب', 'تمام', 'yes', 'ok', 'خلص', 'موافق', 'يب', 'بلى', 'أكيد', 'طبعاً', 'حسنا'];
         if (positive.any((w) => msg.trim().toLowerCase().startsWith(w))) {
-          _lastQuery = msg;
           setState(() {
             _messages.add(_ChatMessage(text: msg, role: MessageRole.user));
             _addAssistantMessage(l10n.translate('saraOpeningSection'));
@@ -1574,6 +1758,19 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
         if (pendingTool != null) {
           final toolDef = AgentToolRegistry.findByName(pendingTool);
           if (toolDef != null) {
+            // «إلغاء» ends the questions at once.
+            if (msg.trim().split(RegExp(r'\s+')).length <= 2 &&
+                ConfirmationHandler.parseConfirmation(msg) == ConfirmResult.cancelled) {
+              _agentContext.cancel();
+              setState(() {
+                _messages.add(_ChatMessage(text: msg, role: MessageRole.user));
+                _addAssistantMessage(l10n.translate('saraOpCancelled'));
+                _inputCtrl.clear();
+              });
+              unawaited(_saveMessages());
+              _scrollDown();
+              return;
+            }
             // Topic change: if user asks a new question (balance, currencies, etc.)
             // don't treat it as an answer to the pending param.
             if (_isNewTopic(msg, pendingTool)) {
@@ -1610,25 +1807,13 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
               _agentContext.updateCollectedParams(merged);
               final check = ParameterCollector.checkCompletion(toolDef, merged);
               if (check.isComplete) {
-                if (ConfirmationHandler.requiresConfirmation(toolDef)) {
-                  _agentContext.startConfirmation();
-                  final confirmMsg = ConfirmationHandler.buildConfirmationMessage(toolDef, merged, lang: _chatLang());
-                  setState(() {
-                    _messages.add(_ChatMessage(text: msg, role: MessageRole.user));
-                    _addAssistantMessage(confirmMsg);
-                    _inputCtrl.clear();
-                  });
-                  _saveMessages();
-                  _scrollDown();
-                  return;
-                }
-                _executeToolFromContext(pendingTool, merged);
+                // His words first, then what she does with them under them.
                 setState(() {
                   _messages.add(_ChatMessage(text: msg, role: MessageRole.user));
                   _inputCtrl.clear();
                 });
-                _saveMessages();
                 _scrollDown();
+                await _executeToolFromContext(pendingTool, merged);
                 return;
               }
               final nextQ = ParameterCollector.nextQuestion(toolDef, merged, lang: _chatLang());
@@ -1658,83 +1843,10 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
         // (unless the new query is clearly unrelated, we keep it).
       }
 
-      // ── AgentContext: Handle confirmation state ──
-      if (_agentContext.state == AgentState.awaitingConfirmation) {
-        final pendingTool = _agentContext.pendingToolName;
-        final toolDef = pendingTool != null ? AgentToolRegistry.findByName(pendingTool) : null;
-        // Check if user is correcting a param (e.g., "غير البنك إلى الكريمي" or "لا 5000 وليس 500")
-        if (toolDef != null) {
-          final correction = _extractParamFromInput(toolDef, msg);
-          // If correction contains a param that was already collected, treat as update and re-confirm
-          bool isCorrection = false;
-          for (final k in correction.keys) {
-            if (_agentContext.collectedParams.containsKey(k)) {
-              isCorrection = true;
-              break;
-            }
-          }
-          if (isCorrection) {
-            final merged = ParameterCollector.mergeParams(_agentContext.collectedParams, correction);
-            _agentContext.updateCollectedParams(merged);
-            final confirmMsg = ConfirmationHandler.buildConfirmationMessage(toolDef, merged, lang: _chatLang());
-            setState(() {
-              _messages.add(_ChatMessage(text: msg, role: MessageRole.user));
-              _addAssistantMessage('تم التحديث:\n$confirmMsg');
-              _inputCtrl.clear();
-            });
-            _saveMessages();
-            _scrollDown();
-            return;
-          }
-        }
-        final confirmResult = ConfirmationHandler.parseConfirmation(msg);
-        if (confirmResult == ConfirmResult.confirmed) {
-          final params = _agentContext.collectedParams;
-          setState(() {
-            _messages.add(_ChatMessage(text: msg, role: MessageRole.user));
-            _inputCtrl.clear();
-          });
-          _saveMessages();
-          if (pendingTool != null) {
-            _executeToolFromContext(pendingTool, params);
-          }
-          _scrollDown();
-          return;
-        } else if (confirmResult == ConfirmResult.cancelled) {
-          _agentContext.cancel();
-          setState(() {
-            _messages.add(_ChatMessage(text: msg, role: MessageRole.user));
-            _addAssistantMessage(AppLocalizations.of(context).translate('saraOpCancelled'));
-            _inputCtrl.clear();
-          });
-          _saveMessages();
-          _scrollDown();
-          return;
-        }
-        // If user sent a new topic while awaiting confirmation (e.g., "كم رصيدي؟"),
-        // handle it as new query but keep confirmation pending
-        if (pendingTool != null && _isNewTopic(msg, pendingTool)) {
-          // Fall through to normal handling below, keep pending
-        } else {
-          setState(() {
-            _messages.add(_ChatMessage(text: msg, role: MessageRole.user));
-            _addAssistantMessage(AppLocalizations.of(context).translate('saraConfirmAgain'));
-            _inputCtrl.clear();
-          });
-          _saveMessages();
-          _scrollDown();
-          return;
-        }
-      }
-
       // ── Direct in-app commands (bank operations): resolve + confirm +
       // execute locally so valid requests are never deflected to chat.
       if (_agentContext.state == AgentState.idle) {
         if (await _tryDirectBankCommand(msg)) return;
-      } else if (_agentContext.state == AgentState.awaitingConfirmation || _agentContext.state == AgentState.collectingParams) {
-        // For pending states where _isNewTopic was true, we fell through — now handle the new topic
-        // as a normal query but preserve the pending context (don't cancel).
-        // The new query will be added to _history and sent to backend below.
       }
 
       query = msg;
@@ -1742,43 +1854,28 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
       role = MessageRole.user;
     }
 
-    _lastQuery = query;
-    _busy = true;
-    final _sentAt = DateTime.now();
     _history.add({'role': 'user', 'content': query});
     final audioFile = _audioPath;
     final pendingImage = _pendingImage;
-    _isVoiceMessage = _audioPath != null;
-    // Capture a live handle to the finance service while the widget is mounted.
-    // It stays usable after dispose, letting Sara's task finish in the
-    // background when the user leaves the chat screen.
-    final capturedFinanceService = ref.read(personalFinanceServiceProvider);
-    // Background-proofing: ref/context/widget die with dispose (ref.read
-    // throws after dispose), so snapshot everything the async tail needs
-    // right here while mounted. Nothing below the first await may touch
-    // ref, context, or _getUserId() directly.
-    final bgUserId = _getUserId();
-    final bgAccountType = widget.accountType;
-    final bgSaveKey = '${bgUserId}_$bgAccountType';
-    final bgLang = _chatLang();
+    final voice = _audioPath != null;
     // Preserve file metadata for persistence (reference, not copy)
     final fileNameForMsg = _pendingFileName;
+    final asked = _ChatMessage(
+      text: displayText,
+      role: role,
+      imagePath: _pendingImage?.path,
+      audioPath: _audioPath,
+      audioDuration: _recordingDuration,
+      fileName: fileNameForMsg,
+      mimeType: _pendingImage != null ? 'image/*' : (fileNameForMsg != null ? 'application/octet-stream' : null),
+      // Voice without typed text: keep no transcript until the backend
+      // returns the real transcript (resp.userQuery replaces it). The
+      // instructional note (saraVoiceQuery) is backend query text only — it
+      // must never render under the voice bubble.
+      transcript: voice ? (msg.isNotEmpty ? query : null) : null,
+    );
     setState(() {
-      _assistantStatus = AssistantStatus.thinking;
-      _messages.add(_ChatMessage(
-        text: displayText,
-        role: role,
-        imagePath: _pendingImage?.path,
-        audioPath: _audioPath,
-        audioDuration: _recordingDuration,
-        fileName: fileNameForMsg,
-        mimeType: _pendingImage != null ? 'image/*' : (fileNameForMsg != null ? 'application/octet-stream' : null),
-        // Voice without typed text: keep no transcript until the backend
-        // returns the real Whisper transcript (resp.userQuery replaces it).
-        // The instructional note (saraVoiceQuery) is backend query text
-        // only — it must never render under the voice bubble.
-        transcript: _isVoiceMessage ? (msg.isNotEmpty ? query : null) : null,
-      ));
+      _messages.add(asked);
       _inputCtrl.clear();
       _pendingFileName = null;
       _pendingImage = null;
@@ -1786,261 +1883,122 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
       _recordingDuration = 0;
     });
     // Persist immediately so voice/image/file are not lost if app closes before LLM reply
-    _saveMessages();
+    unawaited(_saveMessages());
     _scrollDown();
-    Future.delayed(const Duration(milliseconds: 800), () {
-      if (!mounted || _isVoiceMessage) return;
-      setState(() => _assistantStatus = AssistantStatus.preparing);
-    });
+    await _askPersonal(query, askedId: asked.id, audio: audioFile, image: pendingImage?.path, visualGeneration: visualGeneration);
+  }
 
+  /// One turn of Personal Sara: her steps, her answer, then each operation
+  /// in its own message. It belongs to the app, not to the screen: everything
+  /// it needs is taken now, and it ends properly after the user leaves.
+  Future<void> _askPersonal(String query, {required String askedId, String? audio, String? image, required int visualGeneration}) async {
+    final l10n = AppLocalizations.of(context);
     final user = ref.read(authProvider).user;
     final aiService = ref.read(aiServiceProvider);
-    final appLanguage = AppLocalizations.of(context).locale.languageCode;
-
+    final finance = ref.read(personalFinanceServiceProvider);
+    final executor = _wiredExecutor(finance);
+    final language = l10n.locale.languageCode;
+    final arabic = language != 'en';
+    final saveKey = _conversationKey(_getUserId());
     final appState = SaraAppState(
       subscriptionPlan: user?.subscriptionPlan,
       subscriptionStatus: user?.effectiveStatus,
-      currentTab: widget.accountType == 'personal'
-          ? l10n.translate('personal')
-          : l10n.translate('business'),
+      currentTab: l10n.translate('personal'),
       lastScreen: _lastScreen,
       lastOperation: _lastOperation,
     );
-
     // Personal Sara reads this phone's ledger: the server asks, the phone
     // answers (device_calls) — the server never reads Personal data.
-    final personalDevice = widget.accountType == 'business'
-        ? null
-        : PersonalDeviceRouter(capturedFinanceService,
-                executor: _wiredExecutor(capturedFinanceService), language: appLanguage)
-            .handle;
-
-    Future<AiAgentResponse> _doQuery() async {
-      final boundedHistory = _buildHistoryForLLM(query);
-      // Live screen catalog: every route this app build ships, so Sara can
-      // explain/open any section — including screens added later — without
-      // any backend update.
-      final catalog = SaraScreenCatalog.entries(arabic: appLanguage != 'en');
-      if (audioFile != null || pendingImage != null) {
-        return await aiService.askQuestionWithAudio(query,
-          audioFile: audioFile,
-          imagePath: pendingImage?.path,
-          userName: user?.fullName,
-          accountType: widget.accountType,
-          language: appLanguage,
-          screenCatalog: catalog,
-          history: boundedHistory.isEmpty ? null : boundedHistory,
-          appState: appState,
-          personalDevice: personalDevice);
-      }
-      return aiService.askQuestion(query,
-          userName: user?.fullName,
-          accountType: widget.accountType,
-          currentScreen: _lastScreen,
-          language: appLanguage,
-          screenCatalog: catalog,
-          history: boundedHistory.isEmpty ? null : boundedHistory,
-          appState: appState,
-          personalDevice: personalDevice);
+    final device = PersonalDeviceRouter(finance, executor: executor, language: language);
+    Future<Map<String, dynamic>> personalDevice(Map<String, dynamic> call) {
+      _step(saraStepLabel('${call['path'] ?? ''}', arabic: arabic));
+      return device.handle(call);
     }
 
     _ownTurns++;
-    ChatPersistence.instance.begin(bgSaveKey);
-    _doQuery().then((resp) async {
-      _ambient.responseReady(visualGeneration);
-      // Reveal the returned response immediately; no simulated thinking delay.
-      // If backend returned the final merged query (with Whisper transcript / image analysis / file text),
-      // update the last user bubble and the LLM history so the transcript becomes the source of truth.
-      // A backend echo of the instructional voice note is NOT a transcript — keep the bubble title instead.
-      if (resp.userQuery != null && resp.userQuery!.trim().isNotEmpty && resp.userQuery != query && !_isVoiceNote(resp.userQuery!)) {
-        final idx = _messages.lastIndexWhere((m) => m.role == MessageRole.user || m.role == MessageRole.image || m.role == MessageRole.audio);
-        if (idx >= 0) {
-          final old = _messages[idx];
-          final isVoice = old.role == MessageRole.audio;
-          final isImage = old.role == MessageRole.image;
-          _messages[idx] = _ChatMessage(
-            id: old.id, text: isVoice ? resp.userQuery! : old.text, role: old.role, time: old.time,
-            imagePath: old.imagePath, audioPath: old.audioPath, audioDuration: old.audioDuration,
-            routeLink: old.routeLink, actions: old.actions, isWelcome: old.isWelcome,
-            fileName: old.fileName, mimeType: old.mimeType, fileSize: old.fileSize,
-            transcript: isVoice ? resp.userQuery : old.transcript,
-            analysis: isImage || old.fileName != null ? resp.userQuery : old.analysis,
-          );
-          if (_history.isNotEmpty && _history.last['role'] == 'user') {
-            _history[_history.length - 1] = {'role': 'user', 'content': resp.userQuery!};
-          }
-          _saveMessages();
-          if (mounted) setState(() {});
+    ChatPersistence.instance.begin(saveKey);
+    setState(() {
+      _busy = true;
+      _assistantStatus = AssistantStatus.thinking;
+      _steps..clear()..add(_firstStep(audio: audio != null, image: image != null));
+    });
+    try {
+      final history = _buildHistoryForLLM(query);
+      // Live screen catalog: every route this app build ships, so Sara can
+      // explain/open any section — including screens added later — without
+      // any backend update.
+      final catalog = SaraScreenCatalog.entries(arabic: arabic);
+      final resp = audio != null || image != null
+          ? await aiService.askQuestionWithAudio(query, audioFile: audio, imagePath: image,
+              userName: user?.fullName, accountType: widget.accountType, language: language,
+              screenCatalog: catalog, history: history.isEmpty ? null : history,
+              appState: appState, personalDevice: personalDevice)
+          : await aiService.askQuestion(query, userName: user?.fullName, accountType: widget.accountType,
+              currentScreen: _lastScreen, language: language, screenCatalog: catalog,
+              history: history.isEmpty ? null : history, appState: appState, personalDevice: personalDevice);
+      if (mounted) _ambient.responseReady(visualGeneration);
+      // The words she really heard (or read in the picture) become the
+      // message; an echo of the instructional voice note is not a transcript.
+      final heard = resp.userQuery;
+      final at = _messages.indexWhere((m) => m.id == askedId);
+      if (heard != null && heard.trim().isNotEmpty && heard != query && !_isVoiceNote(heard) && at >= 0) {
+        final old = _messages[at];
+        final spoke = old.role == MessageRole.audio;
+        _messages[at] = old.copyWith(text: spoke ? heard : null, transcript: spoke ? heard : null,
+            analysis: old.role == MessageRole.image || old.fileName != null ? heard : null);
+        if (_history.isNotEmpty && _history.last['role'] == 'user') {
+          _history[_history.length - 1] = {'role': 'user', 'content': heard};
         }
+        if (!mounted) await _put(saveKey, _messages[at]);
       }
 
-      // ── Execute pending tools even if the user left the chat ──
-      // The query result belongs to the app state, not to the UI. Auto-execute
-      // tools that don't need confirmation so Sara's task completes in the
-      // background. If the user is still in the chat, the UI reflects it.
-      // All identifiers below are send-time snapshots (bg*) — never touch
-      // ref/context here; the widget may already be disposed.
-      final accountType = bgAccountType;
-      final userId = bgUserId;
-      final chatLang = bgLang;
-
-      Future<void> executeToolSet(Map<String, dynamic> toolParams) async {
-        final toolName = toolParams['tool'] as String? ?? '';
-        final params = (toolParams['params'] as Map<String, dynamic>?) ?? {};
-        final toolDef = AgentToolRegistry.findByName(toolName);
-        if (toolDef == null) return;
-
-        if (!ConfirmationHandler.requiresConfirmation(toolDef)) {
-          final check = ParameterCollector.checkCompletion(toolDef, params);
-          if (check.isComplete) {
-            // Runs without any widget state — valid after dispose.
-            await _executeToolFromService(
-              capturedFinanceService,
-              toolName,
-              params,
-              saveKey: '${userId}_$accountType',
-              lang: chatLang,
-              effectGeneration: visualGeneration,
-            );
-          }
-        }
-      }
-
-      if (resp.pendingTools.isNotEmpty && mounted) {
-        // A sensitive operation anywhere in the batch: its confirmation card
-        // comes first and nothing of the batch runs before the user decides
-        // (previously only the FIRST tool was checked, so a sensitive one
-        // later in the batch was silently dropped).
-        final firstTool = resp.pendingTools.firstWhere((t) {
-          final def = AgentToolRegistry.findByName(t['tool'] as String? ?? '');
-          return def != null && ConfirmationHandler.requiresConfirmation(def);
-        }, orElse: () => resp.pendingTools.first);
-        final toolName = firstTool['tool'] as String? ?? '';
-        final toolParams = (firstTool['params'] as Map<String, dynamic>?) ?? {};
-        final toolDef = AgentToolRegistry.findByName(toolName);
-        if (toolDef != null && ConfirmationHandler.requiresConfirmation(toolDef)) {
-          if (resp.pendingTools.length > 1) {
-            _addAssistantMessage(_toolText('في طلبك أكثر من عملية. أؤكد معك هذه أولًا، ثم اطلب الباقي بعدها.',
-                'Your request has several operations. Confirm this one first, then ask for the rest.'));
-          }
+      var reply = _cleanMarkdown(resp.text);
+      if (resp.pendingTools.isNotEmpty && saraReviewLine(reply)) reply = '';
+      if (reply.isNotEmpty) {
+        _history.add({'role': 'assistant', 'content': reply});
+        final actions = saraEnsureScreenAction(userQuery: heard ?? query, reply: reply,
+            actions: resp.actions, arabic: arabic, business: false);
+        final link = SaraActionDispatcher.resolveRouteFromActions(actions);
+        if (mounted) {
           setState(() {
-            _messages.add(_ChatMessage(
-              text: '',
-              role: MessageRole.confirmation,
-              confirmToolName: toolName,
-              confirmParams: toolParams,
-              confirmTitle: ConfirmationHandler.buildConfirmationMessage(toolDef, toolParams, lang: _chatLang()),
-              confirmRiskLevel: toolDef.riskLevel,
-            ));
+            _steps.clear();
+            _addAssistantMessage(reply, routeLink: link, actions: actions, visualGeneration: visualGeneration);
           });
+          await _saveMessages();
           _scrollDown();
-          _busy = false;
-          return;
+        } else {
+          await _put(saveKey, _ChatMessage(text: saraDisplayText(reply, arabic: arabic), role: MessageRole.assistant,
+              routeLink: link, actions: actions));
         }
       }
-
-      // Background: confirmation cards cannot render while away — persist
-      // their questions as plain text so the user sees exactly what awaits
-      // approval on return (replying "نعم" continues via rebuilt history).
-      final bgConfirmQs = <String>[];
-      if (!mounted) {
-        for (final t in resp.pendingTools) {
-          final toolName = (t['tool'] as String?) ?? '';
-          final toolParams = (t['params'] as Map<String, dynamic>?) ?? {};
-          final toolDef = AgentToolRegistry.findByName(toolName);
-          if (toolDef != null && ConfirmationHandler.requiresConfirmation(toolDef)) {
-            try {
-              bgConfirmQs.add(ConfirmationHandler.buildConfirmationMessage(toolDef, toolParams, lang: bgLang));
-            } catch (_) {}
-          }
-        }
-      }
-
+      if (mounted) setState(() => _dynamicSuggestions = resp.suggestions);
       for (final t in resp.pendingTools) {
-        await executeToolSet(t);
+        await _executeToolFromContext('${t['tool'] ?? ''}', Map<String, dynamic>.from(t['params'] as Map? ?? const {}),
+            service: finance, executor: executor);
+        // A question to him, a correction or a new request comes first.
+        if (_queued || _agentContext.state == AgentState.collectingParams || _pendingMismatch != null) break;
       }
-
-      // Add the main response
-      final cleaned = _cleanMarkdown(resp.text);
-      _history.add({'role': 'assistant', 'content': cleaned});
-
-      if (!mounted) {
-        // User left before Sara answered — persist the reply (+ any pending
-        // confirmation questions) so the conversation is complete on return.
-        try {
-          await ChatPersistence.instance.appendMessage(
-            bgSaveKey,
-            ChatPersistMessage(
-              id: 'resp_${DateTime.now().millisecondsSinceEpoch}',
-              text: cleaned,
-              role: 'assistant',
-              time: DateTime.now(),
-            ),
-          );
-          for (var i = 0; i < bgConfirmQs.length; i++) {
-            await ChatPersistence.instance.appendMessage(
-              bgSaveKey,
-              ChatPersistMessage(
-                id: 'confirm_${DateTime.now().millisecondsSinceEpoch}_$i',
-                text: bgConfirmQs[i],
-                role: 'assistant',
-                time: DateTime.now(),
-              ),
-            );
-          }
-        } catch (_) {}
-        return;
-      }
-      
-      {
+    } catch (e) {
+      if (mounted) {
+        _ambient.error(generation: visualGeneration);
         setState(() {
-          _assistantStatus = AssistantStatus.connected;
-          final actions = _withScreenLink(resp.userQuery ?? query, cleaned, resp.actions);
-          final routeLink = SaraActionDispatcher.resolveRouteFromActions(actions);
-          _addAssistantMessage(cleaned, routeLink: routeLink, actions: actions, visualGeneration: visualGeneration);
-          _dynamicSuggestions = resp.suggestions;
+          _steps.clear();
+          _messages.add(_ChatMessage(text: _friendlyError(e, l10n), role: MessageRole.error, query: query));
         });
-        _busy = false;
-        _saveMessages();
+      } else {
+        // Never swallow: a failure leaves a trace while he is away.
+        await _put(saveKey, _ChatMessage(role: MessageRole.error, query: query,
+            text: arabic ? 'تعذر إكمال طلبك — أرسله مرة أخرى.' : 'Your request could not be completed — please send it again.'));
+      }
+    } finally {
+      _ownTurns--;
+      if (mounted) {
+        setState(() { _steps.clear(); _busy = false; _assistantStatus = AssistantStatus.connected; });
+        await _saveMessages();
         _scrollDown();
       }
-    }).catchError((e) async {
-      _ambient.error(generation: visualGeneration);
-      // Never swallow: even a failure must leave a trace while away, or the
-      // returning user faces silence with no way to know what happened.
-      if (!mounted) {
-        try {
-          await ChatPersistence.instance.appendMessage(
-            bgSaveKey,
-            ChatPersistMessage(
-              id: 'err_${DateTime.now().millisecondsSinceEpoch}',
-              text: bgLang == 'en'
-                  ? '❌ Something went wrong while handling your request — please try again.'
-                  : '❌ حدث خطأ أثناء تنفيذ طلبك — حاول مرة أخرى.',
-              role: 'assistant',
-              time: DateTime.now(),
-            ),
-          );
-        } catch (_) {}
-        return;
-      }
-      final elapsed = DateTime.now().difference(_sentAt).inMilliseconds;
-      final remaining = 1200 - elapsed;
-      if (remaining > 0) {
-        await Future.delayed(Duration(milliseconds: remaining));
-        if (!mounted) return;
-      }
-      setState(() {
-        _assistantStatus = AssistantStatus.connected;
-        _messages.add(_ChatMessage(text: _friendlyError(e, l10n), role: MessageRole.error, query: _lastQuery));
-      });
-      _busy = false;
-      _saveMessages();
-      _scrollDown();
-    }).whenComplete(() {
-      _ownTurns--;
-      ChatPersistence.instance.end(bgSaveKey, announce: !mounted);
-    });
+      ChatPersistence.instance.end(saveKey, announce: !mounted);
+    }
   }
 
   /// Personal and Business: a reply that promises a screen button (or
@@ -2093,206 +2051,21 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
   void _addAssistantMessage(String text, {String? routeLink, List<SaraAction> actions = const [], int? visualGeneration}) {
     final message = _ChatMessage(text: saraDisplayText(text, arabic: _chatLang() != 'en'), role: MessageRole.assistant, routeLink: routeLink, actions: actions);
     _messages.add(message);
-    if (text != AppLocalizations.of(context).translate('saraExecuting')) {
-      _newReplyIds.add(message.id);
-      if (_ambient.registerReply(message.id, generation: visualGeneration)) _ambientReplyId = message.id;
-    }
+    _newReplyIds.add(message.id);
+    if (_ambient.registerReply(message.id, generation: visualGeneration)) _ambientReplyId = message.id;
     if (text.startsWith('✅')) { _flashOutcome(true); }
     else if (text.startsWith('❌')) { _flashOutcome(false); }
     else { unawaited(_sounds.play(SaraSound.reply)); }
   }
 
   void _handleConfirmAction(_ChatMessage msg) {
-    if (msg.confirmToolName == null) return;
+    if (msg.id != _reviewId) return;
     if (_blockedOffline()) return;
-    final params = msg.confirmParams ?? {};
-    final toolName = msg.confirmToolName!;
-
-    // Mark confirmation as done
-    setState(() {
-      msg.text; // keep existing text
-    });
-
-    _executeToolDirectly(toolName, params);
+    _answerReview(true);
   }
 
   void _handleCancelAction(_ChatMessage msg) {
-    _ambient.cancel();
-    setState(() {
-      _messages.add(_ChatMessage(
-        text: _isEn() ? 'Operation cancelled.' : 'تم إلغاء العملية.',
-        role: MessageRole.assistant,
-      ));
-    });
-    _scrollDown();
-    HapticFeedback.lightImpact();
-  }
-
-  void _executeToolDirectly(String toolName, Map<String, dynamic> params, {int? effectGeneration}) async {
-    if (_busy) return;
-    final visualGeneration = effectGeneration ?? _ambient.generation;
-    // Snapshot for the background tail (user may leave mid-execution).
-    final bgKey = '${_getUserId()}_${widget.accountType}';
-    setState(() {
-      _busy = true;
-      _assistantStatus = AssistantStatus.executing;
-      _addAssistantMessage(AppLocalizations.of(context).translate('saraExecuting'));
-    });
-    _scrollDown();
-
-    try {
-      final financeService = ref.read(personalFinanceServiceProvider);
-      final toolExecutor = _wiredExecutor(financeService);
-      final visualWork = _ambientToolStarted(toolName, generation: visualGeneration);
-      final result = await toolExecutor.execute(toolName, params);
-      _ambientToolFinished(result, visualWork);
-
-      // User left mid-execution — persist the outcome instead of silence.
-      if (!mounted) {
-        await _persistToolOutcome(bgKey, toolName, params, result);
-        return;
-      }
-
-      // Account/currency mismatch refusal → ask the numbered options
-      // instead of showing a bare error. Nothing is executed.
-      final mismatchQ = _stashMismatch(toolName, params, result);
-      if (mismatchQ != null && mounted) {
-        setState(() {
-          _messages.removeLast(); // Remove "جاري التنفيذ" message
-          _addAssistantMessage(mismatchQ, visualGeneration: visualGeneration);
-        });
-        _scrollDown();
-        return;
-      }
-
-      final toolMessages = <String>[];
-      final toolActions = <SaraAction>[];
-      // Tone comes from the verification gateway (saraToneOf), never from
-      // success/bool alone: pending/unverifiable states must not render as
-      // false ✅ or ❌.
-      final tone = saraToneOf(result);
-      if (result.success) {
-        toolMessages.add('$tone ${_toolText(result.messageAr, result.messageEn)}');
-        if (result.entityId != null && result.entityType != null) {
-          toolActions.add(SaraAction(
-            type: SaraActionType.openEntity,
-            params: {
-              'entity_type': result.entityType!,
-              'id': result.entityId.toString(),
-            },
-            label: '${AppLocalizations.of(context).translate('actionShow')} ${_entityLabel(toolName)}',
-          ));
-        }
-      } else {
-        final recoveryQuestion = _slotRecoveryQuestion(toolName, params, result);
-        if (recoveryQuestion != null) {
-          toolMessages.add(recoveryQuestion);
-        } else {
-          toolMessages.add('$tone ${_toolText(result.messageAr, result.messageEn)}');
-          if (tone != '❌' &&
-              result.entityId != null &&
-              result.entityType != null) {
-            toolActions.add(SaraAction(
-              type: SaraActionType.openEntity,
-              params: {
-                'entity_type': result.entityType!,
-                'id': result.entityId.toString(),
-              },
-              label: '${AppLocalizations.of(context).translate('actionShow')} ${_entityLabel(toolName)}',
-            ));
-          }
-        }
-      }
-
-      if (toolMessages.isNotEmpty && mounted) {
-        setState(() {
-          _messages.removeLast(); // Remove "جاري التنفيذ" message
-          _addAssistantMessage(toolMessages.join('\n'), actions: toolActions, visualGeneration: visualGeneration);
-        });
-        _scrollDown();
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _messages.removeLast();
-        _ambient.error(generation: visualGeneration);
-        _addAssistantMessage('❌ ${AppLocalizations.of(context).translate('saraExecFailed')}', visualGeneration: visualGeneration);
-      });
-      _scrollDown();
-    } finally {
-      if (mounted) {
-        setState(() { _busy = false; _assistantStatus = AssistantStatus.connected; });
-        await _saveMessages();
-      }
-    }
-  }
-
-  /// Runs a Sara tool with a captured service — safe even after the chat widget
-  /// is disposed. Ensures the task completes while the user is on another
-  /// screen, then persists the result message so it appears on return.
-  Future<void> _executeToolFromService(
-    PersonalFinanceService financeService,
-    String toolName,
-    Map<String, dynamic> params, {
-    required String saveKey,
-    required String lang,
-    int? effectGeneration,
-  }) async {
-    final visualGeneration = effectGeneration ?? _ambient.generation;
-    if (mounted) setState(() { _busy = true; _assistantStatus = AssistantStatus.executing; });
-    try {
-      final toolExecutor = _wiredExecutor(financeService);
-      final visualWork = _ambientToolStarted(toolName, generation: visualGeneration);
-      final result = await toolExecutor.execute(toolName, params);
-      _ambientToolFinished(result, visualWork);
-
-      if (mounted) {
-        // Chat still open — reflect directly without a second run.
-        // Tone is gateway-owned (pending/unverifiable never render as ✅/❌).
-        final tone = saraToneOf(result);
-        if (result.success) {
-          setState(() {
-            _assistantStatus = AssistantStatus.connected;
-            _addAssistantMessage('$tone ${_toolText(result.messageAr, result.messageEn)}', visualGeneration: visualGeneration);
-          });
-          _scrollDown();
-        } else {
-          setState(() {
-            _assistantStatus = AssistantStatus.connected;
-            _addAssistantMessage('$tone ${_toolText(result.messageAr, result.messageEn)}', visualGeneration: visualGeneration);
-          });
-          _scrollDown();
-        }
-        await _saveMessages();
-        return;
-      }
-
-      // Widget disposed — persist the full outcome (mismatch options,
-      // recovery question, or tone + message) for the next visit.
-      await ChatPersistence.instance.appendMessage(saveKey, ChatPersistMessage(
-        id: 'tool_${DateTime.now().millisecondsSinceEpoch}',
-        text: _toolOutcomeText(toolName, params, result),
-        role: 'assistant',
-        time: DateTime.now(),
-      ));
-    } catch (e) {
-      debugPrint('executeToolFromContainer error: $e');
-      _ambient.error(generation: visualGeneration);
-      if (mounted) {
-        setState(() => _addAssistantMessage('❌ ${_toolText('تعذر التنفيذ. لم يتم تأكيد أي عملية.', 'Execution could not be confirmed.')}', visualGeneration: visualGeneration));
-        await _saveMessages();
-      }
-      if (!mounted) {
-        await ChatPersistence.instance.appendMessage(saveKey, ChatPersistMessage(
-          id: 'tool_${DateTime.now().millisecondsSinceEpoch}',
-          text: AppLocalizations.t('saraExecFailed'),
-          role: 'assistant',
-          time: DateTime.now(),
-        ));
-      }
-    } finally {
-      if (mounted) setState(() { _busy = false; _assistantStatus = AssistantStatus.connected; });
-    }
+    if (msg.id == _reviewId) _answerReview(false);
   }
 
   String _entityLabel(String tool) {
@@ -2624,70 +2397,13 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
       resolved['account_id'] = choice.sibling!.accountId;
       // Currency stays the requested one — the sibling supports it natively.
     }
-    final toolDef = AgentToolRegistry.findByName(pending.toolName);
     _pendingMismatch = null;
-    if (toolDef != null && ConfirmationHandler.requiresConfirmation(toolDef)) {
-      _agentContext.startCollecting(pending.toolName);
-      _agentContext.updateCollectedParams(resolved);
-      _agentContext.startConfirmation();
-      final confirmMsg = ConfirmationHandler.buildConfirmationMessage(
-          toolDef, resolved,
-          lang: _chatLang());
-      setState(() {
-        _messages.add(_ChatMessage(text: msg, role: MessageRole.user));
-        _addAssistantMessage(confirmMsg);
-        _inputCtrl.clear();
-      });
-      _saveMessages();
-      _scrollDown();
-    } else {
-      setState(() {
-        _messages.add(_ChatMessage(text: msg, role: MessageRole.user));
-        _inputCtrl.clear();
-      });
-      _saveMessages();
-      await _executeToolFromContext(pending.toolName, resolved);
-    }
+    setState(() {
+      _messages.add(_ChatMessage(text: msg, role: MessageRole.user));
+      _inputCtrl.clear();
+    });
+    await _executeToolFromContext(pending.toolName, resolved);
     return true;
-  }
-
-  /// Renders a tool outcome as plain text for background persistence — the
-  /// same words the mounted path would show (mismatch options, recovery
-  /// question, or tone + message). Pure display logic: safe after dispose.
-  String _toolOutcomeText(
-    String toolName,
-    Map<String, dynamic> attemptedParams,
-    ToolExecutionResult result,
-  ) {
-    final mismatchQ = _stashMismatch(toolName, attemptedParams, result);
-    if (mismatchQ != null) return mismatchQ;
-    String? recoveryQuestion;
-    if (!result.success) {
-      recoveryQuestion = _slotRecoveryQuestion(toolName, attemptedParams, result);
-    }
-    return recoveryQuestion ??
-        '${saraToneOf(result)} ${_toolText(result.messageAr, result.messageEn)}';
-  }
-
-  /// Persists a tool outcome so a user who left mid-execution finds the
-  /// result on return instead of silence. Never throws.
-  Future<void> _persistToolOutcome(
-    String saveKey,
-    String toolName,
-    Map<String, dynamic> params,
-    ToolExecutionResult result,
-  ) async {
-    try {
-      await ChatPersistence.instance.appendMessage(
-        saveKey,
-        ChatPersistMessage(
-          id: 'tool_${DateTime.now().millisecondsSinceEpoch}',
-          text: _toolOutcomeText(toolName, params, result),
-          role: 'assistant',
-          time: DateTime.now(),
-        ),
-      );
-    } catch (_) {}
   }
 
   /// When a tool refuses to run because a slot is missing or invalid
@@ -2716,205 +2432,185 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
         _toolText(result.messageAr, result.messageEn);
   }
 
-  /// Execute a tool from AgentContext state (after params collected or confirmed).
-  Future<void> _executeToolFromContext(String toolName, Map<String, dynamic> params) async {
-    final visualGeneration = _ambient.generation;
-    // Snapshot for the background tail (user may leave mid-execution).
-    final bgKey = '${_getUserId()}_${widget.accountType}';
-    _agentContext.startExecution();
-    setState(() {
-      _assistantStatus = AssistantStatus.executing;
-      _addAssistantMessage(AppLocalizations.of(context).translate('saraExecuting'));
-    });
-    _scrollDown();
-
-    try {
-      final financeService = ref.read(personalFinanceServiceProvider);
-      final toolExecutor = _wiredExecutor(financeService);
-      final visualWork = _ambientToolStarted(toolName, generation: visualGeneration);
-      final result = await toolExecutor.execute(toolName, params);
-      _ambientToolFinished(result, visualWork);
-
-      // User left mid-execution — persist the outcome instead of silence.
-      if (!mounted) {
-        await _persistToolOutcome(bgKey, toolName, params, result);
-        return;
+  /// The operation's title and details in his words: names, never ids.
+  Future<SaraOperation?> _personalOperation(ToolDefinition tool, Map<String, dynamic> params, PersonalFinanceService service, bool arabic) async {
+    final shown = Map<String, dynamic>.from(params);
+    final extra = <MapEntry<String, String>>[];
+    const accountKeys = ['account_id', 'bank_account_id', 'from_account_id', 'to_account_id'];
+    if (accountKeys.any((k) => params[k] != null)) {
+      final accounts = await service.getBankAccounts();
+      for (final key in accountKeys) {
+        if (params[key] == null) continue;
+        final account = accounts.where((a) => a.id == '${params[key]}').firstOrNull;
+        if (account == null) return null;
+        shown[key.replaceFirst(RegExp(r'_id$'), '_name')] = account.bankName;
+        if (tool.name == 'delete_bank_account') {
+          extra
+            ..add(MapEntry(arabic ? 'العملة' : 'Currency', saraCurrencyLabel(account.currency, arabic: arabic)))
+            ..add(MapEntry(arabic ? 'الرصيد الحالي' : 'Current balance', _fmtAmt(account.balance)));
+        }
       }
+    }
+    final kind = tool.name == 'create_transaction' ? '${shown.remove('type')}' : '';
+    final title = switch (kind) {
+      'income' => arabic ? 'تسجيل دخل' : 'Record income',
+      'expense' => arabic ? 'تسجيل مصروف' : 'Record an expense',
+      _ => arabic ? tool.nameAr : tool.descriptionEn,
+    };
+    return SaraOperation(state: SaraOpState.review, title: title,
+        rows: [...saraDetailRows(shown, arabic: arabic), ...extra],
+        critical: tool.riskLevel == RiskLevel.critical, tool: tool.name, params: params);
+  }
 
-      // Account/currency mismatch refusal → ask the numbered options.
-      // The write stays refused until the user picks one explicitly.
-      final mismatchQ = _stashMismatch(toolName, params, result);
-      if (mismatchQ != null) {
-        _agentContext.cancel();
-        setState(() {
-          _messages.removeLast(); // Remove "جاري التنفيذ"
-          _addAssistantMessage(mismatchQ, visualGeneration: visualGeneration);
-        });
+  /// One Personal operation in one message, from his request to its result:
+  /// asked first only when it is sensitive (ConfirmationHandler), refused
+  /// with the reason where his own buttons would be.
+  Future<void> _executeToolFromContext(String toolName, Map<String, dynamic> params,
+      {PersonalFinanceService? service, ToolExecutor? executor}) async {
+    final toolDef = AgentToolRegistry.findByName(toolName);
+    if (toolDef == null) return;
+    final arabic = !_isEn();
+    final sensitive = ConfirmationHandler.requiresConfirmation(toolDef, params);
+    if (!sensitive && mounted && !ParameterCollector.checkCompletion(toolDef, params).isComplete) {
+      final question = ParameterCollector.nextQuestion(toolDef, params, lang: _chatLang());
+      if (question != null) {
+        _agentContext.startCollecting(toolName);
+        _agentContext.updateCollectedParams(params);
+        setState(() { _steps.clear(); _addAssistantMessage(question); });
+        unawaited(_saveMessages());
         _scrollDown();
         return;
       }
+    }
+    final PersonalFinanceService finance = service ?? ref.read(personalFinanceServiceProvider);
+    final run = executor ?? _wiredExecutor(finance);
+    final saveKey = _conversationKey(_getUserId());
+    final id = _ChatMessage.newId();
+    final ownsBusy = !_busyFlag;
+    _agentContext.cancel();
+    _ownTurns++;
+    ChatPersistence.instance.begin(saveKey);
+    if (ownsBusy && mounted) setState(() => _busy = true);
+    var op = SaraOperation(state: SaraOpState.running, title: arabic ? toolDef.nameAr : toolDef.descriptionEn, tool: toolName, params: params);
+    Future<void> show(SaraOpState state, {String note = '', List<SaraAction> actions = const []}) {
+      op = op.to(state, note: note);
+      return _put(saveKey, _ChatMessage(id: id, role: MessageRole.operation, operation: op,
+          text: op.plain(arabic: arabic), actions: actions));
+    }
 
-      // Recoverable validation failure (missing/invalid slot) → ask the
-      // next organized question instead of showing an error. Otherwise close.
-      String? recoveryQuestion;
-      if (!result.success) {
-        recoveryQuestion = _slotRecoveryQuestion(toolName, params, result);
-      }
-      if (recoveryQuestion == null) {
-        _agentContext.completeOperation(toolName, {
-          'success': result.success,
-          'message': _toolText(result.messageAr, result.messageEn),
-        }, entityId: result.entityId, entityType: result.entityType);
-      }
-
-      final toolActions = <SaraAction>[];
+    Future<void> finish(ToolExecutionResult result) async {
       final tone = saraToneOf(result);
-      if (result.entityId != null &&
-          result.entityType != null &&
-          result.verificationStatus != 'failed' &&
-          result.verificationStatus != 'not_found') {
-        toolActions.add(SaraAction(
-          type: SaraActionType.openEntity,
-          params: {
-            'entity_type': result.entityType!,
-            'id': result.entityId.toString(),
-          },
-          label: '${AppLocalizations.of(context).translate('actionShow')} ${_entityLabel(toolName)}',
-        ));
-      }
+      final state = switch (tone) {
+        '⏳' => SaraOpState.saved,
+        '⚠️' => SaraOpState.unknown,
+        '✅' => SaraOpState.done,
+        _ => const {'EXECUTION_ERROR', 'SAVE_FAILED'}.contains(result.errorCode) ||
+                const {'failed', 'not_found'}.contains(result.verificationStatus)
+            ? SaraOpState.failed : SaraOpState.refused,
+      };
+      final good = state != SaraOpState.failed && state != SaraOpState.refused;
+      // «فشل …» alone tells him nothing: say where it stands and what to do.
+      final bare = state == SaraOpState.failed && RegExp(r'^(فشل|Failed|Failure)').hasMatch(arabic ? result.messageAr : result.messageEn);
+      final note = !bare ? saraDisplayText(arabic ? result.messageAr : result.messageEn, arabic: arabic)
+          : arabic ? 'لم يتأكد حفظ العملية على جهازك. راجع السجل أولًا، وإذا لم تجدها اطلبها مني مرة أخرى.'
+          : 'I could not confirm that this was saved on your device. Check your records first; if it is not there, ask me again.';
+      await show(state, note: note, actions: [
+        if (!good) ..._solveActions(result.errorCode ?? '', arabic: arabic, business: false),
+        if (good && result.entityId != null && result.entityType != null && !toolName.startsWith('delete_'))
+          SaraAction(type: SaraActionType.openEntity,
+              params: {'entity_type': result.entityType!, 'id': '${result.entityId}',
+                if (result.entityType == 'bank' && params['bank_name'] != null) 'name': params['bank_name']},
+              label: '${arabic ? 'عرض' : 'Show'} ${_entityLabel(toolName)}'),
+      ]);
+      _history.add({'role': 'assistant', 'content': op.plain(arabic: arabic)});
+      _flashOutcome(good);
+    }
 
-      setState(() {
-        _messages.removeLast(); // Remove "جاري التنفيذ"
-        if (result.success) {
-          _addAssistantMessage('$tone ${_toolText(result.messageAr, result.messageEn)}', actions: toolActions, visualGeneration: visualGeneration);
-        } else if (recoveryQuestion != null) {
-          _addAssistantMessage(recoveryQuestion);
+    try {
+      final described = await _personalOperation(toolDef, params, finance, arabic);
+      if (described == null) {
+        await finish(ToolExecutionResult(tool: toolName, success: false, errorCode: 'ACCOUNT_GONE',
+            messageAr: 'الحساب المطلوب غير موجود في بنوكك الآن. افتح البنوك وتأكد منه ثم أعد الطلب.',
+            messageEn: 'That account is not among your banks now. Check it, then ask again.'));
+        return;
+      }
+      op = described;
+      final refused = await run.precheck(toolName, params);
+      if (refused != null) {
+        final question = _stashMismatch(toolName, params, refused);
+        if (question != null) {
+          await _put(saveKey, _ChatMessage(id: id, text: question, role: MessageRole.assistant));
         } else {
-          _addAssistantMessage('$tone ${_toolText(result.messageAr, result.messageEn)}', actions: toolActions, visualGeneration: visualGeneration);
+          await finish(refused);
         }
-      });
-      _scrollDown();
+        return;
+      }
+      if (sensitive) {
+        if (!mounted) {
+          await show(SaraOpState.cancelled, note: arabic ? 'خرجت من المحادثة قبل التأكيد فلم يُنفذ شيء. اطلبها مرة ثانية لتأكيدها.'
+              : 'You left before confirming, so nothing was carried out. Ask again to confirm it.');
+          return;
+        }
+        await show(SaraOpState.review);
+        if (!await _askFor(id)) {
+          if (mounted) _ambient.cancel();
+          await show(SaraOpState.cancelled, note: _corrected != null
+              ? (arabic ? 'عدّلتها حسب طلبك في الرسالة التالية.' : 'Changed as you asked, in the next message.')
+              : (arabic ? 'لم يُنفذ شيء.' : 'Nothing was carried out.'));
+          _history.add({'role': 'assistant', 'content': op.plain(arabic: arabic)});
+          return;
+        }
+      }
+      if (mounted) setState(() => _assistantStatus = AssistantStatus.executing);
+      await show(SaraOpState.running);
+      final seen = Future<void>.delayed(Duration(milliseconds: mounted ? 450 : 0));
+      final work = mounted ? _ambientToolStarted(toolName, generation: _ambient.generation) : null;
+      final result = await run.execute(toolName, params);
+      if (work != null && mounted) _ambientToolFinished(result, work);
+      await seen;
+      // A mismatch or a missing value becomes her next question, in place.
+      final question = _stashMismatch(toolName, params, result) ??
+          (result.success ? null : _slotRecoveryQuestion(toolName, params, result));
+      if (question != null) {
+        await _put(saveKey, _ChatMessage(id: id, text: saraDisplayText(question, arabic: arabic), role: MessageRole.assistant));
+        _history.add({'role': 'assistant', 'content': question});
+        return;
+      }
+      _agentContext.completeOperation(toolName, {
+        'success': result.success,
+        'message': arabic ? result.messageAr : result.messageEn,
+      }, entityId: result.entityId, entityType: result.entityType);
+      await finish(result);
     } catch (e) {
-      if (!mounted) return;
       _agentContext.cancel();
-      setState(() {
-        _messages.removeLast();
-        _ambient.error(generation: visualGeneration);
-        _addAssistantMessage('❌ ${AppLocalizations.of(context).translate('saraExecFailed')}', visualGeneration: visualGeneration);
-      });
-      _scrollDown();
+      final why = saraReason(e);
+      await finish(ToolExecutionResult(tool: toolName, success: false, messageAr: why.ar, messageEn: why.en, errorCode: 'EXECUTION_ERROR'));
+    } finally {
+      _ownTurns--;
+      ChatPersistence.instance.end(saveKey, announce: !mounted);
+      final corrected = _corrected;
+      _corrected = null;
+      if (corrected != null && mounted) {
+        final (msg, tool, fixed) = corrected;
+        setState(() => _messages.add(_ChatMessage(text: msg, role: MessageRole.user)));
+        _history.add({'role': 'user', 'content': msg});
+        await _executeToolFromContext(tool, fixed, service: finance, executor: run);
+      }
+      if (ownsBusy && mounted) {
+        setState(() { _busy = false; _assistantStatus = AssistantStatus.connected; });
+      }
     }
   }
 
+  /// Sends the same request again: the failed line gives way to her answer.
   void _retry(String query) {
     if (_blockedOffline()) return;
+    if (_busy) return;
     _ambient.send();
-    final visualGeneration = _ambient.generation;
-    _busy = true;
-    final l10n = AppLocalizations.of(context);
-    final _sentAt = DateTime.now();
-    setState(() {
-      _assistantStatus = AssistantStatus.thinking;
-    });
-    _scrollDown();
-    Future.delayed(const Duration(milliseconds: 800), () {
-      if (!mounted || _isVoiceMessage) return;
-      setState(() => _assistantStatus = AssistantStatus.preparing);
-    });
-    final user = ref.read(authProvider).user;
-    final appState = SaraAppState(
-      subscriptionPlan: user?.subscriptionPlan,
-      subscriptionStatus: user?.effectiveStatus,
-      currentTab: widget.accountType == 'personal'
-          ? l10n.translate('personal')
-          : l10n.translate('business'),
-      lastScreen: _lastScreen,
-      lastOperation: _lastOperation,
-    );
-    final retryService = ref.read(personalFinanceServiceProvider);
-    ref.read(aiServiceProvider).askQuestion(query,
-        userName: user?.fullName,
-        accountType: widget.accountType,
-        currentScreen: _lastScreen,
-        language: l10n.locale.languageCode,
-        screenCatalog:
-            SaraScreenCatalog.entries(arabic: l10n.locale.languageCode != 'en'),
-        appState: appState,
-        personalDevice: widget.accountType == 'business'
-            ? null
-            : PersonalDeviceRouter(retryService, executor: _wiredExecutor(retryService),
-                    language: l10n.locale.languageCode)
-                .handle).then((resp) async {
-      _ambient.responseReady(visualGeneration);
-      if (!mounted) return;
-      final elapsed = DateTime.now().difference(_sentAt).inMilliseconds;
-      final remaining = 1200 - elapsed;
-      if (remaining > 0) {
-        await Future.delayed(Duration(milliseconds: remaining));
-        if (!mounted) return;
-      }
-
-      // Execute pending tools from Sara Agent
-      if (resp.pendingTools.isNotEmpty) {
-        // A sensitive tool anywhere in the batch is confirmed first.
-        final firstTool = resp.pendingTools.firstWhere((t) {
-          final def = AgentToolRegistry.findByName(t['tool'] as String? ?? '');
-          return def != null && ConfirmationHandler.requiresConfirmation(def);
-        }, orElse: () => resp.pendingTools.first);
-        final toolName = firstTool['tool'] as String? ?? '';
-        final toolParams = (firstTool['params'] as Map<String, dynamic>?) ?? {};
-        final toolDef = AgentToolRegistry.findByName(toolName);
-
-        if (toolDef != null && ConfirmationHandler.requiresConfirmation(toolDef)) {
-          // Show confirmation card for sensitive operations
-          setState(() {
-            _messages.add(_ChatMessage(
-              text: '',
-              role: MessageRole.confirmation,
-              confirmToolName: toolName,
-              confirmParams: toolParams,
-              confirmTitle: ConfirmationHandler.buildConfirmationMessage(toolDef, toolParams, lang: _chatLang()),
-              confirmRiskLevel: toolDef.riskLevel,
-            ));
-          });
-          _scrollDown();
-        } else {
-          // Execute directly
-          _executeToolDirectly(toolName, toolParams, effectGeneration: visualGeneration);
-        }
-      }
-
-      final cleaned = _cleanMarkdown(resp.text);
-      
-      {
-        setState(() {
-          _assistantStatus = AssistantStatus.connected;
-          final actions = _withScreenLink(resp.userQuery ?? query, cleaned, resp.actions);
-          final routeLink = SaraActionDispatcher.resolveRouteFromActions(actions);
-          _addAssistantMessage(cleaned, routeLink: routeLink, actions: actions, visualGeneration: visualGeneration);
-          _dynamicSuggestions = resp.suggestions;
-        });
-        _busy = false;
-        _saveMessages();
-        _scrollDown();
-      }
-    }).catchError((e) async {
-      _ambient.error(generation: visualGeneration);
-      if (!mounted) return;
-      final elapsed = DateTime.now().difference(_sentAt).inMilliseconds;
-      final remaining = 1200 - elapsed;
-      if (remaining > 0) {
-        await Future.delayed(Duration(milliseconds: remaining));
-        if (!mounted) return;
-      }
-      setState(() {
-        _assistantStatus = AssistantStatus.connected;
-        _messages.add(_ChatMessage(text: _friendlyError(e, l10n), role: MessageRole.error, query: query));
-      });
-      _busy = false;
-      _saveMessages();
-      _scrollDown();
-    });
+    final asked = _messages.where((m) => const {MessageRole.user, MessageRole.image, MessageRole.audio}.contains(m.role)).lastOrNull;
+    setState(() => _messages.removeWhere((m) => m.role == MessageRole.error && m.query == query));
+    unawaited(_askPersonal(query, askedId: asked?.id ?? '', audio: asked?.audioPath, image: asked?.imagePath,
+        visualGeneration: _ambient.generation));
   }
 
   Future<void> _pickImage() async {
@@ -3281,7 +2977,7 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
         arabic: !_isEn(), hidden: _introVisible, business: widget.accountType == 'business',
         name: widget.assistantName.isEmpty ? null : widget.assistantName),
       bottom: PreferredSize(preferredSize: const Size.fromHeight(2),
-        child: SaraActivityLine(active: _busy, color: AppColors.primary, track: _saraLine(context))),
+        child: SaraActivityLine(active: _busy && _review == null, color: AppColors.primary, track: _saraLine(context))),
       actions: const [],
     );
   }
@@ -3335,15 +3031,23 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
       controller: _scrollCtrl,
       // Edge to edge: only a slim gutter, the list scrolls under nothing.
       padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
-      itemCount: _messages.length,
+      itemCount: _messages.length + (_steps.isEmpty ? 0 : 1),
+      // Each message keeps its own state wherever it moves.
+      findChildIndexCallback: (key) {
+        final at = _messages.indexWhere((m) => ValueKey(m.id) == key);
+        return at < 0 ? null : at;
+      },
       itemBuilder: (_, i) {
+        if (i == _messages.length) {
+          return _WorkingBubble(key: const ValueKey('sara-steps'), steps: _steps, arabic: !_isEn());
+        }
         final msg = _messages[i];
         final prev = i > 0 ? _messages[i - 1] : null;
         final showDate = prev == null || !_sameDay(prev.time, msg.time);
         final fromUser = userSide.contains(msg.role);
         final grouped = prev != null && _sameDay(prev.time, msg.time) &&
             (prev.role == msg.role || (fromUser && userSide.contains(prev.role)));
-        return Column(children: [
+        return Column(key: ValueKey(msg.id), children: [
           if (showDate) _DateSeparator(date: msg.time),
           _AnimatedMessage(
             fromUser: fromUser,
@@ -3365,10 +3069,10 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
         return _UserBubble(text: msg.text, time: msg.time, isGrouped: isGrouped, avatarBytes: avatarBytes,
             anchorKey: anchorUser ? _ambientUserKey : null);
       case MessageRole.image:
-        return KeyedSubtree(key: anchorUser ? _ambientUserKey : null,
+        return _Anchored(anchorKey: anchorUser ? _ambientUserKey : null,
             child: _ImageBubble(text: msg.text, imagePath: msg.imagePath, time: msg.time, isGrouped: isGrouped, avatarBytes: avatarBytes));
       case MessageRole.audio:
-        return KeyedSubtree(key: anchorUser ? _ambientUserKey : null, child: _AudioBubble(
+        return _Anchored(anchorKey: anchorUser ? _ambientUserKey : null, child: _AudioBubble(
           text: msg.text, audioPath: msg.audioPath, duration: msg.audioDuration,
           time: msg.time, isGrouped: isGrouped,
           avatarBytes: avatarBytes,
@@ -3412,17 +3116,21 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
             ));
           },
         );
-      case MessageRole.confirmation:
-        return _ConfirmationCard(
-          title: msg.confirmTitle ?? '',
-          params: msg.confirmParams ?? {},
-          toolName: msg.confirmToolName ?? '',
-          riskLevel: msg.confirmRiskLevel ?? RiskLevel.medium,
-          onConfirm: () => _handleConfirmAction(msg),
-          onCancel: () => _handleCancelAction(msg),
-        );
+      case MessageRole.operation:
+        final op = msg.operation;
+        if (op == null) return const SizedBox.shrink();
+        final live = msg.id == _reviewId;
+        return _SaraSideRow(isGrouped: isGrouped, child: SaraOperationCard(
+          op: op, arabic: !_isEn(), stamp: formatClock(msg.time, context: context),
+          onConfirm: live ? () => _handleConfirmAction(msg) : null,
+          onCancel: live ? () => _handleCancelAction(msg) : null,
+          actions: [for (final a in msg.actions) (a.label ?? '', () {
+            _dispatcher ??= SaraActionDispatcher(context, ref);
+            _dispatcher!.dispatch(a);
+          })],
+        ));
       case MessageRole.typing:
-        return const _TypingIndicator();
+        return const SizedBox.shrink();
       case MessageRole.error:
         return _ErrorBubble(text: msg.text, query: msg.query ?? '', onRetry: _retry);
       case MessageRole.reportCard:
@@ -3527,13 +3235,20 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
   Widget _buildTextInput(bool canSend, bool hasText) {
     final light = _saraLight(context);
     final focused = _composerFocus.hasFocus;
+    // The bar is laid out from its end, as Arabic reads; English mirrors it,
+    // and what is typed runs in its own direction.
+    final en = _isEn();
+    final bar = en ? ui.TextDirection.rtl : ui.TextDirection.ltr;
+    final typed = _inputCtrl.text.trim();
+    final rtl = typed.isEmpty ? !en : RegExp(r'[\u0590-\u08FF]').hasMatch(typed);
+    final line = rtl ? ui.TextDirection.rtl : ui.TextDirection.ltr;
     Widget tool(IconData icon, VoidCallback onTap, {Color? color, String? tooltip}) => Semantics(
       button: true, label: tooltip,
       child: InkResponse(onTap: onTap, radius: 20, child: SizedBox(width: 38, height: 42,
           child: Icon(icon, color: color ?? _saraSub(context), size: 21))));
     return Row(
       key: const ValueKey('text_input'),
-      textDirection: ui.TextDirection.ltr,
+      textDirection: bar,
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
         // Send: muted until there is something to send, then it fills with
@@ -3556,8 +3271,8 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
                   boxShadow: canSend ? [BoxShadow(color: AppColors.primary.withAlpha(light ? 70 : 110), blurRadius: 14, offset: const Offset(0, 4))] : null,
                 ),
                 child: Transform.flip(
-                  flipX: true,
-                  child: Icon(_busy ? Icons.hourglass_bottom : Icons.send_rounded, color: canSend ? Colors.white : _saraFaint(context), size: 20),
+                  flipX: !en,
+                  child: Icon(_busy && _review == null ? Icons.hourglass_bottom : Icons.send_rounded, color: canSend ? Colors.white : _saraFaint(context), size: 20),
                 ),
               ),
             ),
@@ -3578,7 +3293,7 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
             ),
             child: Row(
               key: _ambientInputKey,
-              textDirection: ui.TextDirection.ltr,
+              textDirection: bar,
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 tool(_isRecording ? Icons.stop_rounded : Icons.mic_none_rounded, _isRecording ? _stopRecording : _startRecording,
@@ -3589,15 +3304,15 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
                     controller: _inputCtrl,
                     focusNode: _composerFocus,
                     onTap: _ambient.touchInput,
-                    textAlign: TextAlign.right,
+                    textAlign: rtl ? TextAlign.right : TextAlign.left,
                     textInputAction: TextInputAction.send,
                     maxLines: 5, minLines: 1,
-                    textDirection: ui.TextDirection.rtl,
+                    textDirection: line,
                     onChanged: (value) { _ambient.edit(value); setState(() {}); },
                     onSubmitted: (_) => _send(),
                     decoration: InputDecoration(
                       hintText: widget.inputHint,
-                      hintTextDirection: ui.TextDirection.rtl,
+                      hintTextDirection: line,
                       hintMaxLines: 1,
                       hintStyle: TextStyle(fontFamily: 'Cairo', fontSize: 13.5, color: _saraFaint(context)),
                       border: InputBorder.none,
@@ -4060,8 +3775,7 @@ class _UserBubble extends StatelessWidget {
           },
           child: _SendGlow(
             fresh: anchorKey != null && DateTime.now().difference(time).inMilliseconds.abs() < 2500,
-            child: Container(
-              key: anchorKey,
+            child: _Anchored(anchorKey: anchorKey, child: Container(
               constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.76),
               padding: const EdgeInsets.fromLTRB(13, 9, 13, 6),
               decoration: BoxDecoration(
@@ -4079,12 +3793,27 @@ class _UserBubble extends StatelessWidget {
                   Text(formatClock(time, context: context), style: _saraStamp(context, onInk: true)),
                 ],
               ),
-            ),
+            )),
           ),
         ),
       ),
     );
   }
+}
+
+/// Marks where a bubble is for the scene behind the chat. The key sits on an
+/// empty box over the bubble, never on the bubble itself: a GlobalKey that
+/// moves to the next message takes everything under it along, and the new
+/// reply used to open with the words of the previous one (25-12c).
+class _Anchored extends StatelessWidget {
+  final GlobalKey? anchorKey;
+  final Widget child;
+  const _Anchored({this.anchorKey, required this.child});
+  @override
+  Widget build(BuildContext context) => Stack(children: [
+        child,
+        if (anchorKey != null) Positioned.fill(child: IgnorePointer(child: SizedBox.expand(key: anchorKey))),
+      ]);
 }
 
 /// The user's side of the conversation: bubble at the end, the user's
@@ -4464,260 +4193,6 @@ class _AssistantAudioBubbleState extends State<_AssistantAudioBubble> {
 //  CONFIRMATION CARD — In-chat confirmation for sensitive operations
 // ═══════════════════════════════════════════════════════════════
 
-class _ConfirmationCard extends ConsumerWidget {
-  final String title;
-  final Map<String, dynamic> params;
-  final String toolName;
-  final RiskLevel riskLevel;
-  final VoidCallback onConfirm;
-  final VoidCallback onCancel;
-
-  const _ConfirmationCard({
-    required this.title,
-    required this.params,
-    required this.toolName,
-    required this.riskLevel,
-    required this.onConfirm,
-    required this.onCancel,
-  });
-
-  Color _riskColor() {
-    switch (riskLevel) {
-      case RiskLevel.critical: return Color(0xFFD32F2F);
-      case RiskLevel.high: return Color(0xFFFF6B35);
-      case RiskLevel.medium: return AppColors.primary;
-      case RiskLevel.low: return AppColors.primary;
-    }
-  }
-
-  IconData _riskIcon() {
-    switch (riskLevel) {
-      case RiskLevel.critical: return Icons.error_outline;
-      case RiskLevel.high: return Icons.warning_amber_rounded;
-      case RiskLevel.medium: return Icons.info_outline;
-      case RiskLevel.low: return Icons.check_circle_outline;
-    }
-  }
-
-  String _toolDisplayName(BuildContext context) {
-    final isEn = AppLocalizations.of(context).locale.languageCode == 'en';
-    const namesAr = {
-      'delete_bank_account': 'حذف حساب بنكي',
-      'update_bank_account': 'تحديث حساب بنكي',
-      'create_bank_account': 'إنشاء حساب بنكي',
-      'delete_savings_goal': 'حذف هدف ادخار',
-      'update_savings_goal': 'تحديث هدف ادخار',
-      'contribute_to_goal': 'إضافة مبلغ لهدف',
-      'delete_debt': 'حذف دين',
-      'update_debt': 'تحديث دين',
-      'pay_debt': 'سداد دين',
-      'create_debt': 'إنشاء دين',
-      'update_budget': 'تحديث ميزانية',
-      'delete_budget': 'حذف ميزانية',
-      'delete_transaction': 'حذف معاملة',
-      'delete_recurring': 'حذف معاملة متكررة',
-      'update_recurring': 'تحديث معاملة متكررة',
-    };
-    const namesEn = {
-      'delete_bank_account': 'Delete Bank Account',
-      'update_bank_account': 'Update Bank Account',
-      'create_bank_account': 'Create Bank Account',
-      'delete_savings_goal': 'Delete Savings Goal',
-      'update_savings_goal': 'Update Savings Goal',
-      'contribute_to_goal': 'Contribute to Goal',
-      'delete_debt': 'Delete Debt',
-      'update_debt': 'Update Debt',
-      'pay_debt': 'Pay Debt',
-      'create_debt': 'Create Debt',
-      'update_budget': 'Update Budget',
-      'delete_budget': 'Delete Budget',
-      'delete_transaction': 'Delete Transaction',
-      'delete_recurring': 'Delete Recurring Transaction',
-      'update_recurring': 'Update Recurring Transaction',
-    };
-    final names = isEn ? namesEn : namesAr;
-    final def = AgentToolRegistry.findByName(toolName);
-    return names[toolName] ?? (isEn ? def?.descriptionEn : def?.nameAr) ?? (isEn ? 'Confirm operation' : 'تأكيد العملية');
-  }
-
-  String _paramDisplayName(String key, BuildContext context) {
-    final isEn = AppLocalizations.of(context).locale.languageCode == 'en';
-    const namesAr = {
-      'name': 'الاسم', 'amount': 'المبلغ', 'currency': 'العملة',
-      'person_name': 'الشخص', 'goal_id': 'الهدف', 'debt_id': 'الدين',
-      'target_amount': 'المبلغ المستهدف', 'description': 'الوصف',
-      'due_date': 'تاريخ الاستحقاق', 'notes': 'ملاحظات',
-      'current_amount': 'المبلغ الحالي',
-    };
-    const namesEn = {
-      'name': 'Name', 'amount': 'Amount', 'currency': 'Currency',
-      'person_name': 'Person', 'goal_id': 'Goal', 'debt_id': 'Debt',
-      'target_amount': 'Target Amount', 'description': 'Description',
-      'due_date': 'Due Date', 'notes': 'Notes',
-      'current_amount': 'Current Amount',
-    };
-    final names = isEn ? namesEn : namesAr;
-    return names[key] ?? key;
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final riskColor = _riskColor();
-    final l10n = AppLocalizations.of(context);
-    final isEn = l10n.locale.languageCode == 'en';
-    final resolved = Map<String, dynamic>.from(params);
-    final accounts = ref.watch(personal_ui.personalFinanceProvider).bankAccounts;
-    var missingAccount = false;
-    for (final key in const ['account_id', 'bank_account_id', 'from_account_id', 'to_account_id']) {
-      if (params[key] == null) continue;
-      final account = accounts.where((a) => a.id == '${params[key]}').firstOrNull;
-      if (account == null) { missingAccount = true; continue; }
-      resolved[key.replaceFirst(RegExp(r'_id$'), '_name')] = account.bankName;
-    }
-    final displayParams = Map<String, String>.fromEntries(saraDetailRows(resolved, arabic: !isEn));
-
-    final light = _saraLight(context);
-    final accent = riskLevel == RiskLevel.medium || riskLevel == RiskLevel.low ? _saraAccent(context) : riskColor;
-    return Container(
-      margin: const EdgeInsets.only(top: 10, left: 34),
-      clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(
-        color: _saraConfirmBg(context),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: riskColor.withAlpha(light ? 70 : 110), width: 1),
-        boxShadow: [
-          BoxShadow(color: riskColor.withAlpha(light ? 22 : 40), blurRadius: 18, offset: const Offset(0, 6)),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // Header: a risk-tinted band with an icon tile and the operation.
-          Container(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(colors: [riskColor.withAlpha(light ? 26 : 50), riskColor.withAlpha(light ? 8 : 18)]),
-              border: Border(bottom: BorderSide(color: riskColor.withAlpha(light ? 40 : 60), width: .7)),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 30, height: 30,
-                  decoration: BoxDecoration(color: riskColor.withAlpha(light ? 30 : 60), borderRadius: BorderRadius.circular(9)),
-                  child: Icon(_riskIcon(), color: accent, size: 18),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    _toolDisplayName(context),
-                    style: TextStyle(
-                      fontFamily: 'Cairo', fontSize: 14, fontWeight: FontWeight.w800,
-                      color: _saraText(context),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // Params list
-          if (missingAccount) Padding(padding: const EdgeInsets.all(12), child: Column(children: [
-            Text(isEn ? 'The account is unavailable. Refresh your data and prepare the operation again.'
-                : 'الحساب غير متاح حاليًا. حدّث بياناتك وأعد تجهيز العملية.', style: const TextStyle(fontFamily: 'Cairo', height: 1.6)),
-            TextButton(onPressed: () => ref.read(personal_ui.personalFinanceProvider.notifier).load(),
-                child: Text(isEn ? 'Refresh accounts' : 'تحديث الحسابات')),
-          ])),
-          if (displayParams.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: displayParams.entries.map((e) => Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${_paramDisplayName(e.key, context)}: ',
-                        style: TextStyle(
-                          fontFamily: 'Cairo', fontSize: 12, fontWeight: FontWeight.w600,
-                          color: _saraCardStrong(context),
-                        ),
-                      ),
-                      Expanded(
-                        child: Text(
-                          '${e.value}',
-                          style: TextStyle(
-                            fontFamily: 'Cairo', fontSize: 12, color: _saraCardSoft(context),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                )).toList(),
-              ),
-            ),
-
-          // Critical warning
-          if (riskLevel == RiskLevel.critical)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
-              child: Text(
-                isEn ? '⚠️ This action cannot be undone!' : '⚠️ هذه العملية لا يمكن التراجع عنها!',
-                style: TextStyle(
-                  fontFamily: 'Cairo', fontSize: 11, color: Color(0xFFEF5350),
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-
-          // Buttons
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
-            child: Row(
-              children: [
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: missingAccount ? null : onConfirm,
-                    icon: Icon(Icons.check_circle_outline, size: 18),
-                    label: Text(isEn ? 'Confirm' : 'تأكيد التنفيذ', style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.bold)),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: riskColor,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      elevation: 0,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: onCancel,
-                    icon: Icon(Icons.cancel_outlined, size: 18),
-                    label: Text(isEn ? 'Cancel' : 'إلغاء', style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.bold)),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: _saraCardStrong(context),
-                      side: BorderSide(color: _saraLine(context)),
-                      backgroundColor: _saraField(context),
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════
-//  ASSISTANT BUBBLE — Left-aligned, Dark Gray, with Avatar
-// ═══════════════════════════════════════════════════════════════
-
 /// One reply of Sara. When she shows the app's screens it comes as several
 /// messages, one after the other: her words, then each picture with its own
 /// line (owner 25-12b), so nothing is crammed into one bubble.
@@ -4816,10 +4291,9 @@ class _AssistantBubble extends StatelessWidget {
           onLongPress: onCopy,
           // While Sara's words stream in, the bubble's edge warms to the
           // brand tone with a faint halo; it eases back when done.
-          child: AnimatedContainer(
+          child: _Anchored(anchorKey: anchorKey, child: AnimatedContainer(
             duration: const Duration(milliseconds: 520),
             curve: Curves.easeOutCubic,
-            key: anchorKey,
             constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.8),
             decoration: BoxDecoration(
               color: _saraBubble(context),
@@ -4877,7 +4351,7 @@ class _AssistantBubble extends StatelessWidget {
                                       maxLines: 1, overflow: TextOverflow.ellipsis,
                                       style: TextStyle(fontFamily: 'Cairo', fontSize: 12, fontWeight: FontWeight.w700, color: _saraAccent(context)))),
                                   const SizedBox(width: 4),
-                                  Icon(isRtl ? Icons.chevron_left_rounded : Icons.chevron_right_rounded, size: 16, color: _saraAccent(context)),
+                                  Icon(Icons.chevron_right_rounded, size: 16, color: _saraAccent(context)),
                                 ],
                               ),
                             ),
@@ -4945,7 +4419,7 @@ class _AssistantBubble extends StatelessWidget {
                 ),
               ]),
             ),
-          ),
+          )),
         ),
       ),
     );
@@ -5017,70 +4491,27 @@ class _SaraSideRow extends StatelessWidget {
 //  TYPING INDICATOR
 // ═══════════════════════════════════════════════════════════════
 
-class _TypingIndicator extends StatefulWidget {
-  const _TypingIndicator();
-  @override
-  State<_TypingIndicator> createState() => _TypingIndicatorState();
-}
-
-class _TypingIndicatorState extends State<_TypingIndicator> with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1200));
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    // Shown only while Sara is really working; still for reduced motion.
-    if (MediaQuery.of(context).disableAnimations) { _ctrl.value = .5; _ctrl.stop(); }
-    else if (!_ctrl.isAnimating) { _ctrl.repeat(); }
-  }
-
-  @override
-  void dispose() { _ctrl.dispose(); super.dispose(); }
+/// Her message while she works: the steps she really takes, until the
+/// answer comes in their place.
+class _WorkingBubble extends StatelessWidget {
+  final List<String> steps;
+  final bool arabic;
+  const _WorkingBubble({super.key, required this.steps, required this.arabic});
 
   @override
   Widget build(BuildContext context) {
     final light = _saraLight(context);
-    final arabic = Localizations.localeOf(context).languageCode == 'ar';
-    // Three ink dots ripple in turn while Sara works, next to a quiet
-    // label; a faint light sweeps the bubble edge with the same rhythm.
-    Widget dot(double delay) => AnimatedBuilder(
-      animation: _ctrl,
-      builder: (_, __) {
-        final t = ((_ctrl.value - delay) % 1.0 + 1.0) % 1.0;
-        final wave = t < .45 ? sin(t / .45 * pi) : 0.0;
-        return Transform.translate(
-          offset: Offset(0, -3.2 * wave),
-          child: Container(
-            width: 6.5, height: 6.5,
-            margin: const EdgeInsets.symmetric(horizontal: 2),
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: Color.lerp(_saraFaint(context), _saraAccent(context), .25 + .75 * wave),
-            ),
-          ),
-        );
-      },
-    );
     return _SaraSideRow(
       isGrouped: false,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(12, 9, 14, 9),
+        padding: const EdgeInsets.fromLTRB(14, 9, 14, 9),
         decoration: BoxDecoration(
           color: _saraBubble(context),
           border: Border.all(color: AppColors.primary.withAlpha(light ? 45 : 70), width: .8),
           borderRadius: _saraBubbleRadius(user: false, grouped: false),
           boxShadow: [BoxShadow(color: AppColors.primary.withAlpha(light ? 16 : 30), blurRadius: 16)],
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          textDirection: ui.TextDirection.ltr,
-          children: [
-            dot(0), dot(.16), dot(.32),
-            const SizedBox(width: 8),
-            Text(arabic ? 'سارة تفكر…' : 'Sara is thinking…',
-                style: TextStyle(fontFamily: 'Cairo', fontSize: 12, fontWeight: FontWeight.w600, color: _saraSub(context))),
-          ],
-        ),
+        child: SaraLiveSteps(steps: List.of(steps), arabic: arabic),
       ),
     );
   }

@@ -210,7 +210,7 @@ class _ReconDetailPageState extends ConsumerState<ReconDetailPage> {
           : <String, dynamic>{};
       final lines = _lines;
       final subject = _isBank
-          ? (lines.isNotEmpty ? '${lines.first['bank_name'] ?? ''}' : '')
+          ? (lines.isNotEmpty ? shownBankName(lines.first['bank_name']) : '')
           : '${scope['category_name'] ?? ''}';
       final isAr = AppLocalizations.of(context).locale.languageCode != 'en';
       final bytes = await ReconReportPdf.build(

@@ -54,7 +54,7 @@ class CustomizationPage extends ConsumerWidget {
                     ],
                   ),
                 ),
-                TwoToneIcon(data: TwoToneIcons.arrowRight, size: 16, outlineColor: AppColors.textDisabled),
+                TwoToneIcon(data: TwoToneIcons.arrowLeft, turns: true, size: 16, outlineColor: AppColors.textDisabled),
               ],
             ),
           ),

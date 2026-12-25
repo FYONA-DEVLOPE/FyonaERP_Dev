@@ -583,7 +583,7 @@ class _ReportViewPageState extends ConsumerState<ReportViewPage> {
             : expenses;
         subtitleAcc = scoped
             ? '$subtitleMoneyBase • '
-                  '${l10n.translate('invBank')}: ${selAcc!['bank_name']} • '
+                  '${l10n.translate('invBank')}: ${shownBankName(selAcc!['bank_name'])} • '
                   '${selAcc['currency']} • '
                   '${accountTypeLabel(l10n, '${selAcc['account_type'] ?? 'checking'}')}'
             : subtitleMoneyBase;
@@ -636,7 +636,7 @@ class _ReportViewPageState extends ConsumerState<ReportViewPage> {
               ],
               rows: [
                 [
-                  '${selAcc!['bank_name'] ?? ''}',
+                  shownBankName(selAcc!['bank_name']),
                   '${selAcc['account_name'] ?? ''}',
                   '${selAcc['currency'] ?? ''}',
                   _money(selAcc['balance'], ccy: selAcc['currency']),
@@ -657,7 +657,7 @@ class _ReportViewPageState extends ConsumerState<ReportViewPage> {
               rows: [
                 for (final a in accounts)
                   [
-                    '${a['bank_name'] ?? ''}',
+                    shownBankName(a['bank_name']),
                     '${a['account_name'] ?? ''}',
                     '${a['currency'] ?? ''}',
                     _money(a['balance'], ccy: a['currency']),
@@ -1756,7 +1756,7 @@ class _ReportViewPageState extends ConsumerState<ReportViewPage> {
             ),
             const SizedBox(width: 2),
             Icon(
-              Icons.chevron_left_rounded,
+              Icons.chevron_right_rounded,
               size: 20,
               color: AppColors.textSecondary,
             ),
@@ -1983,7 +1983,7 @@ class _ReportViewPageState extends ConsumerState<ReportViewPage> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      name.isEmpty ? '—' : name,
+                      name.isEmpty ? '—' : shownBankName(name),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
@@ -2443,7 +2443,7 @@ class _ReportViewPageState extends ConsumerState<ReportViewPage> {
             ),
           ),
           Icon(
-            Icons.chevron_left_rounded,
+            Icons.chevron_right_rounded,
             size: 20,
             color: AppColors.textSecondary,
           ),
@@ -2804,7 +2804,7 @@ class _ReportViewPageState extends ConsumerState<ReportViewPage> {
             ),
             const SizedBox(width: 6),
             Icon(
-              Icons.chevron_left_rounded,
+              Icons.chevron_right_rounded,
               size: 20,
               color: AppColors.textSecondary,
             ),
@@ -2898,7 +2898,7 @@ class _ReportViewPageState extends ConsumerState<ReportViewPage> {
                     ),
                   ),
                   Icon(
-                    Icons.chevron_left_rounded,
+                    Icons.chevron_right_rounded,
                     size: 20,
                     color: AppColors.primary,
                   ),
@@ -3096,7 +3096,7 @@ class _ReportViewPageState extends ConsumerState<ReportViewPage> {
           ),
           const SizedBox(width: 4),
           Icon(
-            Icons.chevron_left_rounded,
+            Icons.chevron_right_rounded,
             size: 20,
             color: AppColors.textSecondary,
           ),

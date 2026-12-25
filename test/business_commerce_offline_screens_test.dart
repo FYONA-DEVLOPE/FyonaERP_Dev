@@ -75,7 +75,17 @@ import 'package:uuid/uuid.dart';
 import 'package:fyona_flutter/features/reports/data/reports_api.dart';
 import 'package:fyona_flutter/features/business_banks/presentation/providers/local_business_banking.dart';
 import 'package:fyona_flutter/features/business_banks/presentation/providers/business_banks_providers.dart';
+import 'package:fyona_flutter/features/ai/domain/agent/business_device_router.dart';
+import 'package:fyona_flutter/features/personal/data/models/personal_models.dart';
+import 'package:fyona_flutter/features/subscription/presentation/providers/subscription_providers.dart' show subscriptionStatusProvider;
+import 'package:fyona_flutter/features/personal/di/personal_providers.dart' show personalFinanceServiceProvider;
+import 'package:fyona_flutter/features/personal/domain/services/personal_finance_service.dart';
+
+import 'package:fyona_flutter/features/personal/data/account_type_store.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
 import 'support/directory_test_keys.dart';
+import 'support/personal_ledger_test_support.dart';
 
 const _enabled =
     DirectoryPilotBuild.signupEnabled &&
@@ -170,7 +180,10 @@ class _Round {
   ProviderContainer? _container;
   ProviderContainer get container => _container!;
 
-  Future<void> setup() async {
+  PersonalFinanceService? personal;
+
+  Future<void> setup({PersonalFinanceService? personal}) async {
+    this.personal = personal;
     SharedPreferences.setMockInitialValues({
       'enabled_currencies_biz_${_owner.id}_$_branch': [_currency],
     });
@@ -248,6 +261,10 @@ class _Round {
         secureStorageProvider.overrideWithValue(_ReadOnlySession()),
         dioProvider.overrideWithValue(tripwire),
         currencyEngineProvider.overrideWithValue(CurrencyEngine()),
+        if (personal != null) subscriptionStatusProvider.overrideWith((ref) async => {'status': 'active', 'sections': {
+              for (final x in ['personal', 'business']) x: {'active': true, 'plan': 'gold', 'end_date': DateTime.now().add(const Duration(days: 200)).toIso8601String()},
+            }}),
+        if (personal != null) personalFinanceServiceProvider.overrideWithValue(personal!),
       ],
     );
   }
@@ -1340,22 +1357,37 @@ void main() {
     skip: !_enabled,
   );
 
-  // The computer's own screens for Sara's explanations (owner 25-12b): the
-  // real pages of the computer edition, with the place of every button read
-  // from the page itself. Run only to make the pictures (the run ends with a
-  // "timer still pending" complaint after every picture is written):
-  //   --dart-define=SARA_SHOTS=<folder>, then tools/sara_shots/build.py.
-  testWidgets('computer screens for Sara', (tester) async {
+  // The app's own screens for Sara's explanations (owner 25-12b/c): the real
+  // pages, with the place of every button read from the page itself, in both
+  // languages. Run only to make the pictures (the run ends with a "timer still
+  // pending" complaint after every picture is written):
+  //   --dart-define=SARA_SHOTS=<folder> --dart-define=SARA_LANG=ar|en
+  //   --dart-define=SARA_DEVICE=desk|phone|personal, then tools/sara_shots/build.py.
+  testWidgets('screens for Sara', (tester) async {
     final lab = _Round();
-    DesktopEdition.debugOverride = true;
+    final en = _shotLang == 'en', desk = _shotDevice == 'desk', personal = _shotDevice == 'personal';
+    String d(String ar, String english) => en ? english : ar;
+    DesktopEdition.debugOverride = desk;
     addTearDown(() => DesktopEdition.debugOverride = null);
+    final customer = d('أحمد صالح', 'Ahmed Saleh'), supplier = d('مؤسسة النور', 'Al Noor Trading'), coffee = d('قهوة عربية 500 جرام', 'Arabic coffee 500 g');
     await tester.runAsync(() async {
-      await lab.setup();
-      SharedPreferences.setMockInitialValues({'enabled_currencies_biz_${_owner.id}_$_branch': ['SAR']});
+      if (personal) {
+        sqfliteFfiInit();
+        databaseFactory = databaseFactoryFfi;
+        installPersonalLedgerForTests();
+        await PersonalAccountTypeStore.load();   // opened here, outside the page's own clock
+      }
+      await lab.setup(personal: personal ? _PersonalBook(en) : null);
+      SharedPreferences.setMockInitialValues({
+        'enabled_currencies_biz_${_owner.id}_$_branch': ['SAR'], 'wallet_currency': 'SAR', 'locale': _shotLang, 'app_locale': _shotLang, 'language': _shotLang,
+      });
       await _select(ledger: true);
       await BranchScope.load();
       await lab.rememberAccess();
-      await AppLocalizations.preload('ar');
+      if (personal) (lab.container.read(authProvider.notifier) as _SignedIn).setUser(_owner.copyWith(preferredUsageMode: 'personal'));
+      await AppLocalizations.preload(_shotLang);
+      AppLocalizations.setStaticLanguage(_shotLang);
+      setCurrentLocale(_shotLang);
       for (final f in jsonDecode(await rootBundle.loadString('FontManifest.json')) as List) {
         final loader = FontLoader('${f['family']}');
         for (final a in f['fonts'] as List) {
@@ -1363,13 +1395,39 @@ void main() {
         }
         await loader.load();
       }
-      for (final (name, price, stock) in [('زعفران 5 جرام', 120.0, 12), ('هيل أخضر 250 جرام', 35.0, 40), ('تمر سكري 1 كيلو', 65.0, 30), ('قهوة عربية 500 جرام', 45.0, 50)]) {
-        await lab.container.read(inventoryApiProvider).createProduct({'name': name, 'unit': 'قطعة', 'price': price, 'stock': stock});
+      if (personal) return;
+      Future<Object?> seed(String method, String path, [Map<String, dynamic>? body]) async {
+        final r = await BusinessDeviceRouter.handle(lab.container.read, method: method, path: path, body: body);
+        if (r['success'] != true) debugPrint('seed $path: $r');
+        return r['data'];
       }
+
+      for (final (name, price, stock) in [
+        (d('زعفران 5 جرام', 'Saffron 5 g'), 120.0, 12), (d('هيل أخضر 250 جرام', 'Green cardamom 250 g'), 35.0, 40),
+        (d('تمر سكري 1 كيلو', 'Sukkari dates 1 kg'), 65.0, 30), (coffee, 45.0, 50),
+      ]) {
+        await seed('POST', '/products', {'name': name, 'unit': d('قطعة', 'Piece'), 'price': price, 'stock': stock});
+      }
+      await seed('POST', '/customers', {'name': customer});
+      await seed('POST', '/suppliers', {'name': supplier});
+      await seed('POST', '/banking/accounts', {'bank_name': d('مصرف الراجحي', 'Al Rajhi Bank'), 'currency': 'SAR', 'balance': '12500', 'account_number': '1020'});
+      final banks = await seed('GET', '/banking/accounts') as List? ?? const [];
+      final products = await seed('GET', '/products') as List? ?? const [];
+      final people = await seed('GET', '/customers') as List? ?? const [];
+      final sellers = await seed('GET', '/suppliers') as List? ?? const [];
+      if (banks.isEmpty || products.isEmpty || people.isEmpty) return;
+      final bank = banks.where((b) => '${b['bank_name']}'.contains(d('الراجحي', 'Rajhi'))).firstOrNull ?? banks.first;
+      Map<String, dynamic> line(int i, num q) => {'product_id': products[i]['id'], 'description': products[i]['name'], 'quantity': q, 'unit_price': products[i]['price'] ?? 45};
+      await seed('POST', '/invoices/issue-sale', {'customer_id': people.first['id'], 'currency': 'SAR', 'items': [line(0, 2), line(1, 3)],
+        'payments': [{'bank_account_id': bank['id'], 'amount': 100, 'currency': 'SAR'}], 'idempotency_key': const Uuid().v4()});
+      await seed('POST', '/invoices/issue-purchase', {'supplier_id': sellers.first['id'], 'currency': 'SAR', 'items': [line(2, 5)],
+        'payments': [{'bank_account_id': bank['id'], 'amount': 50, 'currency': 'SAR'}], 'idempotency_key': const Uuid().v4()});
     });
+    lab.connectivity.debugSetOnline(true);      // no «offline» mark in the pictures
     AppColors.setLightMode(true);
     addTearDown(() => AppColors.setLightMode(false));
-    tester.view.physicalSize = const Size(1280, 900);
+    final page = desk ? const Size(1280, 900) : const Size(372, 760);
+    tester.view.physicalSize = page;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -1378,24 +1436,19 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(paths, null));
     final router = lab.container.read(goRouterProvider);
     final shot = GlobalKey();
-    await tester.pumpWidget(RepaintBoundary(
-      key: shot,
-      child: UncontrolledProviderScope(
-        container: lab.container,
-        child: MaterialApp.router(
-          debugShowCheckedModeBanner: false,
-          routerConfig: router,
-          theme: AppTheme.lightTheme,
-          locale: const Locale('ar'),
-          supportedLocales: AppLocalizations.supportedLocales,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-        ),
-      ),
-    ));
-    Future<void> settle() async {
-      for (var i = 0; i < 30; i++) {
+    Widget frame(Widget app) => RepaintBoundary(key: shot, child: UncontrolledProviderScope(container: lab.container, child: app));
+    await tester.pumpWidget(frame(MaterialApp.router(
+      debugShowCheckedModeBanner: false,
+      routerConfig: router,
+      theme: AppTheme.lightTheme,
+      locale: const Locale(_shotLang),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+    )));
+    Future<void> settle([int rounds = 22]) async {
+      for (var i = 0; i < rounds; i++) {
         await tester.pump(const Duration(milliseconds: 60));
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 8)));
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 6)));
       }
       Object? e;
       while ((e = tester.takeException()) != null) {
@@ -1403,82 +1456,308 @@ void main() {
       }
     }
 
+    final words = await AppLocalizations.delegate.load(const Locale(_shotLang));
     final out = Directory(_shots)..createSync(recursive: true);
-    for (final (id, route, ar, en) in _deskPages) {
-      // The first page is taller: the whole side menu shows on it.
-      tester.view.physicalSize = Size(1280, id == 'home' ? 1060 : 900);
-      AppColors.setLightMode(true);
-      router.go(route);
-      await settle();
-      if (id == 'settings') {
-        await tester.ensureVisible(find.text('التفضيلات').first);
-        await settle();
-      }
-      final spots = <String, List<int>>{};
-      void add(String? raw, RenderBox box) {
+    Future<void> take(String id, String ar, String english) async {
+      // No notice of a server that is not there in the tests.
+      tester.stateList<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)).forEach((m) => m.removeCurrentSnackBar());
+      await tester.pump();
+      final screen = Offset.zero & tester.view.physicalSize;
+      final view = Rect.fromLTWH(0, 0, desk && id != 'home' ? 1030 : screen.width, screen.height);
+      // Every word in the page's own order: the two languages build the same
+      // page, so the same place in the list is the same button.
+      final spots = <Object?>[];
+      void add(Element e, String? raw, RenderBox? box) {
         final label = (raw ?? '').replaceAll('*', '').trim();
-        if (label.isEmpty || label.length > 46 || RegExp(r'^[\d.,\s]+$').hasMatch(label) || spots.containsKey(label)) return;
-        final o = box.localToGlobal(Offset.zero);
-        final r = (o & box.size).intersect(Rect.fromLTWH(0, 0, id == 'home' ? 1280 : 1030, tester.view.physicalSize.height));
-        if (r.width < 8 || r.height < 8 || r.height < box.size.height * .7) return;
-        spots[label] = [r.left.round(), r.top.round(), r.width.round(), r.height.round()];
+        var ok = box != null && box.hasSize && label.isNotEmpty && label.length <= 60 && !RegExp(r'^[\d.,:%/\s-]+$').hasMatch(label);
+        Rect? r;
+        if (ok) {
+          final whole = box.localToGlobal(Offset.zero) & box.size;
+          r = whole.intersect(view);
+          ok = r.width >= 8 && r.height >= 8 && r.height >= whole.height * .7;
+        }
+        spots.add(ok ? [label, r!.left.round(), r.top.round(), r.width.round(), r.height.round()] : null);
       }
 
-      for (final e in find.byType(Text).hitTestable().evaluate()) {
+      bool shown(Element e) => find.byElementPredicate((x) => x == e).hitTestable().evaluate().isNotEmpty;
+      for (final e in find.byType(Text).evaluate()) {
         // The whole button around the words; words alone are not a button.
         RenderBox? box;
-        e.visitAncestorElements((a) {
-          final r = a.renderObject;
-          if (r is! RenderBox || !r.hasSize || r.size.width > 1010 || r.size.height > 190) return false;
-          if (a.widget is InkWell || a.widget is GestureDetector || a.widget is ButtonStyleButton) box = r;
-          return true;
-        });
-        if (box != null) add((e.widget as Text).data, box!);
+        if (shown(e)) {
+          e.visitAncestorElements((a) {
+            final r = a.renderObject;
+            if (r is! RenderBox || !r.hasSize || r.size.width > (desk ? 1010 : 371) || r.size.height > 190) return false;
+            if (a.widget is InkWell || a.widget is GestureDetector || a.widget is ButtonStyleButton) box = r;
+            return true;
+          });
+        }
+        add(e, (e.widget as Text).data, box);
       }
-      for (final e in find.byType(TextField).hitTestable().evaluate()) {
+      for (final e in find.byType(TextField).evaluate()) {
         final d = (e.widget as TextField).decoration;
-        add(d?.labelText ?? d?.hintText, e.renderObject! as RenderBox);
+        add(e, d?.labelText ?? d?.hintText, shown(e) ? e.renderObject as RenderBox? : null);
       }
-      for (final e in find.byType(IconButton).hitTestable().evaluate()) {
-        add((e.widget as IconButton).tooltip, e.renderObject! as RenderBox);
+      for (final e in find.byWidgetPredicate((w) => w is Tooltip || w is IconButton).evaluate()) {
+        final w = e.widget;
+        add(e, w is Tooltip ? w.message : (w as IconButton).tooltip, shown(e) ? e.renderObject as RenderBox? : null);
       }
       await tester.runAsync(() async {
-        final h = tester.view.physicalSize.height.round();
-        final img = await (shot.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: 1.25);
+        final img = await (shot.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: desk ? 1.25 : 2);
         final png = await img.toByteData(format: ui.ImageByteFormat.png);
         File('${out.path}/$id.png').writeAsBytesSync(png!.buffer.asUint8List());
-        File('${out.path}/$id.json').writeAsStringSync(jsonEncode({'ar': ar, 'en': en, 'w': 1280, 'h': h, 'spots': spots}));
+        File('${out.path}/$id.json').writeAsStringSync(jsonEncode({'ar': ar, 'en': english, 'w': screen.width.round(), 'h': screen.height.round(), 'spots': spots}));
       });
-      debugPrint('shot $id: ${router.routerDelegate.currentConfiguration.uri} · ${spots.length}');
+      debugPrint('shot $id: ${router.routerDelegate.currentConfiguration.uri} · ${spots.nonNulls.length}/${spots.length}');
     }
-    // Where the merchant writes the marketer's code on a computer.
-    tester.view.physicalSize = const Size(1280, 900);
-    final pay = GlobalKey();
-    await tester.pumpWidget(RepaintBoundary(
-      key: pay,
-      child: UncontrolledProviderScope(
-        container: lab.container,
-        child: MaterialApp(
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.lightTheme,
-          locale: const Locale('ar'),
-          supportedLocales: AppLocalizations.supportedLocales,
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          home: const DesktopSubscribePage(plan: {'price': 120, 'currency': 'USD', 'duration_days': 365, 'name_ar': 'اشتراك التاجر'}),
-        ),
-      ),
-    ));
-    await settle();
-    await tester.runAsync(() async {
-      final img = await (pay.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: 1.25);
-      File('${out.path}/pay_pc.png').writeAsBytesSync((await img.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
-    });
+
+    for (final (id, route, ar, english, steps) in desk ? [for (final p in _deskPages) (p.$1, p.$2, p.$3, p.$4, const <String>[])] : (personal ? _personalPages : _phonePages)) {
+      if (_shotOnly.isNotEmpty && !_shotOnly.split(',').contains(id)) continue;
+      // The first page of the computer is taller: the whole side menu shows.
+      tester.view.physicalSize = desk && id == 'home' ? const Size(1280, 1060) : page;
+      AppColors.setLightMode(true);
+      if (steps.isNotEmpty || id == 'home') {   // the page opens fresh, not where the last picture left it
+        router.go(personal ? '/personal/categories' : '/business/workspace');
+        await settle(5);
+      }
+      router.go(route);
+      await settle();
+      var reached = true;
+      for (final step in steps) {
+        final (kind, value) = (step.split(':').first, step.substring(step.indexOf(':') + 1));
+        final target = switch (kind) {
+          'customer' => find.text(customer), 'supplier' => find.text(supplier), 'product' => find.text(coffee),
+          'text' => find.text(value.split('|')[en ? 1 : 0]),
+          'l' => find.text(words.translate(value)), 'icon' => find.byIcon(value == 'add' ? Icons.add : Icons.more_vert),
+          'has' => find.textContaining(value.split('|')[en ? 1 : 0]),
+          'key' => find.byKey(ValueKey(value)), 'tip' => find.byTooltip(value.split('|')[en ? 1 : 0]),
+          _ => find.byType(Drawer),
+        };
+        // Further down a long page: it is built only when scrolled to.
+        for (var i = 0; i < 6 && kind != 'drawer' && target.evaluate().isEmpty; i++) {
+          final page = tester.stateList<ScrollableState>(find.byType(Scrollable)).where((s) => s.axisDirection == AxisDirection.down &&
+              s.position.hasContentDimensions && s.position.maxScrollExtent - s.position.pixels > 1 && find.byWidget(s.widget).hitTestable().evaluate().isNotEmpty).lastOrNull;
+          if (page == null) break;
+          page.position.jumpTo((page.position.pixels + 300).clamp(0, page.position.maxScrollExtent));
+          await settle(4);
+        }
+        if (kind == 'drawer') {
+          tester.stateList<ScaffoldState>(find.byType(Scaffold)).where((s) => s.hasDrawer || s.hasEndDrawer).forEach((s) => s.hasDrawer ? s.openDrawer() : s.openEndDrawer());
+        } else if (target.evaluate().isEmpty) {
+          debugPrint('shot $id: nothing for $step');
+          reached = false;
+          break;
+        } else {
+          await tester.ensureVisible(target.first);
+          await settle(4);
+          await tester.tap(target.first, warnIfMissed: false);
+        }
+        await settle(14);
+      }
+      if (!reached) continue;
+      if (router.routerDelegate.currentConfiguration.uri.path != Uri.parse(route).path && steps.isEmpty) {
+        debugPrint('shot $id: the app went elsewhere');
+        continue;
+      }
+      if (desk && id == 'settings') {
+        await tester.ensureVisible(find.text(d('التفضيلات', 'Preferences')).first);
+        await settle();
+      }
+      await take(id, ar, english);
+      // A long page goes on in further pictures, each a screen lower.
+      for (var part = 2; part <= 5; part++) {
+        ScrollPosition? long;
+        for (final s in tester.stateList<ScrollableState>(find.byType(Scrollable))) {
+          if (s.axisDirection != AxisDirection.down || !s.position.hasContentDimensions || s.position.viewportDimension < page.height * .4) continue;
+          if (s.position.maxScrollExtent - s.position.pixels > 60 && find.byWidget(s.widget).hitTestable().evaluate().isNotEmpty) long = s.position;
+        }
+        if (long == null) break;
+        long.jumpTo((long.pixels + long.viewportDimension * .8).clamp(0, long.maxScrollExtent));
+        await settle(6);
+        await take('${id}_$part', ar, english);
+      }
+      // A sheet or a dialog left open closes before the next page.
+      for (var i = 0; i < 4 && steps.isNotEmpty; i++) {
+        final nav = tester.stateList<NavigatorState>(find.byType(Navigator)).where((n) => n.canPop()).lastOrNull;
+        if (nav == null) break;
+        nav.pop();
+        await settle(6);
+      }
+    }
+    if (desk && !en && _shotOnly.isEmpty) {
+      // Where the merchant writes the marketer's code on a computer.
+      tester.view.physicalSize = page;
+      await tester.pumpWidget(frame(MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.lightTheme,
+        locale: const Locale(_shotLang),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: const DesktopSubscribePage(plan: {'price': 120, 'currency': 'USD', 'duration_days': 365, 'name_ar': 'اشتراك التاجر'}),
+      )));
+      await settle();
+      await tester.runAsync(() async {
+        final img = await (shot.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: 1.25);
+        File('${out.path}/pay_pc.png').writeAsBytesSync((await img.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
+      });
+    }
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 10));
-  }, skip: _shots.isEmpty || !_enabled);
+  }, skip: _shots.isEmpty || !_enabled, timeout: const Timeout(Duration(minutes: 12)));
+}
+
+/// The personal section's book for the pictures: an ordinary month.
+class _PersonalBook extends PersonalFinanceService {
+  _PersonalBook(this.en) : super();
+  final bool en;
+  String d(String ar, String english) => en ? english : ar;
+  DateTime day(int ago) => DateTime.now().subtract(Duration(days: ago));
+
+  @override
+  Future<List<PersonalBankAccount>> getBankAccounts() async => [
+        PersonalBankAccount(id: 'a1', bankName: d('مصرف الراجحي', 'Al Rajhi Bank'), balance: 5200, currency: 'SAR'),
+        PersonalBankAccount(id: 'a2', bankName: d('كاش', 'Cash'), balance: 640, currency: 'SAR'),
+      ];
+  @override
+  Future<List<PersonalTransaction>> getTransactions({String? accountId, int month = 0, int year = 0}) async => [
+        PersonalTransaction(id: 't1', type: 'income', amount: 8000, category: 'salary', description: d('راتب الشهر', 'Monthly salary'), date: day(6), accountId: 'a1'),
+        PersonalTransaction(id: 't2', type: 'expense', amount: 85, category: 'food', description: d('عشاء', 'Dinner'), date: day(1), accountId: 'a2'),
+        PersonalTransaction(id: 't3', type: 'expense', amount: 230, category: 'bills', description: d('فاتورة الكهرباء', 'Electricity bill'), date: day(3), accountId: 'a1'),
+      ];
+  @override
+  Future<List<PersonalTransaction>> getBankTransactions(String accountId) async => [for (final t in await getTransactions()) if (t.accountId == accountId) t];
+  @override
+  Future<List<SavingsGoal>> getSavingsGoals() async => [SavingsGoal(id: 'g1', name: d('سفر العائلة', 'Family trip'), targetAmount: 10000, currentAmount: 3500)];
+  @override
+  Future<List<PersonalDebt>> getDebts() async => [
+        PersonalDebt(id: 'd1', type: 'receivable', personName: d('خالد', 'Khaled'), amount: 1000, paid: 350, dueDate: day(-12)),
+        PersonalDebt(id: 'd2', type: 'payable', personName: d('سامي', 'Sami'), amount: 400, dueDate: day(-20)),
+      ];
+  @override
+  Future<List<PersonalDebtPayment>> getDebtPayments(String debtId) async => [];
+  @override
+  Future<List<ExchangeRate>> getExchangeRates() async => [];
+  @override
+  Future<List<PersonalBudget>> getAllBudgets() async => [
+        PersonalBudget(id: 'b1', name: d('ميزانية الشهر', 'Monthly budget'), totalAmount: 4000, totalSpent: 1250, startDate: day(8), endDate: day(-22), categories: [
+          BudgetCategory(id: 'c1', budgetId: 'b1', name: d('طعام', 'Food'), type: 'expense', allocatedAmount: 1500, spentAmount: 600),
+        ]),
+      ];
+  @override
+  Future<List<PersonalBudget>> getBudgets(int month, int year) => getAllBudgets();
+  @override
+  Future<List<RecurringTransaction>> getRecurring() async =>
+      [RecurringTransaction(id: 'r1', name: d('إيجار الشقة', 'Flat rent'), type: 'expense', amount: 1800, category: d('سكن', 'Housing'), nextDate: day(-9), bankAccountId: 'a1')];
+  @override
+  Future<List<RecurringTransaction>> getActiveRecurring() => getRecurring();
+  @override
+  Future<List<RecurringTransaction>> processDueRecurring({CurrencyEngine? currencyEngine}) async => [];
 }
 
 const _shots = String.fromEnvironment('SARA_SHOTS');
+const _shotLang = String.fromEnvironment('SARA_LANG', defaultValue: 'ar');
+const _shotDevice = String.fromEnvironment('SARA_DEVICE', defaultValue: 'desk');
+const _shotOnly = String.fromEnvironment('SARA_ONLY');
+
+/// (id, route, title, title, steps to open what is not a page of its own)
+const _phonePages = <(String, String, String, String, List<String>)>[
+  ('home', '/dashboard', 'الرئيسية', 'Home', []),
+  ('menu', '/dashboard', 'القائمة الجانبية', 'Side menu', ['drawer:']),
+  ('sale', '/sales/add', 'فاتورة بيع', 'Sale invoice', []),
+  ('sale_customer', '/sales/add', 'اختيار العميل في فاتورة البيع', 'Choosing the customer', ['l:saleCashCustomer']),
+  ('pay_kind', '/sales/add', 'اختيار طريقة الدفع', 'Choosing the payment method', ['l:salePaidFull']),
+  ('sale_products', '/sales/add', 'اختيار منتجات البيع', 'Choosing the products', ['l:saleAddProducts']),
+  ('purchase', '/purchases/add', 'فاتورة شراء', 'Purchase invoice', []),
+  ('invoices', '/invoices', 'الفواتير', 'Invoices', []),
+  ('invoice_view', '/invoices', 'عرض الفاتورة', 'The invoice', ['has:INV-|INV-']),
+  ('invoice_design', '/invoices/design', 'تصميم الفواتير', 'Invoice design', []),
+  ('invoice_design_edit', '/invoices/design/edit', 'تعديل قالب الفاتورة', 'Editing the invoice template', []),
+  ('returns', '/returns', 'المرتجعات', 'Returns', []),
+  ('recon_start', '/reconciliation/bank', 'بدء مطابقة حساب', 'Starting a reconciliation', ['l:reconStartRecon']),
+  ('contact', '/dashboard', 'تواصل معنا', 'Contact us', ['drawer:', 'l:contactSupportTitle']),
+  ('return_new', '/returns/add?kind=sale_return', 'مرتجع جديد', 'A new return', []),
+  ('inventory', '/inventory', 'المخزون', 'Inventory', []),
+  ('product_add', '/inventory/product/edit', 'إضافة منتج', 'Add a product', []),
+  ('product', '/inventory', 'صفحة المنتج', 'The product page', ['product:']),
+  ('inventory_settings', '/inventory/settings', 'إعدادات المخزن', 'Stock settings', []),
+  ('categories', '/inventory/categories', 'تصنيفات المنتجات', 'Product categories', []),
+  ('falcon', '/inventory/falcon', 'الصقر — تحليل المخزون', 'Falcon — stock analysis', []),
+  ('smart_import', '/data-import/smart-import', 'الاستيراد الذكي', 'Smart import', []),
+  ('customers', '/customers', 'العملاء', 'Customers', []),
+  ('customer', '/customers', 'صفحة العميل', 'The customer page', ['customer:']),
+  ('customer_add', '/customers', 'إضافة عميل', 'Add a customer', ['icon:add']),
+  ('supplier_add', '/suppliers', 'إضافة مورد', 'Add a supplier', ['icon:add']),
+  ('suppliers', '/suppliers', 'الموردين', 'Suppliers', []),
+  ('supplier', '/suppliers', 'صفحة المورد', 'The supplier page', ['supplier:']),
+  ('debts', '/debts', 'الديون', 'Debts', []),
+  ('debts_customers', '/debts/customers', 'ديون العملاء', 'Customers\' debts', []),
+  ('debts_customer', '/debts/customers', 'ديون عميل', 'One customer\'s debts', ['customer:']),
+  ('debts_individual', '/debts/customers', 'الديون المنفردة للعميل', 'The customer\'s single debts', ['customer:', 'l:debtIndividualRow']),
+  ('debts_groups', '/debts/customers', 'مجموعات ديون العميل', 'The customer\'s debt sections', ['customer:', 'l:debtGroupsRow']),
+  ('debt_invoice', '/debts/customers', 'تفاصيل الدين', 'Debt details', ['customer:', 'l:debtIndividualRow', 'has:INV-|INV-']),
+  ('collect', '/debts/customers', 'تحصيل من العميل', 'Collect from the customer', ['customer:', 'l:debtIndividualRow', 'has:INV-|INV-', 'l:debtCollectCustomer']),
+  ('debts_suppliers', '/debts/suppliers', 'ديون الموردين', 'Suppliers\' debts', []),
+  ('banks', '/banks', 'البنوك', 'Banks', []),
+  ('bank_page', '/banks', 'صفحة البنك', 'The bank page', ['has:الراجحي|Rajhi']),
+  ('bank_add', '/banks', 'إضافة بنك', 'Add a bank', ['l:addBank']),
+  ('exchange', '/banks', 'المصارفة بين الحسابات', 'Move between accounts', ['l:muzarfa']),
+  ('income_expense', '/business/income-expense', 'المصروف/المدخول', 'Income and expenses', []),
+  ('income_add', '/business/income-expense', 'إضافة دخل', 'Add income', ['l:bizAddIncome']),
+  ('expense_add', '/business/income-expense', 'سحب مصروف', 'Record an expense', ['l:bizWithdrawExpense']),
+  ('transactions', '/business/transactions', 'المعاملات', 'Transactions', []),
+  ('reconciliation', '/reconciliation', 'المطابقة', 'Reconciliation', []),
+  ('recon_bank', '/reconciliation/bank', 'مطابقة البنوك والكاش', 'Reconciling banks and cash', []),
+  ('recon_inventory', '/reconciliation/inventory', 'مطابقة المخزون', 'Reconciling the stock', []),
+  ('recon_archive', '/reconciliation/archive', 'المطابقات السابقة', 'Earlier reconciliations', []),
+  ('reports', '/reports', 'التقارير', 'Reports', []),
+  ('report_sales', '/reports/view?kind=sales', 'تقرير المبيعات والمشتريات', 'Sales and purchases report', []),
+  ('report_money', '/reports/view?kind=money', 'تقرير حركة الأموال', 'Money report', []),
+  ('report_inventory', '/reports/view?kind=inventory', 'تقرير المخزون', 'Stock report', []),
+  ('report_debts', '/reports/view?kind=debts', 'تقرير الديون', 'Debts report', []),
+  ('employees', '/employees', 'الموظفون', 'Employees', []),
+  ('employee_add', '/employees/add', 'إضافة موظف', 'Add an employee', []),
+  ('branches', '/branches', 'إدارة الفروع', 'Branches', []),
+  ('branch_transfers', '/branches/transfers', 'التحويل بين الفروع', 'Transfers between branches', []),
+  ('backup', '/business/backup', 'النسخ الاحتياطي', 'Backup', []),
+  ('settings', '/business/profile', 'الملف الشخصي', 'Profile', []),
+  ('settings_prefs', '/business/profile', 'الملف الشخصي — التفضيلات', 'Profile — preferences', ['key:profile-fold-preferences']),
+  ('settings_security', '/business/profile', 'الملف الشخصي — الأمان والخصوصية', 'Profile — security and privacy', ['key:profile-fold-security']),
+  ('settings_backup', '/business/profile', 'الملف الشخصي — النسخ الاحتياطي', 'Profile — backup', ['key:profile-fold-backup']),
+  ('customize', '/business/workspace', 'تخصيص قسم الأعمال', 'Customise Business', []),
+  ('sessions', '/sessions', 'الأجهزة المسجلة', 'Signed-in devices', []),
+  ('change_phone', '/security/change-phone', 'تغيير رقم الهاتف', 'Change the phone number', []),
+  ('notifications', '/notifications', 'الإشعارات', 'Notifications', []),
+  ('suggestions', '/suggestions', 'اقتراحات والتطوير', 'Suggestions', []),
+];
+const _personalPages = <(String, String, String, String, List<String>)>[
+  ('p_home', '/personal', 'الرئيسية', 'Home', []),
+  ('p_menu', '/personal', 'القائمة الجانبية', 'Side menu', ['drawer:']),
+  ('p_income', '/personal', 'إضافة دخل', 'Add income', ['l:homeServiceAddIncome']),
+  ('p_expense', '/personal', 'سحب مصروف', 'Record an expense', ['l:homeServiceAddExpense']),
+  ('p_transactions', '/personal/transactions', 'المعاملات', 'Transactions', []),
+  ('p_recurring', '/personal/recurring', 'المعاملات المتكررة', 'Recurring entries', []),
+  ('p_recurring_add', '/personal/recurring/add', 'معاملة متكررة جديدة', 'A new recurring entry', []),
+  ('p_banks', '/personal/banks', 'البنوك', 'Banks', []),
+  ('p_bank_add', '/personal/banks', 'إضافة بنك', 'Add a bank', ['l:addBank']),
+  ('p_exchange', '/personal/transfer', 'المصارفة بين الحسابات', 'Move between accounts', []),
+  ('p_statement', '/personal/bank-statement', 'كشف الحساب', 'Account statement', []),
+  ('p_debts', '/personal/debts', 'الديون', 'Debts', []),
+  ('p_debt_add', '/personal/debts', 'إضافة دين جديد', 'Add a debt', ['l:addNewDebt']),
+  ('p_goals', '/personal/savings', 'الأهداف', 'Goals', []),
+  ('p_goal_add', '/personal/savings', 'هدف ادخار جديد', 'A new saving goal', ['l:newSavingsGoal']),
+  ('p_goal', '/personal/savings-detail/g1', 'تفاصيل الهدف', 'The goal', []),
+  ('p_budget', '/personal/budget', 'الميزانية', 'Budget', []),
+  ('p_budget_new', '/personal/budget/add', 'إنشاء ميزانية جديدة', 'Create a budget', []),
+  ('p_reports', '/personal/reports', 'التقارير', 'Reports', []),
+  ('p_report', '/personal/reports/view?kind=overview', 'التقرير الشامل', 'The full report', []),
+  ('p_categories', '/personal/categories', 'التصنيفات', 'Categories', []),
+  ('p_merchants', '/personal/merchant-accounts', 'حساباتي مع التجار', 'My accounts with merchants', []),
+  ('p_receipts', '/personal/receipt-design', 'تخصيص التقارير والفواتير', 'Reports and receipts design', []),
+  ('p_backup', '/personal/backup', 'النسخ الاحتياطي', 'Backup', []),
+  ('p_settings', '/profile', 'الملف الشخصي', 'Profile', []),
+  ('p_settings_prefs', '/profile', 'الملف الشخصي — التفضيلات', 'Profile — preferences', ['key:profile-fold-preferences']),
+  ('p_settings_security', '/profile', 'الملف الشخصي — الأمان والخصوصية', 'Profile — security and privacy', ['key:profile-fold-security']),
+  ('p_settings_backup', '/profile', 'الملف الشخصي — النسخ الاحتياطي', 'Profile — backup', ['key:profile-fold-backup']),
+];
 const _deskPages = [
   ('home', RouteNames.dashboard, 'الرئيسية', 'Home'),
   ('sale', RouteNames.salesAdd, 'فاتورة بيع', 'Sale invoice'),

@@ -1355,7 +1355,7 @@ class RefSectionHeader extends StatelessWidget {
                     ),
                     const SizedBox(width: 3),
                     const Icon(
-                      Icons.chevron_left_rounded,
+                      Icons.chevron_right_rounded,
                       size: 18,
                       color: AppColors.primary,
                     ),

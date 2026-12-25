@@ -886,8 +886,8 @@ class _PeriodBar extends StatelessWidget {
             color: AppColors.surfaceVariant,
             borderRadius: BorderRadius.circular(16)),
         child: Row(children: [
-          // RTL: the start-side arrow goes back in time.
-          arrow(Icons.chevron_right, onPrev),
+          // The start-side arrow goes back in time (the icons turn with the language).
+          arrow(Icons.chevron_left, onPrev),
           Expanded(
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               const Icon(Icons.calendar_month_rounded,
@@ -905,7 +905,7 @@ class _PeriodBar extends StatelessWidget {
               ),
             ]),
           ),
-          arrow(Icons.chevron_left, onNext),
+          arrow(Icons.chevron_right, onNext),
         ]),
       ),
     );

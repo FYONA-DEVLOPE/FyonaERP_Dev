@@ -21,9 +21,9 @@ void main() {
     }
   });
 
-  test('Sara confirmation keeps dialog, scope and signed token without sensitive auth', () {
+  test('Sara confirmation keeps scope and signed token without sensitive auth', () {
     final source = File('lib/shared/widgets/sara_chat_page.dart').readAsStringSync();
-    final confirm = source.split('final approved = await showDialog<bool>').last.split('final envelope = result.data').first;
+    final confirm = source.split('final approved = await _askFor(id)').last.split('final envelope = result.data').first;
     expect(confirm, contains('approved != true'));
     expect(confirm, contains('BranchScope.token != scope || BranchScope.readOnly'));
     expect(confirm, contains("network.post('/business-sara/execute', data: {'token': params['token']})"));

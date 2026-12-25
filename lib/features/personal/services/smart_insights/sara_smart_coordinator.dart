@@ -15,6 +15,7 @@ import 'sara_insight_engine.dart';
 import 'sara_notice_composer.dart';
 import 'sara_smart_scheduler.dart';
 import 'sara_smart_settings.dart';
+import 'sara_urgent.dart';
 import 'sara_voice.dart';
 
 // ─────────────────────────────────────────────────────────────
@@ -78,6 +79,9 @@ class SaraSmartCoordinator {
   /// everything already there is history, never "just added").
   Set<String>? _knownTxIds;
   Set<String> _knownOverKeys = {};
+  Set<String> _knownNearKeys = {};
+  /// The bill the balance could not cover at the last look.
+  String? _knownRiskId;
   /// Accounts that had money (balance above zero) at the last look.
   Set<String>? _knownPositiveIds;
   DateTime? _lastNewSpendAt;
@@ -100,6 +104,8 @@ class SaraSmartCoordinator {
   void onUserChanged() {
     _knownTxIds = null;
     _knownOverKeys = {};
+    _knownNearKeys = {};
+    _knownRiskId = null;
     _knownPositiveIds = null;
     _lastNewSpend = null;
     _lastNewSpendAt = null;
@@ -262,7 +268,14 @@ class SaraSmartCoordinator {
       money: _money,
       voice: _voice(uid),
     );
-    await SaraSmartScheduler.apply(slots);
+    await SaraSmartScheduler.apply(slots,
+        urgent: SaraUrgent.plan(
+          input: input,
+          now: now,
+          minutesOfDay: settings.minutes ?? analysis.peakHour * 60,
+          voice: _voice(uid),
+          money: _money,
+        ));
     cooldown = SaraDailyPlanner.reserve(cooldown, slots,
         now: now, lastFiredDay: lastFired);
     await SaraSmartScheduler.saveCooldown(cooldown);
@@ -290,6 +303,12 @@ class SaraSmartCoordinator {
     final knownOver = _knownOverKeys;
     _knownTxIds = ids;
     _knownOverKeys = overKeys;
+    final near = analysis.budgetAlerts.where((a) => a.level == BudgetAlertLevel.nearing).toList();
+    final newlyNear = near.where((a) => !_knownNearKeys.contains(a.key)).toList();
+    _knownNearKeys = near.map((a) => a.key).toSet();
+    final riskId = analysis.billRisk?.obligation.id;
+    final riskIsNew = riskId != null && riskId != _knownRiskId;
+    _knownRiskId = riskId;
     final hadMoney = _knownPositiveIds;
     _knownPositiveIds = SaraInsightEngine.withMoney(input);
     if (known == null) return cooldown; // first look: all of it is history
@@ -318,6 +337,14 @@ class SaraSmartCoordinator {
       _lastNewSpend = fresh.first;
       _lastNewSpendAt = now;
     }
+    // Money that just came in: his share first, while it is still there.
+    final income = input.transactions
+        .where((t) => !known.contains(t.id) && t.isIncome && _isFresh(t, now))
+        .toList()
+      ..sort((a, b) => b.amount.compareTo(a.amount));
+    if (fresh.isEmpty && income.isNotEmpty) {
+      return await _urgentNow(income.first, input, analysis, now, cooldown) ?? cooldown;
+    }
     // Budgets re-aggregate a moment after the expense lands: a budget
     // that turns "over" within 2 minutes of a new expense still counts.
     final recent = _lastNewSpend;
@@ -327,21 +354,45 @@ class SaraSmartCoordinator {
       return cooldown;
     }
     final newlyOver = over.where((a) => !knownOver.contains(a.key)).toList();
-    if (fresh.isEmpty && newlyOver.isEmpty) return cooldown;
+    if (fresh.isEmpty && newlyOver.isEmpty && newlyNear.isEmpty && !riskIsNew) return cooldown;
 
     final alert = SaraInsightEngine.detectInstant(
       input: input,
       tx: fresh.isNotEmpty ? fresh.first : recent,
       newlyOverBudgets: newlyOver,
     );
-    if (alert == null) return cooldown;
-    // A big-expense alert is only for the expense that was JUST added.
-    if (alert.kind == 'bigExpense' && fresh.isEmpty) return cooldown;
-
-    final shown = await _instantNotice(alert, input, now, cooldown);
+    // An expense that eats a coming bill's money, or a budget about to end,
+    // is told before «is this figure right?».
+    Map<String, SaraCooldownEntry>? shown;
+    if (alert == null || alert.kind == 'bigExpense') {
+      shown = await _urgentNow(fresh.isNotEmpty ? fresh.first : recent, input, analysis, now, cooldown,
+          riskIsNew: riskIsNew, newlyNear: newlyNear);
+    }
+    if (shown == null) {
+      if (alert == null) return cooldown;
+      // A big-expense alert is only for the expense that was JUST added.
+      if (alert.kind == 'bigExpense' && fresh.isEmpty) return cooldown;
+      shown = await _instantNotice(alert, input, now, cooldown);
+    }
     if (shown == null) return cooldown;
     _lastNewSpend = null; // one heads-up per expense
     return shown;
+  }
+
+  Future<Map<String, SaraCooldownEntry>?> _urgentNow(
+    InsightTx tx,
+    SaraInsightInput input,
+    SaraAnalysis analysis,
+    DateTime now,
+    Map<String, SaraCooldownEntry> cooldown, {
+    bool riskIsNew = false,
+    List<BudgetAlert> newlyNear = const [],
+  }) async {
+    final notice = SaraUrgent.now(
+        input: input, analysis: analysis, tx: tx, riskIsNew: riskIsNew, newlyNear: newlyNear, voice: _voice(_seenUid ?? ''), money: _money);
+    if (notice == null) return null;
+    final key = notice.cooldownKey ?? notice.kind;
+    return _show(notice, 'instant:$key', key, now, cooldown);
   }
 
   /// Shows one instant heads-up (cooldown, tray dedupe and the daily cap
@@ -352,24 +403,33 @@ class SaraSmartCoordinator {
     DateTime now,
     Map<String, SaraCooldownEntry> cooldown,
   ) async {
-    final today = SaraDailyPlanner.dayKey(now);
-    final cdKey = alert.budgetAlert?.key ?? alert.key;
-    if (!SaraDailyPlanner.cooldownAllows(cooldown, cdKey, today)) {
-      return null;
-    }
-    if (!await NotificationService.tryClaimTrayKey('sara:${alert.key}')) {
-      return null;
-    }
-    if (!await SaraSmartScheduler.claimInstantSlot(today)) return null;
     final notice = SaraNoticeComposer.instant(
       alert,
       baseCurrency: input.baseCurrency,
       tr: _voice(_seenUid ?? '').speak(now, _tr),
       money: _money,
     );
-    final shown = await SaraSmartScheduler.showNow(notice, alert.key);
+    return _show(notice, alert.key, alert.budgetAlert?.key ?? alert.key, now, cooldown);
+  }
+
+  Future<Map<String, SaraCooldownEntry>?> _show(
+    SaraNotice notice,
+    String key,
+    String cdKey,
+    DateTime now,
+    Map<String, SaraCooldownEntry> cooldown,
+  ) async {
+    final today = SaraDailyPlanner.dayKey(now);
+    if (!SaraDailyPlanner.cooldownAllows(cooldown, cdKey, today)) {
+      return null;
+    }
+    if (!await NotificationService.tryClaimTrayKey('sara:$key')) {
+      return null;
+    }
+    if (!await SaraSmartScheduler.claimInstantSlot(today)) return null;
+    final shown = await SaraSmartScheduler.showNow(notice, key);
     if (!shown) {
-      await NotificationService.releaseTrayKey('sara:${alert.key}');
+      await NotificationService.releaseTrayKey('sara:$key');
       return null;
     }
     return {

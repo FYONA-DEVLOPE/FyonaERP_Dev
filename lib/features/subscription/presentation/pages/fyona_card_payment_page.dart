@@ -51,6 +51,7 @@ class FyonaCardPaymentScreen extends ConsumerStatefulWidget {
   final String displayCurrency;
   final String stripePlanId;
   final String idemKey;
+  final bool renew;
 
   const FyonaCardPaymentScreen({
     super.key,
@@ -61,6 +62,7 @@ class FyonaCardPaymentScreen extends ConsumerStatefulWidget {
     required this.displayCurrency,
     required this.stripePlanId,
     required this.idemKey,
+    this.renew = false,
   });
 
   /// Opens the screen; resolves to `'fallback'` if PaymentSheet should be
@@ -74,6 +76,7 @@ class FyonaCardPaymentScreen extends ConsumerStatefulWidget {
     required String displayCurrency,
     required String stripePlanId,
     required String idemKey,
+    bool renew = false,
   }) {
     return Navigator.of(context).push<String>(
       MaterialPageRoute(
@@ -85,6 +88,7 @@ class FyonaCardPaymentScreen extends ConsumerStatefulWidget {
           displayCurrency: displayCurrency,
           stripePlanId: stripePlanId,
           idemKey: idemKey,
+          renew: renew,
         ),
       ),
     );
@@ -731,7 +735,7 @@ StripePaymentIntent? createdIntent;
                   Icon(Icons.lock_outline, size: 16),
                   const SizedBox(width: 8),
                   Text(
-                    '${_tr('subPayNow', 'ادفع الآن')} • ${fmtNum(widget.displayAmount)} ${currencySymbol(widget.displayCurrency)}',
+                    '${widget.renew ? _tr('subRenewPayNow', 'تجديد الباقة') : _tr('subPayNow', 'ادفع الآن')} • ${fmtNum(widget.displayAmount)} ${currencySymbol(widget.displayCurrency)}',
                     style: const TextStyle(
                         fontFamily: 'Cairo',
                         fontWeight: FontWeight.bold,

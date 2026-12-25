@@ -7,6 +7,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -117,7 +118,23 @@ Future<void> _shot(WidgetTester t, String name) async {
   });
 }
 
+/// How much a lesson's name was shrunk to stay whole on its line.
+double _scale(WidgetTester t, String tile) {
+  final box = find.descendant(of: find.byKey(ValueKey(tile)), matching: find.byType(OneLineTitle));
+  return t.widget<Text>(find.descendant(of: box, matching: find.byType(Text))).style!.fontSize! / 17;
+}
+
 void main() {
+  setUpAll(() async {
+    final cairo = FontLoader('Cairo');
+    for (final w in ['400', '700', '800', '900']) {
+      final f = File('assets/fonts/Cairo-$w.ttf');
+      if (f.existsSync()) cairo.addFont(Future.value(ByteData.sublistView(f.readAsBytesSync())));
+    }
+    await cairo.load();
+    final icons = File('${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
+    if (icons.existsSync()) await (FontLoader('MaterialIcons')..addFont(Future.value(ByteData.sublistView(icons.readAsBytesSync())))).load();
+  });
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await Prefs.init();
@@ -140,15 +157,20 @@ void main() {
     for (final lang in ['ar', 'en']) {
       final tag = '${s.width.toInt()}-$lang';
       testWidgets('the page: three doors, the phone in two sections, the videos ($tag)', (t) async {
-        _size(t, Size(s.width, 1000));
+        _size(t, Size(s.width, 1600));
         await t.pumpWidget(_app(const TrainingScreen(), lang, lang == 'ar'));
         await _settle(t);
         expect(t.takeException(), isNull);
         final ar = lang == 'ar';
-        expect(find.text(ar ? 'شروحات الجوال' : 'Phone'), findsOneWidget);
-        expect(find.text(ar ? 'شروحات الكمبيوتر' : 'Computer'), findsOneWidget);
+        expect(find.text(ar ? 'تطبيق المستخدمين' : "Users' app"), findsOneWidget);
         expect(find.text(ar ? 'تطبيق المسوقين' : 'Partners app'), findsOneWidget);
-        // The phone opens on the personal section; business is one tap away.
+        // His own app first; the users' lessons are behind their filter.
+        expect(find.text(ar ? 'كيف تقبل طلب التفعيل' : 'Accepting a request'), findsOneWidget);
+        expect(find.byKey(const ValueKey('track-personal')), findsNothing);
+        await t.tap(find.byKey(const ValueKey('group-users')));
+        await _settle(t);
+        await t.tap(find.byKey(const ValueKey('track-personal')));
+        await _settle(t);
         expect(find.text(ar ? 'شرح الديون' : 'Debts'), findsOneWidget);
         await t.tap(find.byKey(const ValueKey('track-business_mobile')));
         await _settle(t);
@@ -161,7 +183,7 @@ void main() {
         // Owner 25-12: a lesson in the list is its name only, on one line; a
         // tap opens it the reels way — upright, full screen, a swipe to the next.
         expect(find.text('كل ما تحتاجه لتشرح الفواتير للتاجر في زيارة واحدة'), findsNothing);
-        final name = find.descendant(of: find.byKey(const ValueKey('video-v1')), matching: find.byType(FittedBox));
+        final name = find.descendant(of: find.byKey(const ValueKey('video-v1')), matching: find.byType(OneLineTitle));
         expect(t.widget<Text>(find.descendant(of: name, matching: find.byType(Text))).maxLines, 1);
         expect(t.getRect(name).right, lessThanOrEqualTo(t.getRect(find.byKey(const ValueKey('video-v1'))).right));
         final made = <_Engine>[];
@@ -170,6 +192,10 @@ void main() {
           return made.last;
         };
         ReelPrefs.reset();
+        _size(t, Size(s.width, 1000));
+        await _settle(t);
+        await t.ensureVisible(find.byKey(const ValueKey('video-v1')));
+        await _settle(t);
         await t.tap(find.byKey(const ValueKey('video-v1')));
         await _settle(t);
         expect(find.byType(TutorialReelsScreen), findsOneWidget);
@@ -177,13 +203,18 @@ void main() {
         made.last.c.add({'t': 'ready', 'dur': 270});
         made.last.c.add({'t': 'state', 's': 1, 'levels': ['hd720']});
         await _settle(t);
-        expect(made.last.sent.any((x) => x.$1 == 'cc'), !ar, reason: 'English app: English captions; Arabic app: none');
+        expect(made.last.sent.where((x) => x.$1 == 'cc').map((x) => x.$2), everyElement(''), reason: 'off until he turns them on');
         await _shot(t, 'tutorials-reel-$tag');
         await t.tap(find.byKey(const ValueKey('reel-more')));
         await _settle(t);
+        expect(find.byKey(const ValueKey('cc-off')), findsNothing);
+        await t.tap(find.byKey(const ValueKey('set-captions')));
+        await _settle(t);
         expect(find.byKey(const ValueKey('cc-off')), findsOneWidget);
+        await t.tap(find.byKey(const ValueKey('set-speed')));
+        await _settle(t);
         expect(find.byKey(const ValueKey('speed-1.5')), findsOneWidget);
-        expect(find.byKey(const ValueKey('quality-auto')), findsOneWidget);
+        expect(find.byKey(const ValueKey('cc-off')), findsNothing);
         expect(t.takeException(), isNull);
         await t.tapAt(const Offset(10, 10));
         await _settle(t);
@@ -194,14 +225,18 @@ void main() {
         await t.tap(find.byKey(const ValueKey('reel-back')));
         await _settle(t);
         expect(find.byType(TutorialReelsScreen), findsNothing);
-        // The computer has business only: no second row.
-        await t.tap(find.byKey(const ValueKey('group-computer')));
+        // A name is never smaller than it can be read (owner 25-12c).
+        final whole = _scale(t, 'video-v1');
+        expect(whole, greaterThanOrEqualTo(.79));
+        await t.scrollUntilVisible(find.byKey(const ValueKey('track-business_desktop')), -200, scrollable: find.byType(Scrollable).first);
         await _settle(t);
-        expect(find.byKey(const ValueKey('track-business_desktop')), findsNothing);
+        await t.tap(find.byKey(const ValueKey('track-business_desktop')));
+        await _settle(t);
         expect(find.text(ar ? 'شرح المطابقة' : 'Reconciliation'), findsOneWidget);
         await t.tap(find.byKey(const ValueKey('group-app')));
         await _settle(t);
         expect(find.text(ar ? 'كيف تقبل طلب التفعيل' : 'Accepting a request'), findsOneWidget);
+        await t.ensureVisible(find.byKey(const ValueKey('training-ask-sara')));
         await t.tap(find.byKey(const ValueKey('training-ask-sara')));
         await _settle(t);
         expect(find.byType(SaraScreen), findsOneWidget);
@@ -348,8 +383,8 @@ void main() {
     _size(t, const Size(360, 760));
     await t.pumpWidget(_app(const TrainingScreen(), 'ar', true, lists: [_lists[3]]));
     await _settle(t);
-    expect(find.text('شروحات الجوال'), findsNothing);
-    expect(find.text('شروحات الكمبيوتر'), findsNothing);
+    expect(find.byKey(const ValueKey('group-users')), findsNothing);
+    expect(find.byKey(const ValueKey('group-app')), findsNothing);
     expect(find.text('كيف تقبل طلب التفعيل'), findsOneWidget);
     expect(t.takeException(), isNull);
   });

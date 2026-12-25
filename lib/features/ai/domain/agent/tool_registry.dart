@@ -686,6 +686,7 @@ class AgentToolRegistry {
       descriptionEn: 'Enable a new currency (adds to enabled set and ensures cash account)',
       category: ToolCategory.write,
       riskLevel: RiskLevel.low,
+      requiresConfirmation: true,
       entityType: 'currency',
       params: [
         ParamSchema(name: 'currency_code', type: ParamType.string, required: true, descriptionAr: 'رمز العملة', descriptionEn: 'Currency code', pattern: r'^[A-Z][A-Z0-9_]{2,9}$'),

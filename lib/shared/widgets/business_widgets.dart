@@ -31,6 +31,7 @@ class PageHeader extends StatelessWidget {
             IconButton(
               icon: TwoToneIcon(
                 data: TwoToneIcons.arrowRight,
+                turns: true,
                 size: 20,
                 outlineColor: AppColors.textPrimary,
               ),

@@ -94,6 +94,8 @@ void main() {
       loader.addFont(f.readAsBytes().then((b) => ByteData.view(b.buffer)));
     }
     await loader.load();
+    final icons = File('${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
+    if (icons.existsSync()) await (FontLoader('MaterialIcons')..addFont(Future.value(ByteData.sublistView(icons.readAsBytesSync())))).load();
   });
   setUp(() {
     _made.clear();
@@ -104,12 +106,7 @@ void main() {
   test('the first four words of a caption; who gets captions by himself', () {
     expect(reelFirstWords('كل ما تحتاجه لتصدر فاتورتك الأولى'), 'كل ما تحتاجه لتصدر');
     expect(reelFirstWords('ثلاث كلمات فقط'), 'ثلاث كلمات فقط');
-    expect(reelCaptionsFor('ar'), '', reason: 'the speaker speaks Arabic');
-    expect(reelCaptionsFor('en'), 'en');
-    ReelPrefs.captions = '';
-    expect(reelCaptionsFor('en'), '', reason: 'turned off by hand: stays off');
-    ReelPrefs.captions = 'fr';
-    expect(reelCaptionsFor('ar'), 'fr');
+    expect(ReelPrefs.captions, '', reason: 'off in every language until he turns them on');
     expect(kCaptionLanguages.map((l) => l.$1).toSet().length, kCaptionLanguages.length);
     expect(kCaptionLanguages.any((l) => l.$1 == 'he' || l.$1 == 'iw'), isFalse);
   });
@@ -127,9 +124,9 @@ void main() {
       expect(t.getSize(find.byKey(const ValueKey('reel-touch'))), Size(w, h));
       expect(find.byKey(const ValueKey('reel-back')), findsOneWidget);
       expect(find.byKey(const ValueKey('reel-more')), findsOneWidget);
-      expect(_now.sent.where((s) => s.$1 == 'cc'), isEmpty, reason: 'Arabic app: no captions');
+      expect(_now.sent.where((s) => s.$1 == 'cc').map((s) => s.$2), everyElement(''), reason: 'off until he turns them on');
       // the long name is whole on one line; the caption shows four words
-      final title = t.getSize(find.ancestor(of: find.text(_videos[0]['title_ar'] as String), matching: find.byType(FittedBox)));
+      final title = t.getSize(find.ancestor(of: find.text(_videos[0]['title_ar'] as String), matching: find.byType(OneLineTitle)));
       expect(title.width, lessThanOrEqualTo(w - 32 + .5));
       expect(find.textContaining('كل ما تحتاجه لتصدر … المزيد', findRichText: true), findsOneWidget);
       // Owner 25-12b: YouTube writes the captions along the picture's bottom and
@@ -178,11 +175,16 @@ void main() {
       await _settle(t);
       expect(t.takeException(), isNull);
       await _shot(t, 'reel_${tag}_more');
+      // Owner 25-12c: names first; a tap opens one list and closes the other.
+      for (final key in ['cc-off', 'speed-1.5', 'quality-auto']) {
+        expect(find.byKey(ValueKey(key)), findsNothing);
+      }
+      await t.tap(find.byKey(const ValueKey('set-captions')));
+      await _settle(t);
+      await _shot(t, 'reel_${tag}_more_captions');
       await t.tap(find.byKey(const ValueKey('cc-en')));
       await t.pump();
       expect(_now.sent.last, ('cc', 'en'));
-      await t.tap(find.byKey(const ValueKey('cc-all')));
-      await t.pump();
       await t.ensureVisible(find.byKey(const ValueKey('cc-tr')));
       await t.tap(find.byKey(const ValueKey('cc-tr')));
       await t.pump();
@@ -192,6 +194,13 @@ void main() {
       await t.pump();
       expect(_now.sent.last, ('cc', ''));
       for (final (key, want) in [('speed-0.5', ('rate', 0.5)), ('speed-2.0', ('rate', 2.0)), ('quality-hd720', ('quality', 'hd720')), ('quality-auto', ('quality', 'auto'))]) {
+        final group = ValueKey('set-${key.split('-').first}');
+        if (find.byKey(ValueKey(key)).evaluate().isEmpty) {
+          await t.ensureVisible(find.byKey(group));
+          await t.tap(find.byKey(group));
+          await _settle(t);
+          expect(find.byKey(const ValueKey('cc-off')), findsNothing, reason: 'one list at a time');
+        }
         await t.ensureVisible(find.byKey(ValueKey(key)));
         await t.tap(find.byKey(ValueKey(key)));
         await t.pump();
@@ -216,7 +225,7 @@ void main() {
       _now.play();
       await _settle(t);
       expect(_now.sent, containsAll([('rate', 2.0)]));
-      expect(_now.sent.where((s) => s.$1 == 'cc'), isEmpty, reason: 'he turned the captions off');
+      expect(_now.sent.where((s) => s.$1 == 'cc').map((s) => s.$2), everyElement(''), reason: 'he turned the captions off');
       expect(find.text('طباعة الفاتورة'), findsOneWidget);
       expect(find.textContaining('المزيد', findRichText: true), findsNothing, reason: 'three words: nothing more to open');
       await t.drag(find.byKey(const ValueKey('reels')), Offset(0, h * .7));
@@ -226,13 +235,13 @@ void main() {
     });
   }
 
-  testWidgets('an English app shows English captions by itself; a lesson that ends opens the next', (t) async {
+  testWidgets('an English app starts without captions too; a lesson that ends opens the next', (t) async {
     _size(t, 412, 915);
     await t.pumpWidget(_app('en'));
     await _settle(t);
     _now.play();
     await _settle(t);
-    expect(_now.sent, contains(('cc', 'en')));
+    expect(_now.sent.where((s) => s.$1 == 'cc').map((s) => s.$2), everyElement(''));
     expect(find.text('Lesson 1'), findsOneWidget);
     expect(find.textContaining('Everything you need to … more', findRichText: true), findsOneWidget);
     // two taps on the right step forward, on the left back
@@ -308,14 +317,18 @@ void main() {
       final video = t.getRect(find.byKey(const ValueKey('reel-touch')));
       expect(video.height, greaterThan(video.width), reason: 'upright');
       expect(video.left, lessThan(40), reason: 'on the left side of the screen');
-      for (final key in ['reel-title', 'reel-about', 'cc-off', 'speed-1.5', 'quality-auto', 'seek-fwd', 'reel-back']) {
+      for (final key in ['reel-title', 'reel-about', 'set-captions', 'set-speed', 'set-quality', 'seek-fwd', 'reel-back']) {
         expect(t.getRect(find.byKey(ValueKey(key))).left, greaterThan(video.right), reason: '$key is on the right');
       }
       expect(find.byKey(const ValueKey('reel-more')), findsNothing, reason: 'the controls are beside the picture');
       await _shot(t, 'reel_computer_$lang');
+      await t.tap(find.byKey(const ValueKey('set-speed')));
+      await _settle(t);
       await t.tap(find.byKey(const ValueKey('speed-1.5')));
       await t.pump();
       expect(_now.sent.last, ('rate', 1.5));
+      await t.tap(find.byKey(const ValueKey('set-captions')));
+      await _settle(t);
       await t.tap(find.byKey(const ValueKey('cc-en')));
       await t.pump();
       expect(_now.sent.last, ('cc', 'en'));

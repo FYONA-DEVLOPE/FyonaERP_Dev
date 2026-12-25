@@ -21,18 +21,27 @@ final tutorialsProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>
   return maps(r['lists']);
 });
 
+/// Before signing in: this app's own lessons only (owner 25-12c).
+final openTutorialsProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>((ref) async {
+  final r = map(await ref.watch(apiProvider).get('/partners/tutorials/open'));
+  return maps(r['lists']);
+});
+
 /// Replaced in tests: what plays a video.
 EngineFactory? tutorialEngine;
 
-/// The three doors of the page, each with the lists behind it.
+/// Whose lessons, and the lists behind each door: his own app first, then
+/// what he explains to merchants — the users' app on each device and section.
 const kTutorialGroups = <(String, List<String>)>[
-  ('phone', ['personal', 'business_mobile']),
-  ('computer', ['business_desktop']),
   ('app', ['partners_app']),
+  ('users', ['business_mobile', 'personal', 'business_desktop']),
 ];
 
 class TrainingScreen extends ConsumerStatefulWidget {
-  const TrainingScreen({super.key});
+  const TrainingScreen({super.key, this.open = false});
+
+  /// Opened from the sign-in page: no filter, this app's lessons only.
+  final bool open;
   @override
   ConsumerState<TrainingScreen> createState() => _TrainingScreenState();
 }
@@ -44,16 +53,17 @@ class _TrainingScreenState extends ConsumerState<TrainingScreen> {
   Widget build(BuildContext context) {
     final p = context.fy;
     final lang = ref.watch(localeProvider);
-    final data = ref.watch(tutorialsProvider);
+    final source = widget.open ? openTutorialsProvider : tutorialsProvider;
+    final data = ref.watch(source);
     return Scaffold(
       appBar: AppBar(title: Text(ref.tr('training'))),
       body: SafeArea(
         child: RefreshIndicator(
           color: Fy.primary,
-          onRefresh: () async => ref.invalidate(tutorialsProvider),
+          onRefresh: () async => ref.invalidate(source),
           child: data.when(
             loading: () => ListView(children: const [SizedBox(height: 120), Loading()]),
-            error: (e, _) => ListView(padding: const EdgeInsets.all(16), children: [ErrorView(e.toString(), retryLabel: ref.tr('retry'), onRetry: () => ref.invalidate(tutorialsProvider))]),
+            error: (e, _) => ListView(padding: const EdgeInsets.all(16), children: [ErrorView(e.toString(), retryLabel: ref.tr('retry'), onRetry: () => ref.invalidate(source))]),
             data: (lists) {
               final by = {for (final l in lists) str(l['track']): maps(l['sections'])};
               final groups = [for (final g in kTutorialGroups) if (g.$2.any(by.containsKey)) g];
@@ -61,7 +71,7 @@ class _TrainingScreenState extends ConsumerState<TrainingScreen> {
                 return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
                   Empty(ref.tr('trainingEmpty'), icon: HugeIcons.strokeRoundedVideo01),
                   const SizedBox(height: 12),
-                  _askSara(context, lang),
+                  if (!widget.open) _askSara(context, lang),
                 ]);
               }
               final group = groups.firstWhere((g) => g.$1 == _group, orElse: () => groups.first);
@@ -71,13 +81,14 @@ class _TrainingScreenState extends ConsumerState<TrainingScreen> {
               return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 24), children: [
                 Text(ref.tr('trainingSub'), style: TextStyle(color: p.text2, fontWeight: FontWeight.w700, height: 1.5)),
                 const SizedBox(height: 12),
+                if (groups.length > 1)
                 Row(children: [
                   for (var i = 0; i < groups.length; i++) ...[
                     if (i > 0) const SizedBox(width: 8),
                     Expanded(
                       child: _Door(
                         key: ValueKey('group-${groups[i].$1}'),
-                        icon: switch (groups[i].$1) { 'phone' => HugeIcons.strokeRoundedSmartPhone01, 'computer' => HugeIcons.strokeRoundedComputer, _ => HugeIcons.strokeRoundedUserGroup },
+                        icon: groups[i].$1 == 'app' ? HugeIcons.strokeRoundedUserGroup : HugeIcons.strokeRoundedStore01,
                         label: ref.tr('tutGroup_${groups[i].$1}'),
                         count: [for (final t in groups[i].$2) for (final s in by[t] ?? const <Map<String, dynamic>>[]) maps(s['videos']).length].fold<int>(0, (a, b) => a + b),
                         on: groups[i].$1 == group.$1,
@@ -89,7 +100,7 @@ class _TrainingScreenState extends ConsumerState<TrainingScreen> {
                     ),
                   ],
                 ]),
-                if (tracks.length > 1) ...[
+                if (group.$1 == 'users') ...[
                   const SizedBox(height: 10),
                   Container(
                     padding: const EdgeInsets.all(4),
@@ -106,9 +117,13 @@ class _TrainingScreenState extends ConsumerState<TrainingScreen> {
                             },
                             child: AnimatedContainer(
                               duration: const Duration(milliseconds: 180),
-                              padding: const EdgeInsets.symmetric(vertical: 9),
+                              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 9),
                               decoration: BoxDecoration(color: t == track ? p.surface : Colors.transparent, borderRadius: BorderRadius.circular(11), border: Border.all(color: t == track ? p.border : Colors.transparent)),
-                              child: Text(ref.tr('tutTrack_$t'), textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: t == track ? Fy.primaryLight : p.text2)),
+                              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                                HugeIcon(icon: t == 'business_desktop' ? HugeIcons.strokeRoundedComputer : HugeIcons.strokeRoundedSmartPhone01, size: 20, color: t == track ? Fy.primaryLight : p.text2),
+                                const SizedBox(height: 4),
+                                FittedBox(fit: BoxFit.scaleDown, child: Text(ref.tr('tutTrack_$t'), maxLines: 1, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: t == track ? Fy.primaryLight : p.text2))),
+                              ]),
                             ),
                           ),
                         ),
@@ -122,13 +137,13 @@ class _TrainingScreenState extends ConsumerState<TrainingScreen> {
                     child: Row(children: [
                       Container(width: 4, height: 20, decoration: BoxDecoration(color: Fy.primary, borderRadius: BorderRadius.circular(2))),
                       const SizedBox(width: 8),
-                      Expanded(child: Text(str(s[lang == 'en' ? 'title_en' : 'title_ar'], str(s['title_ar'])), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16, height: 1.4))),
+                      Expanded(child: Text(str(s[lang == 'en' ? 'title_en' : 'title_ar'], str(s['title_ar'])), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18, height: 1.4, color: Fy.primaryLight))),
                       Text('${maps(s['videos']).length}', style: TextStyle(color: p.text3, fontWeight: FontWeight.w800)),
                     ]),
                   ),
                   for (final v in maps(s['videos']))
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.only(bottom: 12),
                       child: TutorialTile(
                         key: ValueKey('video-${v['id']}'),
                         video: v,
@@ -144,7 +159,7 @@ class _TrainingScreenState extends ConsumerState<TrainingScreen> {
                     ),
                 ],
                 const SizedBox(height: 14),
-                _askSara(context, lang),
+                if (!widget.open) _askSara(context, lang),
               ]);
             },
           ),
@@ -166,8 +181,38 @@ class _TrainingScreenState extends ConsumerState<TrainingScreen> {
               Text(ref.tr('saraEntrySub'), style: TextStyle(color: context.fy.text2, fontSize: 12, height: 1.4)),
             ]),
           ),
-          Icon(lang == 'en' ? Icons.chevron_right : Icons.chevron_left, color: context.fy.text3),
+          Icon(Icons.chevron_right, color: context.fy.text3),
         ]),
+      );
+}
+
+/// «الشروحات»: the same button on his home page and on the sign-in page.
+class TrainingButton extends ConsumerWidget {
+  const TrainingButton({super.key, this.open = false});
+  final bool open;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Material(
+        color: Fy.primary,
+        borderRadius: BorderRadius.circular(23),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(23),
+          onTap: () {
+            HapticFeedback.selectionClick();
+            Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => TrainingScreen(open: open)));
+          },
+          child: Container(
+            height: 46,
+            padding: const EdgeInsetsDirectional.only(start: 12, end: 16),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const HugeIcon(icon: HugeIcons.strokeRoundedPlayCircle, color: Colors.white, size: 24),
+                const SizedBox(width: 8),
+                Text(ref.tr(open ? 'trainingOpen' : 'trainingShort'), maxLines: 1, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15.5)),
+              ]),
+            ),
+          ),
+        ),
       );
 }
 

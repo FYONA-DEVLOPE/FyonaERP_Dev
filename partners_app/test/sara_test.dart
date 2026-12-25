@@ -100,7 +100,7 @@ class _FakeApi extends Api {
   Object? next;      // the next answer, or an ApiError to throw
   @override
   Future<dynamic> get(String path, {Map<String, dynamic>? query}) async {
-    if (path == '/partners/sara/brief') return _brief;
+    if (path.startsWith('/partners/sara/brief')) return _brief;
     return {'items': []};
   }
 

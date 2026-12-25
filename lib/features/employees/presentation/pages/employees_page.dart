@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/localization/app_localizations.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -44,8 +45,8 @@ class _EmployeesPageState extends ConsumerState<EmployeesPage> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
-          'الموظفون',
+        title: Text(
+          arEn('الموظفون', 'Employees'),
           style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w800),
         ),
         backgroundColor: AppColors.background,
@@ -53,7 +54,7 @@ class _EmployeesPageState extends ConsumerState<EmployeesPage> {
             ? []
             : [
                 IconButton(
-                  tooltip: 'إضافة موظف',
+                  tooltip: arEn('إضافة موظف', 'Add employee'),
                   icon: const Icon(Icons.person_add_alt_1_rounded),
                   onPressed: () async {
                     if (ref.read(businessLocalLedgerScopeProvider) == null &&
@@ -102,7 +103,7 @@ class _EmployeesPageState extends ConsumerState<EmployeesPage> {
                     ),
                     const SizedBox(height: 18),
                     Text(
-                      'لا يوجد موظفون في هذا الفرع',
+                      arEn('لا يوجد موظفون في هذا الفرع', 'No employees in this branch'),
                       style: TextStyle(
                         fontFamily: 'Cairo',
                         fontSize: 20,
@@ -112,7 +113,7 @@ class _EmployeesPageState extends ConsumerState<EmployeesPage> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'أضف أول موظف لبدء إدارة الفريق والصلاحيات والرواتب.',
+                      arEn('أضف أول موظف لبدء إدارة الفريق والصلاحيات والرواتب.', 'Add your first employee to manage the team, permissions and salaries.'),
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontFamily: 'Cairo',
@@ -134,8 +135,8 @@ class _EmployeesPageState extends ConsumerState<EmployeesPage> {
                           ref.invalidate(employeesProvider);
                         },
                         icon: const Icon(Icons.add_rounded),
-                        label: const Text(
-                          'إضافة موظف',
+                        label: Text(
+                          arEn('إضافة موظف', 'Add employee'),
                           style: TextStyle(fontFamily: 'Cairo'),
                         ),
                       ),
@@ -291,7 +292,7 @@ class _EmployeesPageState extends ConsumerState<EmployeesPage> {
                             ),
                           ),
                           Icon(
-                            Icons.chevron_left_rounded,
+                            Icons.chevron_right_rounded,
                             color: AppColors.textSecondary,
                           ),
                         ],
@@ -332,8 +333,8 @@ class _LinkState extends StatelessWidget {
           OutlinedButton.icon(
             onPressed: onLink,
             icon: const Icon(Icons.link_rounded, size: 14),
-            label: const Text(
-              'ربط الموظف',
+            label: Text(
+              arEn('ربط الموظف', 'Link employee'),
               style: TextStyle(fontFamily: 'Cairo', fontSize: 10, height: 1.4),
             ),
             style: OutlinedButton.styleFrom(

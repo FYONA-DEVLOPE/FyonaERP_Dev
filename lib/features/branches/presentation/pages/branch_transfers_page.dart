@@ -135,14 +135,20 @@ class _BranchTransfersPageState extends ConsumerState<BranchTransfersPage> {
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-            child: Row(
-              children: [
-                _chip(l10n.translate('branchAllShort'), null),
-                const SizedBox(width: 8),
-                _chip(l10n.translate('branchFinancial'), 'financial'),
-                const SizedBox(width: 8),
-                _chip(l10n.translate('branchInventory'), 'inventory'),
-              ],
+            child: Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _chip(l10n.translate('branchAllShort'), null),
+                    const SizedBox(width: 8),
+                    _chip(l10n.translate('branchFinancial'), 'financial'),
+                    const SizedBox(width: 8),
+                    _chip(l10n.translate('branchInventory'), 'inventory'),
+                  ],
+                ),
+              ),
             ),
           ),
           Expanded(
@@ -441,7 +447,7 @@ class _BranchTransfersPageState extends ConsumerState<BranchTransfersPage> {
                     ),
                     const SizedBox(height: 6),
                     Icon(
-                      Icons.chevron_left_rounded,
+                      Icons.chevron_right_rounded,
                       size: 18,
                       color: AppColors.textTertiary,
                     ),

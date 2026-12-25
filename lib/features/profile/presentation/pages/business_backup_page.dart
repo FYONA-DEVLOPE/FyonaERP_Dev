@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/localization/app_localizations.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -359,7 +360,7 @@ class _BusinessBackupPageState extends ConsumerState<BusinessBackupPage> {
       return Scaffold(
         backgroundColor: AppColors.background,
         appBar: AppBar(
-          title: const Text('النسخ الاحتياطي', style: TextStyle(fontFamily: 'Cairo')),
+          title: Text(arEn('النسخ الاحتياطي', 'Backup'), style: TextStyle(fontFamily: 'Cairo')),
         ),
         // Keyed by who and where only (owner, 29-11): a token refresh or a
         // branch-list update rebuilds the providers, and a key holding them
@@ -372,8 +373,8 @@ class _BusinessBackupPageState extends ConsumerState<BusinessBackupPage> {
     return Scaffold(
       backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text(
-          'النسخ الاحتياطي',
+        title: Text(
+          arEn('النسخ الاحتياطي', 'Backup'),
           style: TextStyle(fontFamily: 'Cairo'),
         ),
         actions: [

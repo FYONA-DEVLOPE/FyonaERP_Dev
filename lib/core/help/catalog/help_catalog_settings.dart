@@ -633,6 +633,27 @@ const List<HelpEntry> kHelpSettings = [
     en: 'See all the plans and compare them.',
   ),
   HelpEntry(
+    id: 's.profile.foldPreferences',
+    keys: ['profilePreferences'],
+    icon: Icons.tune,
+    ar: 'تفتح لك المظهر واللغة والعملات وتخصيص الفواتير، واضغطها ثاني تنطوي.',
+    en: 'Opens appearance, language, currencies and invoice design; press again to fold.',
+  ),
+  HelpEntry(
+    id: 's.profile.foldSecurity',
+    keys: ['profileSecurity'],
+    icon: Icons.shield_outlined,
+    ar: 'تفتح لك الجلسات والبصمة ورمز التطبيق، واضغطها ثاني تنطوي.',
+    en: 'Opens sessions, biometric login and the app code; press again to fold.',
+  ),
+  HelpEntry(
+    id: 's.profile.foldBackup',
+    keys: ['profileBackupSync'],
+    icon: Icons.backup_outlined,
+    ar: 'تفتح لك إعداد النسخ الاحتياطي، واضغطها ثاني تنطوي.',
+    en: 'Opens the backup setup; press again to fold.',
+  ),
+  HelpEntry(
     id: 's.profile.setupBackup',
     keys: ['profileSetupBackup'],
     icon: Icons.backup_rounded,
@@ -1254,7 +1275,7 @@ const List<HelpEntry> kHelpSettings = [
   ),
   HelpEntry(
     id: 's.sub.upgrade',
-    keys: ['plansUpgrade', 'plansSubscribeYearly'],
+    keys: ['plansUpgrade', 'plansSubscribeYearly', 'plansRenew'],
     icon: Icons.rocket_launch_rounded,
     ar: 'تشترك بهذي الباقة وتنتقل للدفع.',
     en: 'Subscribe to this plan and go to payment.',

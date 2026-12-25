@@ -37,7 +37,10 @@ enum _CardStage { idle, opening, paying, waiting, done, failed }
 /// Whatever the administration changes in «طرق الدفع» (switches, account
 /// names, holders, numbers) shows here too: the same platform controls.
 class DesktopSubscribePage extends ConsumerStatefulWidget {
-  const DesktopSubscribePage({super.key, required this.plan});
+  const DesktopSubscribePage({super.key, required this.plan, this.renew = false});
+
+  /// His own running plan: the same steps, worded as a renewal.
+  final bool renew;
   final Map<String, dynamic> plan;
 
   @override
@@ -751,7 +754,7 @@ class _DesktopSubscribePageState extends ConsumerState<DesktopSubscribePage> {
         height: 54,
         busy: busy,
         icon: Icons.lock_rounded,
-        label: fallback ? l10n.translate('deskCardPay') : '${l10n.translate('subPayNow')} • $amount',
+        label: fallback ? l10n.translate('deskCardPay') : '${l10n.translate(widget.renew ? 'subRenewPayNow' : 'subPayNow')} • $amount',
         onTap: fallback
             ? _payByCard
             : (_cardComplete && !busy ? _payInApp : null),

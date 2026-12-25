@@ -53,7 +53,7 @@ SOUND_OF = {
     # per kind of post, and one for a reply in a discussion.
     "centre_plan": "c_plan", "centre_promotion": "c_promo", "centre_event": "c_event",
     "centre_workshop": "c_event", "centre_news": "c_news", "centre_announcement": "c_news",
-    "centre_reply": "c_reply",
+    "centre_reply": "c_reply", "centre_room": "c_reply", "centre_message": "c_reply",
     # His request to change his bank, decided by the administration.
     "bank_approved": "welcome", "bank_rejected": "reject",
 }

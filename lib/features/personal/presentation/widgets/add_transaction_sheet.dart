@@ -568,7 +568,7 @@ class _AddTransactionSheetState extends ConsumerState<_AddTransactionSheet> {
                     ? _selBankName!
                     : l10n.translate('selectAccountFirst'),
                 style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w600, color: _selBankName != null ? AppColors.textPrimary : AppColors.textSecondary),
-                textAlign: TextAlign.right,
+                textAlign: TextAlign.start,
               ),
             ),
             TwoToneIcon(data: TwoToneIcons.arrowDown, size: 18, outlineColor: AppColors.textSecondary),
@@ -719,7 +719,7 @@ class _AddTransactionSheetState extends ConsumerState<_AddTransactionSheet> {
                     ? '${l10n.translate('currencyLabel')}: ${currencyLabel(_selCurrency!)}'
                     : l10n.translate('selectCurrencyFirst'),
                 style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w600, color: AppColors.textPrimary),
-                textAlign: TextAlign.right,
+                textAlign: TextAlign.start,
               ),
             ),
             if (selAcc != null)
@@ -832,7 +832,7 @@ class _AddTransactionSheetState extends ConsumerState<_AddTransactionSheet> {
             SizedBox(width: 12),
             Text('${l10n.translate('currencyLabel')}: ${_cashCurrency(accounts)}',
                 style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w600, color: AppColors.textPrimary),
-                textAlign: TextAlign.right),
+                textAlign: TextAlign.start),
           ],
         ),
       );
@@ -856,7 +856,7 @@ class _AddTransactionSheetState extends ConsumerState<_AddTransactionSheet> {
                     ? '${l10n.translate('currencyLabel')}: ${currencyLabel(_selCurrency!)}'
                     : '${l10n.translate('currencyLabel')}: ${_cashCurrency(accounts)}',
                 style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w600, color: AppColors.textPrimary),
-                textAlign: TextAlign.right,
+                textAlign: TextAlign.start,
               ),
             ),
             TwoToneIcon(data: TwoToneIcons.arrowDown, size: 18, outlineColor: AppColors.textSecondary),
@@ -986,7 +986,7 @@ class _AddTransactionSheetState extends ConsumerState<_AddTransactionSheet> {
     final l10n = AppLocalizations.of(context);
     return FyonaTextField(
       controller: _descCtrl,
-      textAlign: TextAlign.right,
+      textAlign: TextAlign.start,
       decoration: InputDecoration(
         hintText: l10n.translate('notesOptional'),
         filled: true, fillColor: AppColors.surface,
@@ -1035,7 +1035,7 @@ class _AddTransactionSheetState extends ConsumerState<_AddTransactionSheet> {
                 }),
               )
             else
-              Icon(Icons.chevron_left_rounded, color: AppColors.primary),
+              Icon(Icons.chevron_right_rounded, color: AppColors.primary),
           ],
         ),
       ),
@@ -1074,7 +1074,7 @@ class _AddTransactionSheetState extends ConsumerState<_AddTransactionSheet> {
                       ),
                       title: Text(b.name, style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w600)),
                       subtitle: Text(AppLocalizations.of(context).translate('txBudgetRemaining', params: {'amount': fmtNum(b.remaining), 'currency': b.currency}), style: TextStyle(fontFamily: 'Cairo', fontSize: 11, color: AppColors.textSecondary)),
-                      trailing: Icon(Icons.chevron_left_rounded, color: AppColors.textSecondary),
+                      trailing: Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary),
                       onTap: () => Navigator.pop(ctx, b),
                     );
                   },
@@ -1143,7 +1143,7 @@ class _AddTransactionSheetState extends ConsumerState<_AddTransactionSheet> {
                       ),
                       title: Text(cat.name, style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w600)),
                       subtitle: Text(AppLocalizations.of(context).translate('txCategoryRemaining', params: {'amount': fmtNum(remaining), 'currency': cat.currency}), style: TextStyle(fontFamily: 'Cairo', fontSize: 11, color: AppColors.textSecondary)),
-                      trailing: Icon(Icons.chevron_left_rounded, color: AppColors.textSecondary),
+                      trailing: Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary),
                       onTap: () => Navigator.pop(ctx, cat),
                     );
                   },

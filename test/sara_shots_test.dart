@@ -46,7 +46,11 @@ void main() {
     final all = await SaraShots.load();
     expect(all.length, greaterThan(55));
     for (final x in all.values) {
-      expect(File('assets/sara_shots/${x.id}.webp').existsSync(), isTrue, reason: x.id);
+      for (final english in [false, true]) {
+        final file = Uri.parse(x.url(english: english)).pathSegments.last;
+        expect(File('backend/app/domain/data/sara_shots/$file').existsSync(), isTrue, reason: file);
+        expect(file.contains('_en_'), english, reason: file);
+      }
       expect(x.wide, x.id.startsWith('d_'), reason: x.id);
       for (final e in x.spots.entries) {
         final c = saraShotCrop(x, e.value);
@@ -59,9 +63,9 @@ void main() {
   test('the server is told which pictures this app holds', () {
     addTearDown(() => DesktopEdition.debugOverride = null);
     DesktopEdition.debugOverride = false;
-    expect(AiService.richHeader.values.single, '3');
+    expect(AiService.richHeader.values.single, '5');
     DesktopEdition.debugOverride = true;
-    expect(AiService.richHeader.values.single, '4');
+    expect(AiService.richHeader.values.single, '6');
   });
 
   for (final (name, width, dark, text) in [

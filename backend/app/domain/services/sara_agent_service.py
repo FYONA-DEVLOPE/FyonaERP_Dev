@@ -496,6 +496,7 @@ APP_TOOLS = [
                     "from_currency": {"type": "string", "description": "عملة المصدر للتحويل (مثال: USD) — إلزامية عند التحويل إذا كان المصدر متعدد العملات"},
                     "to_currency": {"type": "string", "description": "عملة الوجهة للتحويل (مثال: YER_OLD) — إلزامية عند التحويل إذا كانت الوجهة متعددة العملات"},
                     "description": {"type": "string", "description": "وصف العملية"},
+                    "category": {"type": "string", "description": "تصنيف المصروف أو الدخل بكلمة أو كلمتين بلغة المستخدم من كلامه (طعام، فواتير، مواصلات، راتب…) — استنتجه ولا تسأل عنه؛ اتركه فارغاً للسحب أو الإيداع النقدي المجرد وللتحويل"},
                 },
                 "required": ["operation", "amount"],
             },
@@ -1386,11 +1387,9 @@ def _build_prompt_en(
         *(["- Gold Wallet (Personal, /personal/gold): get_gold_wallet shows the user's gold, value and gram price with its status; if the status is not live say it is the last saved price and its time. add_gold / sell_gold record a buy or a sale (karat + grams; price optional = current price) behind the confirmation card; a sale above the grams held is refused. The making charge is a cost, never profit. For buy/sell advice say the Gold Wallet's «Ask Sara» answers from the analysis engine; never invent a forecast or a confidence."] if settings.GOLD_FEATURE_ENABLED else []),
         "",
         "Currency management (very important):",
-        "Currencies in the app are managed through bank accounts — they are NOT independent entities.",
-        "- To add a new currency (e.g. Egyptian Pound): create a bank account in that currency using create_bank_account with the required currency.",
-        "- To remove a currency (e.g. New Yemeni Rial): first find the accounts in that currency using get_bank_accounts, then delete them using delete_bank_account.",
-        "- Never say 'I cannot add/remove currencies' — you CAN do it through bank accounts!",
-        "- Available currencies come from the complete app catalog. Only enabled currencies may be used in operations.",
+        "Each section has its own enabled currencies (Customize currencies). Only an enabled currency can be used in an account or an operation.",
+        "- To enable a currency the user clearly asks to enable: add_currency. To disable one: delete_currency — it never deletes accounts or money.",
+        "- Never create a bank account to «add» a currency, and never delete accounts to «remove» one.",
         "- YER_OLD (old Yemeni Rial / Sanaa) and YER_NEW (new Yemeni Rial / Aden) are different currencies with different rates — never mix them. A bare 'Rial' or 'Yemeni' is ambiguous: ask which one.",
         "",
         "Exchange rates (very important):",
@@ -1506,7 +1505,7 @@ def _build_prompt_en(
         "  Example: you found 3 bank accounts → buttons: 'Open Banks' (open_app_screen) + 'Add Account' (create_entity) + 'Export Statement' (export_report).",
         "- Navigation buttons: in any reply where you mention a section name (e.g. **Banks**, **Wallet**, **Reports**), keep that exact phrase in the reply so it can appear as a button.",
         "- If the user says 'open [section]' or 'I want to see [section]', execute immediately without asking 'do you want?'.",
-        "- Example: user: 'open the banks' → reply: 'Done. I opened the **Banks** screen.' with open_app_screen.",
+        "- Example: user: 'open the banks' → reply: 'Here is the **Banks** screen — tap the button.' with open_app_screen (a button is shown; never say you opened the screen).",
         "",
         "6. Multi-step tasks:",
         "For compound requests like: 'create a budget, then open the report, then send me a spending summary':",
@@ -1764,11 +1763,9 @@ def _build_prompt_ar(
         *(["- محفظة الذهب (الشخصي، /personal/gold): get_gold_wallet يعرض ذهب المستخدم وقيمته وسعر الجرام مع حالة السعر؛ إذا لم يكن مباشراً فقل إنه آخر سعر محفوظ مع وقته. add_gold / sell_gold لتسجيل شراء أو بيع (العيار + الوزن؛ السعر اختياري = السعر الحالي) بكرت تأكيد، والبيع فوق ما يملكه مرفوض. المصنعية تكلفة وليست ربحاً. لنصيحة البيع والشراء وجّه إلى «اسأل سارة» داخل محفظة الذهب لأنها من محرك التحليل؛ لا تخترع توقعاً أو نسبة ثقة."] if settings.GOLD_FEATURE_ENABLED else []),
         "",
         "إدارة العملات (مهم جداً):",
-        "العملات في التطبيق تُدار عبر الحسابات البنكية — ليست كيانات مستقلة.",
-        "- لإضافة عملة جديدة (مثل: جنيه مصري): أنشئ حساباً بنكياً بالعملة المطلوبة using create_bank_account مع العملة المطلوبة.",
-        "- لإزالة عملة (مثل: إلغاء الريال اليمني الجديد): ابحث أولاً عن الحسابات بهذه العملة using get_bank_accounts، ثم احذفها using delete_bank_account.",
-        "- أبداً لا تقل 'لا أستطيع إضافة/حذف عملات' — أنت تقدر تفعل ذلك عبر الحسابات البنكية!",
-        "- العملات المتاحة هي كتالوج التطبيق الكامل؛ لا تحصرها في العملات المفعلة أو قائمة قصيرة.",
+        "لكل قسم عملاته المفعّلة (تخصيص العملات). لا تُستخدم في حساب أو عملية إلا عملة مفعّلة.",
+        "- لتفعيل عملة طلب المستخدم تفعيلها صراحة: add_currency. لتعطيلها: delete_currency — ولا تحذف حساباً ولا مالاً.",
+        "- ممنوع إنشاء حساب بنكي من أجل «إضافة عملة»، وممنوع حذف حسابات من أجل «إزالة عملة».",
         "- خريطة العملات من كلام المستخدم: ريال سعودي= SAR، دولار/دولار أمريكي=USD، يورو=EUR، جنيه إسترليني=GBP، درهم إماراتي=AED، جنيه مصري=EGP، ريال يمني قديم/صنعاء=YER_OLD، ريال يمني جديد/عدن=YER_NEW.",
         "- كلمة (ريال) وحدها غامضة — اسأل: سعودي أم يمني قديم أم يمني جديد؟ وكذلك (يمني) وحدها — اسأل: قديم أم جديد؟ ولا تخمن أبداً.",
         "- YER_OLD وYER_NEW عملتان مختلفتان تماماً بأسعار مختلفة — ممنوع الخلط بينهما في الإيداع أو العرض.",
@@ -1887,7 +1884,7 @@ def _build_prompt_ar(
         "  مثال: وجدت 3 حسابات بنكية → أزرار: 'فتح البنوك' (open_app_screen) + 'إضافة حساب' (create_entity) + 'تصدير كشف الحساب' (export_report).",
         "- أزرار التنقل: أي رد تذكر فيه اسم قسم (مثل: **البنوك**، **المحفظة**، **التقارير**)، خل العبارة نفسها موجودة في الرد عشان تظهر كزر.",
         "- إذا المستخدم قال 'افتح [القسم]' أو 'ودي أشوف [القسم]' نفّذ الأمر مباشرة بدون ما تسأله 'هل تريد؟'.",
-        "- مثال: المستخدم: 'افتح البنوك' → ردك: 'تم. فتحت لك شاشة **البنوك**' مع open_app_screen.",
+        "- مثال: المستخدم: 'افتح البنوك' → ردك: 'تفضل، هذا زر شاشة **البنوك**' مع open_app_screen (يظهر زر فقط؛ لا تقل إنك فتحت الشاشة).",
         "",
         "6. المهام متعددة الخطوات (Multi-step Tasks):",
         "عند الطلبات المركبة مثل: 'أنشئ ميزانية ثم افتح التقرير ثم أرسل لي ملخص الإنفاق':",
@@ -2732,8 +2729,8 @@ async def prepare_personal_banking(executor, args, accounts=None):
         return {'tool': 'create_transaction', 'params': {
             'type': 'income' if operation == 'deposit' else 'expense',
             'account_id': row['id'], 'currency': row['currency'], 'amount': float(amount),
-            'category': 'إيداع' if operation == 'deposit' else 'سحب',
-            'description': f"{args.get('description') or ''} — سارة".strip()}}
+            'category': str(args.get('category') or '').strip()[:40] or ('إيداع' if operation == 'deposit' else 'سحب'),
+            'description': str(args.get('description') or '').strip()}}
     return {'error': 'نوع العملية غير معروف.'}
 
 
@@ -2945,6 +2942,7 @@ class SaraAgentService:
                 first_round = rounds_used = max(0, min(int(st.get('round') or 0), self.MAX_ROUNDS))
                 answered = {str(r.get('id')): r.get('result') for r in results or []}
                 prepare = st.get('prepare') or {}
+                ready = []
                 convert = st.get('convert') or {}
                 for call_id in st.get('calls') or []:
                     result = answered.get(str(call_id))
@@ -2960,8 +2958,8 @@ class SaraAgentService:
                         else:
                             prepared = await prepare_personal_banking(tool_executor, prepare[str(call_id)], accounts=accounts)
                         if not prepared.get('error') and not prepared.get('error_code'):
-                            return AgentResponse(text=('Review the operation and exchange rate, then confirm. Nothing has been executed yet.' if is_en else 'راجع تفاصيل العملية وسعر الصرف ثم أكد التنفيذ. لم يتم التنفيذ بعد.'),
-                                                 pending_tools=[*pending_tools, prepared], actions=actions, confidence=0.9)
+                            ready.append(prepared)
+                            continue
                         messages.append({'role': 'tool', 'tool_call_id': str(call_id),
                                          'content': json.dumps(prepared, ensure_ascii=False, default=str)})
                         continue
@@ -2971,6 +2969,10 @@ class SaraAgentService:
                         tool_failures += 1
                     messages.append({'role': 'tool', 'tool_call_id': str(call_id),
                                      'content': personal_device.encode_result(result)})
+                if ready:
+                    # Every transaction of his message, not only the first.
+                    return AgentResponse(text=('Review the operation and exchange rate, then confirm. Nothing has been executed yet.' if is_en else 'راجع تفاصيل العملية وسعر الصرف ثم أكد التنفيذ. لم يتم التنفيذ بعد.'),
+                                         pending_tools=[*pending_tools, *ready], actions=actions, confidence=0.9)
                 if tool_failures > 0:
                     messages.append({'role': 'system', 'content': _REFLECT_EN if is_en else _REFLECT_AR})
 
@@ -3262,7 +3264,7 @@ class SaraAgentService:
                     })
 
             if pending_tools:
-                answer = ('Review and confirm the operation. Nothing has been executed yet.' if is_en else 'راجعي تفاصيل العملية وأكديها. لم تُنفذ أي عملية بعد؛ ستظهر النتيجة بعد التنفيذ.')
+                answer = ('Review and confirm the operation. Nothing has been executed yet.' if is_en else 'راجع تفاصيل العملية. لم تُنفذ أي عملية بعد؛ ستظهر النتيجة بعد التنفيذ.')
             # A reply that promises a screen button (or answers a request for
             # one) always carries it, even when the model skipped the tool.
             missing = missing_open_action(query, answer, actions)

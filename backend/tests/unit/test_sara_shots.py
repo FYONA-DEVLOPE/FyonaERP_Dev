@@ -21,7 +21,13 @@ def test_every_name_has_its_picture_in_the_right_app():
         with open(os.path.join(ROOT, folder, 'shots.json'), encoding='utf-8') as f:
             app = json.load(f)
         assert app == {k: v for k, v in sara_shots.catalog().items() if mine(v['section'])}
-        assert {f'{k}.webp' for k in app} == {n for n in os.listdir(os.path.join(ROOT, folder)) if n.endswith('.webp')}
+        inside = {n for n in os.listdir(os.path.join(ROOT, folder)) if n.endswith('.webp')}
+        if 'partners_app' in folder:
+            assert {f'{k}.webp' for k in app} == inside
+        else:                                       # the users' app loads them from here, both languages
+            assert not inside
+            served = set(os.listdir(sara_shots.PICTURES))
+            assert all(len(v['files']) == 2 and set(v['files']) <= served for v in app.values())
         for k, v in app.items():
             assert v['spots'], k
             for name, (x, y, w, h) in v['spots'].items():

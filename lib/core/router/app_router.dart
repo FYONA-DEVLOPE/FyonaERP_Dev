@@ -1673,7 +1673,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: RouteNames.profile,
             name: 'profile',
-            builder: (_, _) => const ProfilePage(),
+            builder: (_, state) => ProfilePage(openCurrencies: state.uri.queryParameters['open'] == 'currencies'),
           ),
           GoRoute(
             path: RouteNames.desktopShortcuts,
@@ -1683,7 +1683,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: RouteNames.businessProfile,
             name: 'businessProfile',
-            builder: (_, _) => const ProfilePage(business: true),
+            builder: (_, state) => ProfilePage(business: true, openCurrencies: state.uri.queryParameters['open'] == 'currencies'),
           ),
           GoRoute(
             path: RouteNames.changePassword,

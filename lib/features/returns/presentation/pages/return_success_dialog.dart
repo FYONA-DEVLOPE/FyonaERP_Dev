@@ -342,7 +342,7 @@ class _Option extends StatelessWidget {
               ),
             ),
             Icon(
-              Icons.chevron_left_rounded,
+              Icons.chevron_right_rounded,
               size: 22,
               color: AppColors.textSecondary,
             ),

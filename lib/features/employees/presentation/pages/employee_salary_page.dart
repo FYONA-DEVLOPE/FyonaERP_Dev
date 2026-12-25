@@ -534,7 +534,7 @@ class _EmployeeSalaryPageState extends ConsumerState<EmployeeSalaryPage> {
                     ),
                   ),
                 ),
-                const Icon(Icons.chevron_left_rounded),
+                const Icon(Icons.chevron_right_rounded),
               ],
             ),
           ),
@@ -616,7 +616,7 @@ class _EmployeeSalaryPageState extends ConsumerState<EmployeeSalaryPage> {
           '${p['invoice_no'] ?? p['operation_no']} • ${'${p['paid_at']}'.split('T').first}',
           style: const TextStyle(fontFamily: 'Cairo', fontSize: 10),
         ),
-        trailing: const Icon(Icons.chevron_left_rounded),
+        trailing: const Icon(Icons.chevron_right_rounded),
         onTap: () => showSalaryReceipt(
           context,
           p,

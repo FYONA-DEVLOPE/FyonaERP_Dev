@@ -1568,7 +1568,7 @@ class _BusinessBanksPageState extends ConsumerState<BusinessBanksPage> {
                     ),
             ),
             Icon(
-              Icons.chevron_left_rounded,
+              Icons.chevron_right_rounded,
               color: AppColors.textDisabled,
               size: 20,
             ),
@@ -1753,7 +1753,7 @@ class _TransferAccountPickerSheetState
                                   ),
                                 ),
                                 Icon(
-                                  Icons.chevron_left_rounded,
+                                  Icons.chevron_right_rounded,
                                   color: AppColors.textDisabled,
                                   size: 22,
                                 ),
@@ -1849,7 +1849,7 @@ class _TransferAccountPickerSheetState
                                   ),
                                 ),
                                 Icon(
-                                  Icons.chevron_left_rounded,
+                                  Icons.chevron_right_rounded,
                                   color: AppColors.textDisabled,
                                   size: 22,
                                 ),
@@ -2562,7 +2562,7 @@ class _InputField extends StatelessWidget {
       onChanged: onChanged,
       readOnly: readOnly,
       inputFormatters: isAmount ? [AmountInputFormatter()] : null,
-      textAlign: TextAlign.right,
+      textAlign: TextAlign.start,
       style: TextStyle(
         fontFamily: 'Cairo',
         fontSize: R.fontSize(context, 14),

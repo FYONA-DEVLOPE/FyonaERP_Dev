@@ -8,6 +8,8 @@ import 'package:fyona_flutter/features/personal/services/smart_insights/sara_cal
 import 'package:fyona_flutter/features/personal/services/smart_insights/sara_daily_planner.dart';
 import 'package:fyona_flutter/features/personal/services/smart_insights/sara_habits.dart';
 import 'package:fyona_flutter/features/personal/services/smart_insights/sara_insight_engine.dart';
+import 'package:fyona_flutter/features/personal/services/smart_insights/sara_notice_composer.dart';
+import 'package:fyona_flutter/features/personal/services/smart_insights/sara_urgent.dart';
 import 'package:fyona_flutter/features/personal/services/smart_insights/sara_voice.dart';
 
 final _table = jsonDecode(File('assets/l10n/app_ar.arb').readAsStringSync()) as Map<String, dynamic>;
@@ -123,5 +125,64 @@ void main() {
       }
     }
     expect(seen.length, greaterThan(16 * 25));
+  });
+
+  group('what cannot wait for the daily time (owner 25-12c)', () {
+    final now = DateTime(2027, 1, 13, 21);
+    const voice = SaraVoice(lang: 'ar', uid: 'u1');
+    InsightObligation due(String id, int inDays, double amount, {String kind = 'debt', bool reminded = false}) => InsightObligation(
+        id: id, kind: kind, name: 'أبو أحمد', amountBase: amount, amountNative: amount, currency: 'SAR',
+        due: DateTime(now.year, now.month, now.day + inDays), reminded: reminded);
+    List<SaraSlot> plan(List<InsightObligation> o, {double? cash = 5000, int minutes = 20 * 60}) => SaraUrgent.plan(
+        input: SaraInsightInput(now: now, baseCurrency: 'SAR', obligations: o, liquidBalance: cash),
+        now: now, minutesOfDay: minutes, voice: voice, money: _money);
+
+    test('the morning a payment falls due, once a day and twice a week', () {
+      final one = plan([due('d1', 1, 300)]);
+      expect(one.single.fireAt, DateTime(2027, 1, 14, 10));
+      expect(one.single.notice.body, contains('300 SAR'));
+      expect(one.single.notice.route, '/personal/debts?debtId=d1');
+      expect(plan([due('d1', 1, 300), due('d2', 1, 200)]), hasLength(1));
+      expect(plan([for (var i = 1; i < 7; i++) due('d$i', i, 300)]), hasLength(2));
+      // His own reminder is enough, unless the money is short.
+      expect(plan([due('d1', 1, 300, reminded: true)]), isEmpty);
+      expect(plan([due('d1', 1, 300, reminded: true)], cash: 100).single.notice.body, contains('200 SAR'));
+      expect(plan([due('r1', 1, 300, kind: 'recurring')]), isEmpty);
+      expect(plan([due('x', 1, 300, kind: 'debtIn')], cash: 0), isEmpty);
+      // The daily message of the morning says it already.
+      expect(plan([due('d1', 1, 300)], minutes: 9 * 60), isEmpty);
+      expect(plan([]), isEmpty);
+    });
+
+    test('right after an entry: the bill, the budget, the salary — and nothing else', () {
+      SaraNotice? told(InsightTx tx, {List<InsightObligation> o = const [], double cash = 5000, bool risk = false, List<BudgetAlert> near = const [], List<InsightTx> history = const []}) {
+        final input = SaraInsightInput(now: now, baseCurrency: 'SAR', obligations: o, liquidBalance: cash, transactions: [...history, tx]);
+        return SaraUrgent.now(input: input, analysis: SaraInsightEngine.analyze(input), tx: tx, riskIsNew: risk, newlyNear: near, voice: voice, money: _money);
+      }
+
+      final spent = _tx(400, now);
+      expect(told(spent), isNull);
+      final bill = told(spent, o: [due('d1', 3, 900)], cash: 500, risk: true)!;
+      expect(bill.body, contains('أبو أحمد'));
+      expect(bill.cooldownKey, startsWith('bill:debt:d1:'));
+      expect(told(spent, o: [due('d1', 3, 900)], cash: 500), isNull);          // told before
+      final pay = InsightTx(id: 'i', type: 'income', amount: 6000, category: 'راتب', date: now, createdAt: now);
+      expect(told(pay)!.kind, 'moneyIn');
+      expect(told(InsightTx(id: 'i2', type: 'income', amount: 20, category: 'استرجاع', date: now, createdAt: now), history: [pay]), isNull);
+    });
+
+    test('every line is short and filled in both languages', () {
+      expect(kSaraUrgentEn.keys, kSaraUrgent.keys);
+      const all = {'name': 'أبو أحمد', 'amount': '1', 'short': '2', 'when': 'بكرة', 'budget': 'ب', 'left': '3', 'pct': 90, 'save': '4'};
+      for (final e in [...kSaraUrgent.entries, ...kSaraUrgentEn.entries]) {
+        for (final (title, body) in e.value) {
+          expect(title.length, lessThanOrEqualTo(32), reason: title);
+          expect(body.length, lessThanOrEqualTo(150), reason: body);
+          var out = body;
+          all.forEach((k, v) => out = out.replaceAll('{$k}', '$v'));
+          expect(out, isNot(contains('{')), reason: body);
+        }
+      }
+    });
   });
 }

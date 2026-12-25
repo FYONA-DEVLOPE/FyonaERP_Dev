@@ -310,7 +310,7 @@ class AiService {
   /// server keeps its marks. Older apps get the same reply as plain lines.
   // 1 = titles, points, tables · 2 = drawings too (sara_drawings.dart).
   // 3 = pictures of the phone's own screens · 4 = of the computer's.
-  static Map<String, String> get richHeader => {'x-fyona-sara-rich': DesktopEdition.enabled ? '4' : '3'};
+  static Map<String, String> get richHeader => {'x-fyona-sara-rich': DesktopEdition.enabled ? '6' : '5'};
   static const personalDeviceHeader = 'x-fyona-device-sara';
   static const personalDeviceValue = 'personal';
 

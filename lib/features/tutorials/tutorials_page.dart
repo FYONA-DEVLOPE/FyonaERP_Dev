@@ -99,6 +99,14 @@ class _TutorialsPageState extends ConsumerState<TutorialsPage> {
                 for (final l in all)
                   if (own == null || (str(l['track']) == 'personal') == (own == 'personal')) l,
               ];
+              // Opened before subscribing (the plans): both sections, each
+              // behind its own filter — also when one has no lesson yet.
+              if (own == null && lists.isNotEmpty && !DesktopEdition.enabled) {
+                for (final tr in const ['business_mobile', 'personal']) {
+                  if (!lists.any((l) => str(l['track']) == tr)) lists.add({'track': tr, 'sections': const []});
+                }
+                lists.sort((a, b) => (str(a['track']) == 'personal' ? 1 : 0) - (str(b['track']) == 'personal' ? 1 : 0));
+              }
               if (lists.isEmpty) {
                 return ListView(padding: const EdgeInsets.all(24), children: [
                   const SizedBox(height: 80),
@@ -108,7 +116,8 @@ class _TutorialsPageState extends ConsumerState<TutorialsPage> {
                 ]);
               }
               final tracks = [for (final l in lists) str(l['track'])];
-              final track = tracks.contains(_track) ? _track! : tracks.first;
+              final track = tracks.contains(_track) ? _track!
+                  : str(lists.firstWhere((l) => maps(l['sections']).isNotEmpty, orElse: () => lists.first)['track']);
               final sections = maps(lists.firstWhere((l) => str(l['track']) == track)['sections']);
               String name(String tr) => tr == 'personal' ? t('القسم الشخصي', 'Personal') : t('قسم الأعمال', 'Business');
               return ListView(padding: EdgeInsets.fromLTRB(side, 4, side, 28), children: [
@@ -147,13 +156,22 @@ class _TutorialsPageState extends ConsumerState<TutorialsPage> {
                     ),
                   ),
                 ],
+                if (sections.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 90),
+                    child: Column(children: [
+                      Icon(Icons.smart_display_outlined, size: 54, color: AppColors.textTertiary),
+                      const SizedBox(height: 12),
+                      Text(t('شروحات هذا القسم تنزل هنا قريباً', 'The tutorials of this section will appear here soon'), textAlign: TextAlign.center, style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w800, fontSize: 15, color: AppColors.textPrimary)),
+                    ]),
+                  ),
                 for (final s in sections) ...[
                   Padding(
                     padding: const EdgeInsets.only(top: 18, bottom: 10),
                     child: Row(children: [
                       Container(width: 4, height: 20, decoration: BoxDecoration(color: AppColors.primary, borderRadius: BorderRadius.circular(2))),
                       const SizedBox(width: 8),
-                      Expanded(child: Text(str(s[ar ? 'title_ar' : 'title_en'], str(s['title_ar'])), style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w900, fontSize: 17, height: 1.4, color: AppColors.textPrimary))),
+                      Expanded(child: Text(str(s[ar ? 'title_ar' : 'title_en'], str(s['title_ar'])), style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w900, fontSize: 18, height: 1.4, color: AppColors.primary))),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
                         decoration: BoxDecoration(color: AppColors.primary.withValues(alpha: .12), borderRadius: BorderRadius.circular(10)),
@@ -165,7 +183,7 @@ class _TutorialsPageState extends ConsumerState<TutorialsPage> {
                     // One column on a phone; two or three on a computer.
                     final cols = box.maxWidth >= 1050 ? 3 : (box.maxWidth >= 680 ? 2 : 1);
                     final w = (box.maxWidth - (cols - 1) * 12) / cols;
-                    return Wrap(spacing: 12, runSpacing: 10, children: [
+                    return Wrap(spacing: 12, runSpacing: 12, children: [
                       for (final v in maps(s['videos']))
                         SizedBox(
                           width: w,

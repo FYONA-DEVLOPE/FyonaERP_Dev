@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/localization/app_localizations.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
@@ -50,8 +51,8 @@ class _EmployeeFormPageState extends ConsumerState<EmployeeFormPage> {
           data: (rows) {
             final found = rows.where((e) => '${e['id']}' == id).firstOrNull;
             if (found == null)
-              return const Scaffold(
-                body: Center(child: Text('الموظف غير موجود')),
+              return Scaffold(
+                body: Center(child: Text(arEn('الموظف غير موجود', 'Employee not found'))),
               );
             _initial = found;
             return _EmployeeFormBody(key: ValueKey(id), initial: found);
@@ -118,7 +119,7 @@ class _EmployeeFormBodyState extends ConsumerState<_EmployeeFormBody> {
     if (bytes.length > 3 * 1024 * 1024) {
       showFyonaSnack(
         context,
-        'الصورة كبيرة، خليها أقل من 3 ميجا',
+        arEn('الصورة كبيرة، خليها أقل من 3 ميجا', 'The picture is too big. Keep it under 3 MB.'),
         success: false,
       );
       return;
@@ -142,10 +143,10 @@ class _EmployeeFormBodyState extends ConsumerState<_EmployeeFormBody> {
           child: ListView(
             shrinkWrap: true,
             children: [
-              const Padding(
+              Padding(
                 padding: EdgeInsets.all(16),
                 child: Text(
-                  'عملة الراتب',
+                  arEn('عملة الراتب', 'Salary currency'),
                   style: TextStyle(
                     fontFamily: 'Cairo',
                     fontSize: 16,
@@ -191,34 +192,35 @@ class _EmployeeFormBodyState extends ConsumerState<_EmployeeFormBody> {
     builder: (ctx) => AlertDialog(
       key: const ValueKey('employee-cancel-work-dialog'),
       backgroundColor: AppColors.surface,
-      title: const Text(
-        'عمليات الموظف السابقة',
+      title: Text(
+        arEn('عمليات الموظف السابقة', 'The employee’s past work'),
         style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w800),
       ),
       content: Text(
-        'نفّذ الموظف $count عملية بالصلاحيات التي أوقفتها.\n'
+        arEn('نفّذ الموظف $count عملية بالصلاحيات التي أوقفتها.\n'
         'هل تريد إلغاء جميع عمليات الموظف التي نفّذها بهذه الصلاحيات؟\n'
         'إذا اخترت «لا» تبقى عملياته كما هي.',
+            'The employee made $count operations with the permissions you stopped.\nCancel all of them?\nIf you choose “No”, they stay as they are.'),
         style: const TextStyle(fontFamily: 'Cairo', height: 1.6),
       ),
       actions: [
         TextButton(
           key: const ValueKey('employee-cancel-work-back'),
           onPressed: () => Navigator.pop(ctx),
-          child: const Text('رجوع', style: TextStyle(fontFamily: 'Cairo')),
+          child: Text(arEn('رجوع', 'Back'), style: TextStyle(fontFamily: 'Cairo')),
         ),
         TextButton(
           key: const ValueKey('employee-cancel-work-yes'),
           onPressed: () => Navigator.pop(ctx, true),
-          child: const Text(
-            'نعم، ألغِها',
+          child: Text(
+            arEn('نعم، ألغِها', 'Yes, cancel them'),
             style: TextStyle(fontFamily: 'Cairo', color: AppColors.danger),
           ),
         ),
         FilledButton(
           key: const ValueKey('employee-cancel-work-no'),
           onPressed: () => Navigator.pop(ctx, false),
-          child: const Text('لا، أبقِها', style: TextStyle(fontFamily: 'Cairo')),
+          child: Text(arEn('لا، أبقِها', 'No, keep them'), style: TextStyle(fontFamily: 'Cairo')),
         ),
       ],
     ),
@@ -227,14 +229,14 @@ class _EmployeeFormBodyState extends ConsumerState<_EmployeeFormBody> {
   Future<void> _save() async {
     if (_saving || _draft.blocked) return;
     if (_name.text.trim().length < 2) {
-      showFyonaSnack(context, 'اكتب اسم الموظف', success: false);
+      showFyonaSnack(context, arEn('اكتب اسم الموظف', 'Write the employee’s name'), success: false);
       return;
     }
     final withAccess = _linked || _draft.code != null;
     if (withAccess && !_draft.ready) {
       showFyonaSnack(
         context,
-        'تأكد من تحميل الفروع واختار فرع واحد على الأقل',
+        arEn('تأكد من تحميل الفروع واختار فرع واحد على الأقل', 'Wait for the branches to load and choose at least one'),
         success: false,
       );
       return;
@@ -276,8 +278,8 @@ class _EmployeeFormBodyState extends ConsumerState<_EmployeeFormBody> {
           ref.read(businessBankRevisionProvider.notifier).state++;
           ref.read(businessOperationsRevisionProvider.notifier).state++;
           workNote = done.kept == 0
-              ? 'تم حفظ التعديلات وإلغاء ${done.cancelled} من عمليات الموظف'
-              : 'تم حفظ التعديلات وإلغاء ${done.cancelled} من عمليات الموظف، وبقيت ${done.kept} لأن عمليات أخرى مبنية عليها';
+              ? arEn('تم حفظ التعديلات وإلغاء ${done.cancelled} من عمليات الموظف', 'Changes saved and ${done.cancelled} of the employee’s operations cancelled')
+              : arEn('تم حفظ التعديلات وإلغاء ${done.cancelled} من عمليات الموظف، وبقيت ${done.kept} لأن عمليات أخرى مبنية عليها', 'Changes saved and ${done.cancelled} operations cancelled. ${done.kept} stayed because other operations depend on them');
         }
         if (!_linked && _draft.code != null)
           await api.invite(
@@ -310,14 +312,14 @@ class _EmployeeFormBodyState extends ConsumerState<_EmployeeFormBody> {
       showFyonaSnack(
         context,
         inviteError != null
-            ? 'تم حفظ الموظف، ولم يُرسل طلب الربط: $inviteError'
+            ? arEn('تم حفظ الموظف، ولم يُرسل طلب الربط: $inviteError', 'Employee saved, but the link request was not sent: $inviteError')
             : workNote != null
             ? workNote
             : _editing
             ? (!_linked && _draft.code != null
-                ? 'تم حفظ التعديلات وإرسال طلب الربط'
-                : 'تم حفظ التعديلات')
-            : (_draft.code != null ? 'تم حفظ الموظف وإرسال طلب الربط' : 'تم حفظ الموظف'),
+                ? arEn('تم حفظ التعديلات وإرسال طلب الربط', 'Changes saved and link request sent')
+                : arEn('تم حفظ التعديلات', 'Changes saved'))
+            : (_draft.code != null ? arEn('تم حفظ الموظف وإرسال طلب الربط', 'Employee saved and link request sent') : arEn('تم حفظ الموظف', 'Employee saved')),
         success: inviteError == null,
       );
       if (movedTo != null) {
@@ -354,7 +356,7 @@ class _EmployeeFormBodyState extends ConsumerState<_EmployeeFormBody> {
     } catch (_) {}
     return [
       for (final id in ids)
-        if ((names[id] ?? '').trim().isNotEmpty) names[id]!.trim() else 'فرع',
+        if ((names[id] ?? '').trim().isNotEmpty) names[id]!.trim() else arEn('فرع', 'Branch'),
     ];
   }
 
@@ -364,7 +366,7 @@ class _EmployeeFormBodyState extends ConsumerState<_EmployeeFormBody> {
     appBar: AppBar(
       backgroundColor: AppColors.background,
       title: Text(
-        _editing ? 'تعديل الموظف' : 'إضافة موظف',
+        _editing ? arEn('تعديل الموظف', 'Edit employee') : arEn('إضافة موظف', 'Add employee'),
         style: const TextStyle(
           fontFamily: 'Cairo',
           fontWeight: FontWeight.w800,
@@ -392,24 +394,24 @@ class _EmployeeFormBodyState extends ConsumerState<_EmployeeFormBody> {
                 ],
               ),
               const SizedBox(height: 8),
-              _optional('الصورة اختيارية'),
+              _optional(arEn('الصورة اختيارية', 'The picture is optional')),
             ],
           ),
         ),
         const SizedBox(height: 18),
-        _field(_name, 'اسم الموظف'),
+        _field(_name, arEn('اسم الموظف', 'Employee name')),
         const SizedBox(height: 12),
-        _field(_phone, 'رقم الهاتف', keyboard: TextInputType.phone),
-        _optional('رقم الهاتف اختياري'),
+        _field(_phone, arEn('رقم الهاتف', 'Phone number'), keyboard: TextInputType.phone),
+        _optional(arEn('رقم الهاتف اختياري', 'The phone number is optional')),
         const SizedBox(height: 12),
         _field(
           _salary,
-          'الراتب',
+          arEn('الراتب', 'Salary'),
           keyboard: const TextInputType.numberWithOptions(decimal: true),
         ),
         const SizedBox(height: 6),
         Align(
-          alignment: Alignment.centerRight,
+          alignment: AlignmentDirectional.centerStart,
           child: OutlinedButton.icon(
             onPressed: _pickCurrency,
             icon: const Icon(Icons.currency_exchange_rounded, size: 16),
@@ -419,7 +421,7 @@ class _EmployeeFormBodyState extends ConsumerState<_EmployeeFormBody> {
             ),
           ),
         ),
-        _optional('الراتب وعملته اختياريين'),
+        _optional(arEn('الراتب وعملته اختياريين', 'The salary and its currency are optional')),
         const SizedBox(height: 18),
         EmployeeLinkSettings(
           employeeId: widget.initial['id']?.toString(),
@@ -437,7 +439,7 @@ class _EmployeeFormBodyState extends ConsumerState<_EmployeeFormBody> {
           ),
           icon: const Icon(Icons.save_rounded),
           label: Text(
-            _saving ? 'نحفظ…' : 'حفظ الموظف',
+            _saving ? arEn('نحفظ…', 'Saving…') : arEn('حفظ الموظف', 'Save employee'),
             style: const TextStyle(fontFamily: 'Cairo'),
           ),
         ),

@@ -2,6 +2,7 @@ import 'sara_calendar.dart';
 import 'sara_habits.dart';
 import 'sara_insight_engine.dart';
 import 'sara_notice_composer.dart';
+import 'sara_urgent.dart';
 
 // ─────────────────────────────────────────────────────────────
 // SaraVoice — how Sara says it (owner 25-12b): simple everyday Arabic, as a
@@ -70,8 +71,18 @@ class SaraVoice {
         return out;
       };
 
-  SaraNotice _new(String topic, DateTime day, {required String route, String? cooldownKey, Map<String, dynamic>? params}) {
-    final texts = (ar ? kSaraNew : kSaraNewEn)[topic]!;
+  /// «بعد 3 أيام», «بكرة», «اليوم».
+  String when(int days) => ar
+      ? (days <= 0 ? 'اليوم' : days == 1 ? 'بكرة' : days == 2 ? 'بعد يومين' : 'بعد $days أيام')
+      : (days <= 0 ? 'today' : days == 1 ? 'tomorrow' : 'in $days days');
+
+  /// What cannot wait for the daily time (owner 25-12c).
+  SaraNotice urgent(String topic, DateTime day, {required String route, String? cooldownKey, Map<String, dynamic>? params}) =>
+      _new(topic, day, route: route, cooldownKey: cooldownKey, params: params, book: ar ? kSaraUrgent : kSaraUrgentEn);
+
+  SaraNotice _new(String topic, DateTime day, {required String route, String? cooldownKey, Map<String, dynamic>? params,
+      Map<String, List<(String, String)>>? book}) {
+    final texts = (book ?? (ar ? kSaraNew : kSaraNewEn))[topic]!;
     final t = _pick(texts, topic, day);
     var body = _fill(t.$2, params);
     if (ar && name.isNotEmpty && (_hash('$uid|$topic|turn') + day.day) % 3 == 0) body = 'يا $name، $body';

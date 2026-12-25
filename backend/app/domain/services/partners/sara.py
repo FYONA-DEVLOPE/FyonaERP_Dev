@@ -154,9 +154,30 @@ def screen_view(name, highlight=None, title: str = "") -> Optional[dict]:
 # The names an earlier prompt taught her.
 _OLD_NAMES = {"home": "home_m", "reports": "reports_m"}
 MAX_SHOTS = 4
+# The merchant's app, shown with its own pictures (owner 25-12c: a question
+# about the users' app is answered from the users' app). «u_» keeps its pages
+# apart from the marketers' pages of the same name.
+USERS = "u_"
+USER_SECTIONS = (("business", "تطبيق التاجر — الجوال، قسم الأعمال"), ("personal", "تطبيق المستخدم — الجوال، القسم الشخصي"),
+                 ("desktop", "نظام التاجر على الكمبيوتر"))
 
 
-def shots_view(raw: dict) -> Optional[dict]:
+def users_listing() -> str:
+    return "\n".join(f"[{title}]\n" + "\n".join(USERS + line for line in sara_shots.listing(sec).split("\n"))
+                     for sec, title in USER_SECTIONS)
+
+
+def _shot(name: str, button, lang: str) -> Optional[dict]:
+    if name.startswith(USERS) or name.startswith("d_"):
+        found = sara_shots.find(name.removeprefix(USERS), button)
+        if not found or sara_shots.catalog()[found[0]]["section"] == "partners":
+            return None
+        return {"shot": USERS + found[0], "spot": found[1], "app": "users", **sara_shots.served(*found, lang)}
+    found = sara_shots.find(_OLD_NAMES.get(name, name), button, "partners")
+    return {"shot": found[0], "spot": found[1]} if found else None
+
+
+def shots_view(raw: dict, lang: str = "ar") -> Optional[dict]:
     """Real pictures of the app, one button on each: [{shot, spot, text}].
     A picture or a button that does not exist is dropped, never invented."""
     asked = raw.get("shots") if isinstance(raw.get("shots"), list) else []
@@ -166,18 +187,20 @@ def shots_view(raw: dict) -> Optional[dict]:
         if not isinstance(a, dict):
             continue
         name = str(a.get("screen") or "").strip()
-        found = sara_shots.find(_OLD_NAMES.get(name, name), a.get("button"), "partners")
-        if found and found not in [(s["shot"], s["spot"]) for s in shots]:
-            shots.append({"shot": found[0], "spot": found[1], "text": _txt(a.get("text"), 160)})
+        found = _shot(name, a.get("button"), lang)
+        if found and (found["shot"], found["spot"]) not in [(s["shot"], s["spot"]) for s in shots]:
+            shots.append({**found, "text": _txt(a.get("text"), 160)})
     if not shots:
         return None
     shots = shots[:MAX_SHOTS]
     title = _txt(raw.get("title"), 60)
     first = shots[0]
     old = {v: k for k, v in _OLD_NAMES.items()}.get(first["shot"], first["shot"])
-    view = screen_view(old, first["spot"], title)
+    theirs = first.get("app") == "users"
+    view = None if theirs else screen_view(old, first["spot"], title)
     if view is None:
-        view = {"kind": "screen", "title": title, "name": sara_shots.catalog()[first["shot"]]["ar"], "app": "partners",
+        view = {"kind": "screen", "title": title, "name": first["page"] if theirs else sara_shots.catalog()[first["shot"]]["ar"],
+                "app": "users" if theirs else "partners",
                 "rows": [{"type": "button", "label": first["spot"], "sub": "", "hl": True}], "nav": [], "tab": -1, "nav_hl": -1}
     return {**view, "shots": shots}
 
@@ -189,13 +212,13 @@ def _txt(v, limit: int) -> str:
     return " ".join(str(v or "").split())[:limit]
 
 
-def clean_diagram(raw) -> Optional[dict]:
+def clean_diagram(raw, lang: str = "ar") -> Optional[dict]:
     """Only what the app can draw; anything else is dropped (never trusted)."""
     if not isinstance(raw, dict) or raw.get("kind") not in KINDS:
         return None
     kind = raw["kind"]
     if kind == "screen":
-        return shots_view(raw)
+        return shots_view(raw, lang)
     out: dict = {"kind": kind, "title": _txt(raw.get("title"), 60)}
 
     def items(src) -> list:
@@ -258,15 +281,15 @@ def _loose(raw: str) -> Optional[dict]:
     return data
 
 
-def clean_reply(raw: str, *, tutorials: bool = True) -> dict:
+def clean_reply(raw: str, *, tutorials: bool = True, lang: str = "ar") -> dict:
     """The model's answer → {text, diagram, tips}. A broken answer is still shown as text."""
     data = _loose(raw)
     if data is None or not str(data.get("text") or "").strip():
         text = _txt(raw, 900) if data is None and "{" not in (raw or "") else ""
-        return {"text": text or "ما قدرت أجاوب الآن، جرّب مرة ثانية.", "diagram": None, "tips": []}
+        return {"text": text or ("I could not answer now. Please try again." if lang == "en" else "ما قدرت أجاوب الآن، جرّب مرة ثانية."), "diagram": None, "tips": []}
     text = str(data.get("text") or "").strip()[:900]
     tips = [_txt(t, 60) for t in (data.get("tips") if isinstance(data.get("tips"), list) else []) if _txt(t, 60)][:3]
-    diagram = clean_diagram(data.get("diagram"))
+    diagram = clean_diagram(data.get("diagram"), lang)
     if diagram and diagram["kind"] == "screen" and not tutorials:
         diagram["rows"] = [r for r in diagram["rows"] if r.get("label") != "الشروحات التعليمية"]
     return {"text": text, "diagram": diagram, "tips": tips}
@@ -346,7 +369,7 @@ async def facts(db: AsyncSession, p: Partner) -> dict:
     }
 
 
-def advice(f: dict) -> list[dict]:
+def advice(f: dict, lang: str = "ar") -> list[dict]:
     """Plain rules on his own figures: what the «نصيحة اليوم» cards say (no model)."""
     out = []
     lead, ops, team = f["leads"], f["operations"], f["team"]
@@ -383,7 +406,22 @@ def advice(f: dict) -> list[dict]:
     if not out:
         out.append({"icon": "star", "title": "شغلك ماشي تمام",
                     "sub": "كمّل بنفس الهمة وزد زيارة تاجرين جدد اليوم."})
-    return out[:3]
+    out = out[:3]
+    if lang == "en":
+        rates = f["rates"]["desktop"]
+        en = {"bell": (f"{lead['new']} new activation requests", "Open “Activation requests” and accept before the merchant waits too long."),
+              "walk": (f"{lead['in_progress']} requests in progress", "Visit the merchant today, then press “Done” after the activation."),
+              "pin": ("Choose your marketing areas", "From “Account”, open “Marketing areas” so nearby merchants reach you."),
+              "store": ("Start with your first merchant today", "Visit 5 shops near you and let the merchant write your code when paying."),
+              "time": (f"{ops['days_since_last']} days without an operation", "Go back to a merchant you visited before; many subscribe on the second visit."),
+              "doc": ("Many of your operations were rejected", "Stay with the merchant while paying and make sure the receipt photo is clear."),
+              "chat": ("Many requests were not completed", "Ask me “How do I convince a merchant?” for a proven way."),
+              "pc": ("Try selling the computer edition", f"Your rate on it is {rates}% — higher than the phone."),
+              "team": (f"{team['to_next']} more members to level {team['next_level']}", "From “Team”, press “Add a member” and share your number."),
+              "wallet": ("Your balance is ready for payout", "From “Home”, press “Request payout”."),
+              "star": ("You are doing well", "Keep it up and add two new merchant visits today.")}
+        out = [{"icon": o["icon"], "title": en[o["icon"]][0], "sub": en[o["icon"]][1]} for o in out]
+    return out
 
 
 # ── what Sara is told ──
@@ -451,13 +489,20 @@ tips: سؤالان قصيران يسألهما المسوق لكِ أنتِ بع
 - أرقام: {"kind":"stats","title":"…","items":[{"icon":"…","title":"…","value":"…","sub":"…"}]}
 - صور حقيقية من التطبيق نفسه مع إشارة على الزر: {"kind":"screen","title":"…","shots":[{"screen":"اسم الصورة","button":"اسم الزر حرفياً","text":"وش يسوي هنا، جملة قصيرة"}]}
   ملزم: أي سؤال «وين ألقى» أو «وين أضغط» أو «كيف أسوي/أغيّر/أطلب/أضيف» شيئاً داخل التطبيق رسمته screen دائماً وليست steps ولا flow (هذه للكلام مع التاجر والتسويق فقط). وإذا ذكر شاشة موجودة في تطبيقه (التقارير، العمليات، الحساب…) دون أن يذكر التاجر فهو يقصد تطبيق المسوقين نفسه: عنصر لكل خطوة بترتيبها، من ١ إلى ٤، وكل عنصر يصله رسالة مستقلة بصورتها، فلا تكرري الخطوات في text (جملة واحدة تكفي).
-  اسم الصورة واسم الزر حرفياً من هذه القائمة فقط، والزر من نفس صورته. ما ليس فيها اشرحيه بالكلام بلا صورة، وممنوع اختراع شاشة أو زر:
+  اسم الصورة واسم الزر حرفياً من هذه القائمة فقط، والزر من نفس صورته. ما ليس فيها اشرحيه بالكلام بلا صورة، وممنوع اختراع شاشة أو زر.
+  وكذلك أي سؤال عن شيء داخل تطبيق المستخدمين (التاجر أو القسم الشخصي أو نسخة الكمبيوتر): كيف يسوي فاتورة، وين يلقى زر، كيف يضيف منتج أو عميل أو بنك أو دين أو ميزانية… رسمته screen من صور تطبيق المستخدمين التي أسماؤها تبدأ بـ u_ وليست من صور تطبيق المسوقين، والعكس صحيح. وإذا لم يحدد فصور الجوال، وصور الكمبيوتر (u_d_) إذا ذكر الكمبيوتر.
+صور تطبيق المسوقين:
 @@SCREENS@@
+صور تطبيق المستخدمين:
+@@USERS@@
 العناوين قصيرة (٤ كلمات تقريباً)، والعناصر من ٢ إلى ٥. الأيقونات المسموحة فقط: """ + " ".join(ICONS)
-STYLE = STYLE.replace("@@SCREENS@@", sara_shots.listing("partners"))
+STYLE = STYLE.replace("@@SCREENS@@", sara_shots.listing("partners")).replace("@@USERS@@", users_listing())
 
 
-def system_prompt(f: dict, knowledge: str) -> str:
+ENGLISH = """The marketer's app is in English (binding, above every rule about dialect): write everything the marketer reads — text, titles, items, tips, the words of every step — in simple, friendly, correct English, with no Arabic words. Plans, sections and buttons are called by their English names. Only the fields "screen" and "button" of a picture stay exactly as the list writes them."""
+
+
+def system_prompt(f: dict, knowledge: str, lang: str = "ar") -> str:
     today = f.get("today")
     mine = json.dumps({k: v for k, v in f.items() if k not in ("notes", "has_tutorials", "system", "today")}, ensure_ascii=False)
     labels = LABELS if f.get("has_tutorials") else LABELS.replace("«الشروحات التعليمية»، ", "")
@@ -472,6 +517,8 @@ def system_prompt(f: dict, knowledge: str) -> str:
         parts.append("ملاحظات الإدارة (حقائق معتمدة؛ وإن ذُكر فيها سعر يخالف «الباقات والأسعار الآن» فالصحيح هو «الباقات والأسعار الآن»):\n" + f["notes"])
     if knowledge:
         parts.append("معلومات النظام (تطبيق التاجر) المتعلقة بالسؤال:\n" + knowledge)
+    if lang == "en":
+        parts.append(ENGLISH)
     return "\n\n".join(parts)
 
 
@@ -497,7 +544,7 @@ class SaraUnavailable(Exception):
     pass
 
 
-async def answer(db: AsyncSession, p: Partner, message: str, history: list[dict], *, ask=None) -> dict:
+async def answer(db: AsyncSession, p: Partner, message: str, history: list[dict], *, ask=None, lang: str = "ar") -> dict:
     """One answer for this marketer. [ask] replaces the model in tests."""
     f = await facts(db, p)
     # One system message and one user message: the talk so far is quoted
@@ -511,7 +558,7 @@ async def answer(db: AsyncSession, p: Partner, message: str, history: list[dict]
     ask_now = message.strip()[:1200]
     if said:
         ask_now = "المحادثة السابقة:\n" + "\n".join(said) + "\n\nسؤال المسوق الآن: " + ask_now
-    msgs = [{"role": "system", "content": system_prompt(f, knowledge_for(message))},
+    msgs = [{"role": "system", "content": system_prompt(f, knowledge_for(message), lang)},
             {"role": "user", "content": ask_now}]
     try:
         raw = await (ask or _ask_model)(msgs, message)
@@ -520,7 +567,7 @@ async def answer(db: AsyncSession, p: Partner, message: str, history: list[dict]
     except Exception as exc:  # noqa: BLE001
         logger.warning("partner_sara_model_failed", error=str(exc)[:300])
         raise SaraUnavailable() from exc
-    return clean_reply(raw, tutorials=f["has_tutorials"])
+    return clean_reply(raw, tutorials=f["has_tutorials"], lang=lang)
 
 
 async def _ask_model(msgs: list[dict], question: str) -> str:

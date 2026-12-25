@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../../core/config/app_config.dart';
 import '../../../../core/theme/app_colors.dart';
 
 /// Sara's pictures of the app itself (owner 25-12b: «لا تخترع أشكال… صورة من
@@ -11,30 +13,50 @@ import '../../../../core/theme/app_colors.dart';
 /// and a button; the picture and the button's place come from here, made by
 /// tools/sara_shots/build.py from the real app. Nothing is ever drawn.
 class SaraShot {
-  const SaraShot({required this.id, required this.title, required this.size, required this.spots});
-  final String id, title;
+  const SaraShot({required this.id, required this.title, required this.size, required this.spots,
+      this.titleEn = '', this.names = const {}, this.spotsEn = const {}, this.files = const []});
+  final String id, title, titleEn;
   final Size size;
   final Map<String, Rect> spots;
 
-  /// The button's place; names match without marks, spaces or «ال» quotes.
-  Rect? spot(String name) {
+  /// The same page in English: its own picture, every button's English name
+  /// and place (owner 25-12c). Empty where the page has no English picture.
+  final Map<String, String> names;
+  final Map<String, Rect> spotsEn;
+
+  /// The picture's name on the server, Arabic then English.
+  final List<String> files;
+
+  /// The button's name as this shot lists it, from either language.
+  String? named(String name) {
     final want = _norm(name);
     if (want.isEmpty) return null;
-    for (final e in spots.entries) {
-      if (_norm(e.key) == want) return e.value;
+    for (final n in spots.keys) {
+      if (_norm(n) == want || _norm(names[n] ?? '') == want) return n;
     }
     return null;
   }
 
+  /// The pictures come from the server once and stay on the device: the app
+  /// itself stays small (owner 25-12c: a picture for every screen).
+  String url({bool english = false}) => files.isEmpty ? '' : '${AppConfig.apiBaseUrl}/partners/sara/shots/${english && files.length > 1 ? files[1] : files.first}';
+
+  /// The button's place; names match without marks, spaces or «ال» quotes.
+  Rect? spot(String name, {bool english = false}) => (english ? spotsEn : spots)[named(name)];
+
   bool get wide => size.width > 600;
 
-  static String _norm(String s) => s.replaceAll(RegExp(r'''[«»"'*\s]+'''), '');
+  static String _norm(String s) => s.replaceAll(RegExp(r'''[«»"'*\s]+'''), '').toLowerCase();
 }
 
 class SaraShots {
   static Map<String, SaraShot>? _all;
   static Future<Map<String, SaraShot>>? _loading;
   static Map<String, SaraShot>? get ready => _all;
+
+  /// Tests draw the picture from the disk instead of the network.
+  @visibleForTesting
+  static ImageProvider Function(String url)? debugPicture;
 
   static Future<Map<String, SaraShot>> load() => _loading ??= () async {
         final out = <String, SaraShot>{};
@@ -46,11 +68,11 @@ class SaraShots {
               id: id,
               title: '${m['ar']}',
               size: Size((m['w'] as num).toDouble(), (m['h'] as num).toDouble()),
-              spots: {
-                for (final e in (m['spots'] as Map<String, dynamic>).entries)
-                  e.key: Rect.fromLTWH((e.value[0] as num).toDouble(), (e.value[1] as num).toDouble(),
-                      (e.value[2] as num).toDouble(), (e.value[3] as num).toDouble()),
-              },
+              titleEn: '${m['en'] ?? ''}',
+              files: [for (final f in (m['files'] as List? ?? const [])) '$f'],
+              spots: _rects(m['spots']),
+              names: {for (final e in ((m['names'] as Map?) ?? const {}).entries) '${e.key}': '${e.value}'},
+              spotsEn: _rects(m['spots_en']),
             );
           });
         } catch (_) {
@@ -58,6 +80,12 @@ class SaraShots {
         }
         return _all = out;
       }();
+
+  static Map<String, Rect> _rects(dynamic v) => {
+        for (final e in ((v as Map?) ?? const {}).entries)
+          '${e.key}': Rect.fromLTWH((e.value[0] as num).toDouble(), (e.value[1] as num).toDouble(),
+              (e.value[2] as num).toDouble(), (e.value[3] as num).toDouble()),
+      };
 }
 
 /// The part of the picture worth showing: around the button, never the
@@ -77,6 +105,7 @@ class SaraShotView extends StatelessWidget {
 
   /// The words are already said beside the picture.
   final bool wordless;
+
   final TextStyle style;
   final TextDirection direction;
 
@@ -86,13 +115,17 @@ class SaraShotView extends StatelessWidget {
         initialData: SaraShots.ready,
         builder: (context, snap) {
           final shot = snap.data?[id];
-          final at = shot?.spot(spot);
-          final words = wordless ? '' : (text.isNotEmpty ? text : spot);
+          // The picture is in the app's language; a page without an English
+          // copy keeps its Arabic one.
+          final button = shot?.named(spot);
+          final english = Localizations.maybeLocaleOf(context)?.languageCode == 'en' && (shot?.spotsEn.containsKey(button) ?? false);
+          final at = shot?.spot(spot, english: english);
+          final words = wordless ? '' : (text.isNotEmpty ? text : (english ? shot?.names[button] : null) ?? spot);
           return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
             if (words.isNotEmpty) Text(words, textDirection: direction, style: style),
             if (shot != null && at != null) ...[
               if (words.isNotEmpty) const SizedBox(height: 8),
-              _Picture(shot: shot, at: at),
+              _Picture(shot: shot, at: at, english: english),
             ],
           ]);
         },
@@ -100,8 +133,9 @@ class SaraShotView extends StatelessWidget {
 }
 
 class _Picture extends StatelessWidget {
-  const _Picture({required this.shot, required this.at});
+  const _Picture({required this.shot, required this.at, required this.english});
   final SaraShot shot;
+  final bool english;
   final Rect at;
 
   @override
@@ -110,7 +144,7 @@ class _Picture extends StatelessWidget {
     final crop = saraShotCrop(shot, at);
     return Semantics(
       image: true,
-      label: shot.title,
+      label: english ? shot.titleEn : shot.title,
       child: LayoutBuilder(builder: (context, box) {
         final width = math.min(box.maxWidth, shot.wide ? 560.0 : 340.0);
         final k = width / crop.width;
@@ -129,8 +163,16 @@ class _Picture extends StatelessWidget {
                 top: -crop.top * k,
                 width: shot.size.width * k,
                 height: shot.size.height * k,
-                child: Image.asset('assets/sara_shots/${shot.id}.webp', fit: BoxFit.fill, filterQuality: FilterQuality.medium,
-                    errorBuilder: (_, _, _) => const SizedBox.shrink()),
+                child: SaraShots.debugPicture != null
+                    ? Image(image: SaraShots.debugPicture!(shot.url(english: english)), fit: BoxFit.fill, filterQuality: FilterQuality.medium)
+                    : CachedNetworkImage(
+                  imageUrl: shot.url(english: english),
+                  fit: BoxFit.fill,
+                  filterQuality: FilterQuality.medium,
+                  fadeInDuration: const Duration(milliseconds: 180),
+                  placeholder: (_, _) => ColoredBox(color: dark ? const Color(0xFF23262D) : const Color(0xFFE9ECEF)),
+                  errorWidget: (_, _, _) => ColoredBox(color: dark ? const Color(0xFF23262D) : const Color(0xFFE9ECEF)),
+                ),
               ),
               Positioned.fill(child: CustomPaint(painter: _RingPainter(ring, dark))),
             ]),

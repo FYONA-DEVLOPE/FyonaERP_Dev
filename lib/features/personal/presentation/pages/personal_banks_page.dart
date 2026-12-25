@@ -734,7 +734,7 @@ class _PersonalBanksPageState extends ConsumerState<PersonalBanksPage> {
                 : Text(label, style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 12), color: AppColors.textDisabled)),
           ),
           if (selected != null) PersonalAccountTypeTag(accounts: accounts, account: selected),
-          Icon(Icons.chevron_left_rounded, color: AppColors.textDisabled, size: 20),
+          Icon(Icons.chevron_right_rounded, color: AppColors.textDisabled, size: 20),
         ]),
       ),
     );
@@ -815,7 +815,7 @@ class _TransferAccountPickerSheetState extends State<_TransferAccountPickerSheet
                 if (showCurrencies)
                   GestureDetector(
                     onTap: () => setState(() => _selectedBank = null),
-                    child: Icon(Icons.arrow_forward_ios_rounded, size: 18, color: AppColors.primary),
+                    child: Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: AppColors.primary),
                   ),
                 if (showCurrencies) const SizedBox(width: 8),
                 Expanded(
@@ -883,7 +883,7 @@ class _TransferAccountPickerSheetState extends State<_TransferAccountPickerSheet
                                     ],
                                   ),
                                 ),
-                                Icon(Icons.chevron_left_rounded, color: AppColors.textDisabled, size: 22),
+                                Icon(Icons.chevron_right_rounded, color: AppColors.textDisabled, size: 22),
                               ],
                             ),
                           ),
@@ -938,7 +938,7 @@ class _TransferAccountPickerSheetState extends State<_TransferAccountPickerSheet
                                     ],
                                   ),
                                 ),
-                                Icon(Icons.chevron_left_rounded, color: AppColors.textDisabled, size: 22),
+                                Icon(Icons.chevron_right_rounded, color: AppColors.textDisabled, size: 22),
                               ],
                             ),
                           ),
@@ -1247,7 +1247,7 @@ class _InputField extends StatelessWidget {
     return FyonaTextField(
       controller: controller, keyboardType: keyboardType, onChanged: onChanged, readOnly: readOnly,
       inputFormatters: isAmount ? [AmountInputFormatter()] : null,
-      textAlign: TextAlign.right,
+      textAlign: TextAlign.start,
       style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 14), color: readOnly ? AppColors.textDisabled : AppColors.textPrimary),
       decoration: InputDecoration(
         hintText: label, hintStyle: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 13), color: AppColors.textPlaceholder),

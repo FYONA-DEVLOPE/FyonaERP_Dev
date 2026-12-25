@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/features/personal/data/models/personal_models.dart' show isCashAccount;
 import 'dart:async';
 import 'package:fyona_flutter/features/core_business/data/invoice_rate_lookup.dart';
 import 'package:fyona_flutter/core/desktop/desk_popups.dart';
@@ -815,6 +816,7 @@ String _fmt(double v) =>
 
 /// Full, unambiguous account chip: «كاش-USD», «بنك التضامن-SAR».
 String _acctLabel(SalePaymentRow r) {
-  final bank = r.bankName.trim().isEmpty ? r.accountName : r.bankName;
+  final name = r.bankName.trim().isEmpty ? r.accountName : r.bankName;
+  final bank = isCashAccount(name) ? arEn('كاش', 'Cash') : name;
   return r.currency.isEmpty ? bank : '$bank-${r.currency}';
 }

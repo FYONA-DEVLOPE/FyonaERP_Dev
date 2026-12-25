@@ -158,7 +158,7 @@ class _PersonalTransferPageState extends ConsumerState<PersonalTransferPage> {
                 style: TextStyle(fontFamily: 'Cairo', fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.primary),
               ),
             const SizedBox(width: 4),
-            Icon(Icons.chevron_left_rounded, color: AppColors.textDisabled, size: 20),
+            Icon(Icons.chevron_right_rounded, color: AppColors.textDisabled, size: 20),
           ],
         ),
       ),
@@ -191,7 +191,7 @@ class _PersonalTransferPageState extends ConsumerState<PersonalTransferPage> {
                       isFrom: true,
                     ),
                     SizedBox(height: R.spacing(context, AppSpacing.sm)),
-                    TwoToneIcon(data: TwoToneIcons.arrowLeft, size: 32, outlineColor: AppColors.info),
+                    TwoToneIcon(data: TwoToneIcons.arrowDown, size: 32, outlineColor: AppColors.info),
                     SizedBox(height: R.spacing(context, AppSpacing.sm)),
                     _buildAccountField(
                       label: l10n.translate('toAccountLabel'),
@@ -206,7 +206,7 @@ class _PersonalTransferPageState extends ConsumerState<PersonalTransferPage> {
                 controller: _amountController,
                 keyboardType: TextInputType.number,
                 inputFormatters: [AmountInputFormatter()],
-                textAlign: TextAlign.right,
+                textAlign: TextAlign.start,
                 decoration: InputDecoration(
                   labelText: l10n.translate('amount'),
                   filled: true, fillColor: AppColors.surfaceVariant,
@@ -220,7 +220,7 @@ class _PersonalTransferPageState extends ConsumerState<PersonalTransferPage> {
               SizedBox(height: R.spacing(context, AppSpacing.sm)),
               FyonaTextField(
                 controller: _descController,
-                textAlign: TextAlign.right,
+                textAlign: TextAlign.start,
                 decoration: InputDecoration(
                   labelText: l10n.translate('description'),
                   filled: true, fillColor: AppColors.surfaceVariant,
@@ -487,7 +487,7 @@ class _AccountPickerSheetState extends State<_AccountPickerSheet> {
                             _selectedAccountId = null;
                           });
                         },
-                        child: Icon(Icons.arrow_forward_ios_rounded, size: 18, color: AppColors.primary),
+                        child: Icon(Icons.arrow_back_ios_new_rounded, size: 18, color: AppColors.primary),
                       ),
                     if (showCurrencies) const SizedBox(width: 8),
                     Expanded(
@@ -559,7 +559,7 @@ class _AccountPickerSheetState extends State<_AccountPickerSheet> {
                                         ],
                                       ),
                                     ),
-                                    Icon(Icons.chevron_left_rounded, color: AppColors.textDisabled, size: 22),
+                                    Icon(Icons.chevron_right_rounded, color: AppColors.textDisabled, size: 22),
                                   ],
                                 ),
                               ),
@@ -615,7 +615,7 @@ class _AccountPickerSheetState extends State<_AccountPickerSheet> {
                                         ],
                                       ),
                                     ),
-                                    Icon(Icons.chevron_left_rounded, color: AppColors.textDisabled, size: 22),
+                                    Icon(Icons.chevron_right_rounded, color: AppColors.textDisabled, size: 22),
                                   ],
                                 ),
                               ),

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/services/currency/business_currency_scope.dart' show bizEnabledCurrenciesProvider;
 import '../../../../core/services/currency/currency_engine.dart';
 import 'package:uuid/uuid.dart';
 
@@ -8,7 +9,9 @@ import '../../../business_banks/presentation/providers/local_business_banking.da
 import '../../../branches/data/branch_scope.dart';
 import '../../../core_business/data/local_directory/directory_database.dart';
 import '../../../core_business/data/local_directory/directory_pilot.dart';
+import '../../../../core/localization/app_localizations.dart';
 import '../../../core_business/data/local_ledger/business_money.dart';
+import 'sara_display.dart';
 import '../../../core_business/presentation/providers/business_ledger_session.dart';
 import '../../../core_business/data/project_settings_api.dart';
 import '../../../dashboard/presentation/providers/business_dashboard_providers.dart';
@@ -19,6 +22,7 @@ import '../../../purchases/presentation/providers/purchase_providers.dart';
 import '../../../reconciliation/data/reconciliation_api.dart';
 import '../../../reports/data/reports_api.dart';
 import '../../../returns/presentation/providers/returns_providers.dart';
+import 'business_sara_guard.dart';
 import '../../../sales/presentation/providers/sale_providers.dart';
 
 /// Reads a provider (WidgetRef.read / Ref.read / ProviderContainer.read).
@@ -143,7 +147,7 @@ abstract final class BusinessDeviceRouter {
 
     // ── settings ─────────────────────────────────────────────────────────
     ('GET', '/business/project-settings', (r, p, q, b) => r(projectSettingsApiProvider).load()),
-    ('PUT', '/business/project-settings', (r, p, q, b) => _done(r(projectSettingsApiProvider).save(b))),
+    ('PUT', '/business/project-settings', (r, p, q, b) => _done(_saveSettings(r, b))),
     // The phone's own approved rates (same as every screen); never invented.
     ('GET', '/business/exchange-rate', (r, p, q, b) async {
       final from = _req(q, 'from').toUpperCase(), to = _req(q, 'to').toUpperCase();
@@ -154,8 +158,8 @@ abstract final class BusinessDeviceRouter {
       return {'from': from, 'to': to, 'rate': rate};
     }),
     ('GET', '/business/enabled-currencies', (r, p, q, b) async {
-      final settings = await r(projectSettingsApiProvider).load();
-      return {'enabled_branch_currencies': settings['enabled_currencies'] ?? const []};
+      // The very set the screens' currency pickers show.
+      return {'enabled_branch_currencies': (await r(bizEnabledCurrenciesProvider.future)).toList()..sort()};
     }),
   ];
 
@@ -214,17 +218,73 @@ abstract final class BusinessDeviceRouter {
       return {'success': false, 'error': reason, 'message': reason};
     }
     try {
-      final data = await hit.$1(read, hit.$2, {...?params}, {...?body});
+      final sent = <String, dynamic>{...?body};
+      final refusal = await check(read, method: method, path: path, body: sent);
+      if (refusal != null) return refusal.toJson();
+      final data = await hit.$1(read, hit.$2, {...?params}, sent);
       return {'success': true, 'data': data};
     } catch (error) {
-      final reason = _reason(error);
-      return {'success': false, 'error': reason, 'message': reason};
+      return saraReason(error).toJson();
     }
   }
 
-  static String _reason(Object error) {
-    final text = '$error'.replaceFirst(RegExp(r'^[A-Za-z]*(Exception|Error)[: ]*'), '').trim();
-    return text.isEmpty || text.length > 400 ? 'رفض التطبيق العملية. راجع البيانات.' : text;
+  /// The card names the accounts it moves money in; an account that cannot be
+  /// named is left out, never shown as a code.
+  static Future<Map<String, dynamic>> named(ProviderReader read, Map<String, dynamic> details, {required bool onDevice}) async {
+    final ids = [for (final k in details.keys) if (k.endsWith('account_id') && details[k] != null) k];
+    if (ids.isEmpty) return details;
+    List accounts = const [];
+    if (onDevice) {
+      try {
+        accounts = [for (final a in await _bankAccounts(read)) if (a is Map) a];
+      } catch (_) {}
+    }
+    return {
+      for (final e in details.entries)
+        if (!ids.contains(e.key)) e.key: e.value
+        else if (accounts.where((a) => '${a['id']}' == '${e.value}').firstOrNull case final Map a) ...{
+          e.key: e.value,
+          e.key.replaceFirst(RegExp(r'_id$'), '_label'): ['${shownBankName(a['bank_name'])}', saraCurrencyLabel('${a['currency'] ?? ''}', arabic: AppLocalizations.currentLanguage == 'ar')].where((x) => x.isNotEmpty).join(' · '),
+        },
+    };
+  }
+
+  /// The rules the screens apply before saving (enabled currencies, one
+  /// account per bank + currency + type), asked before anything runs. The
+  /// body may be corrected in place.
+  static Future<SaraRefusal?> check(
+    ProviderReader read, {
+    required String method,
+    required String path,
+    required Map<String, dynamic> body,
+  }) async {
+    if (method.toUpperCase() == 'GET' || method.toUpperCase() == 'DELETE') return null;
+    final clean = path.split('?').first;
+    if (!saraRulesApply(clean, body)) return null;
+    try {
+      final accounts = [for (final a in await _bankAccounts(read)) if (a is Map) a];
+      return saraBusinessRules(method: method, path: clean, body: body,
+          enabled: await read(bizEnabledCurrenciesProvider.future), accounts: accounts);
+    } catch (error) {
+      return saraReason(error);
+    }
+  }
+
+  /// Enabling currencies on a device-ledger branch goes through the same
+  /// save as «تخصيص العملات»; other settings keep their own way.
+  static Future<void> _saveSettings(ProviderReader read, Map<String, dynamic> body) async {
+    final codes = body['enabled_currencies'];
+    final local = read(localBusinessBankingProvider);
+    if (codes is! List || local == null) return read(projectSettingsApiProvider).save(body);
+    final wanted = {for (final c in codes) '$c'.toUpperCase()};
+    final before = await local.cashCurrencies();
+    // Sara only adds: switching a currency off belongs to the user's screen.
+    if (!wanted.containsAll(before)) {
+      throw StateError('إيقاف عملة يتم من شاشة «تخصيص العملات» فقط.');
+    }
+    await local.saveCashCurrencies(before, wanted, const Uuid().v4());
+    final rest = {...body}..remove('enabled_currencies');
+    if (rest.isNotEmpty) await read(projectSettingsApiProvider).save(rest);
   }
 
   /// The chat screen's ref while a request runs (local writes that need

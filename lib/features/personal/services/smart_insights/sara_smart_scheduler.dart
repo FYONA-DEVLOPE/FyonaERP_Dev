@@ -222,8 +222,10 @@ class SaraSmartScheduler {
   ///
   /// [keepPlanned]: days that already have a pending digest keep it (it
   /// was planned from real data); only the missing days get [slots].
+  ///
+  /// [urgent]: the few payments that cannot wait for the daily time.
   static Future<void> apply(List<SaraSlot> slots,
-      {bool keepPlanned = false}) async {
+      {bool keepPlanned = false, List<SaraSlot> urgent = const []}) async {
     try {
       await lastFiredDay(); // harvest before overwriting the store
       final old = _decode(await PersonalReminderStore.read(storeKey));
@@ -231,8 +233,7 @@ class SaraSmartScheduler {
       if (keepPlanned) {
         final pending = <String, Map<String, dynamic>>{
           for (final e in old.entries)
-            if (((e.value['millis'] as num?)?.toInt() ?? 0) > nowMs &&
-                (e.value['day']?.toString() ?? '').length == 8)
+            if (((e.value['millis'] as num?)?.toInt() ?? 0) > nowMs)
               e.key: e.value,
         };
         final days = pending.values.map((e) => e['day'].toString()).toSet();
@@ -247,7 +248,10 @@ class SaraSmartScheduler {
         await PersonalReminderStore.write(storeKey, jsonEncode(store));
         return;
       }
-      final keep = slots.map((s) => requestCodeForDay(s.dayKey)).toSet();
+      final keep = {
+        for (final s in slots) requestCodeForDay(s.dayKey),
+        for (final s in urgent) requestCodeForUrgent(s.dayKey),
+      };
       for (final e in old.values) {
         final rc = (e['requestCode'] as num?)?.toInt() ?? 0;
         final millis = (e['millis'] as num?)?.toInt() ?? 0;
@@ -263,9 +267,29 @@ class SaraSmartScheduler {
         store['sara_${s.dayKey}'] = entry;
         await _schedule(entry, s.fireAt);
       }
+      for (final s in urgent) {
+        final entry = _urgentEntry(s);
+        store['sara_now_${s.dayKey}'] = entry;
+        await _schedule(entry, s.fireAt);
+      }
       await PersonalReminderStore.write(storeKey, jsonEncode(store));
     } catch (_) {}
   }
+
+  static int requestCodeForUrgent(String dayKey) =>
+      ReminderCodec.requestCode('sara:now:$dayKey');
+
+  /// No «day»: it is not the day's message, so it never counts as one and
+  /// a new daily time does not move it.
+  static Map<String, dynamic> _urgentEntry(SaraSlot s) => ReminderCodec.buildEntry(
+        millis: s.fireAt.millisecondsSinceEpoch,
+        title: s.notice.title,
+        body: s.notice.body,
+        kind: kind,
+        refId: 'now-${s.dayKey}',
+        requestCode: requestCodeForUrgent(s.dayKey),
+        route: s.notice.route,
+      );
 
   static Map<String, dynamic> _entry(SaraSlot s) => ReminderCodec.buildEntry(
         millis: s.fireAt.millisecondsSinceEpoch,
@@ -306,6 +330,7 @@ class SaraSmartScheduler {
       final ms = (now ?? DateTime.now()).millisecondsSinceEpoch;
       int? best;
       for (final e in all.values) {
+        if ('${e['refId'] ?? ''}'.startsWith('now-')) continue; // not the daily one
         final m = (e['millis'] as num?)?.toInt() ?? 0;
         if (m > ms && (best == null || m < best)) best = m;
       }

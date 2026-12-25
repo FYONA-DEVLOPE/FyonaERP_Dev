@@ -100,7 +100,7 @@ class WebTutorialEngine implements TutorialEngine {
   }
 }
 
-String playerUrl(String apiBase, String youtubeId, {int start = 0, String lang = 'ar'}) => '$apiBase/tutorials/player?v=$youtubeId&s=$start&hl=$lang&pv=2';
+String playerUrl(String apiBase, String youtubeId, {int start = 0, String lang = 'ar'}) => '$apiBase/tutorials/player?v=$youtubeId&s=$start&hl=$lang&pv=3';
 
 /// The computer: the same page inside WebView2 (already part of the Windows
 /// edition for the card fields).
@@ -876,7 +876,36 @@ class TutorialTile extends StatelessWidget {
     final title = str(video[ar ? 'title_ar' : 'title_en'], str(video['title_ar']));
     final parts = video['chapters'] is List ? (video['chapters'] as List).length : 0;
     final dur = num0(video['duration_sec']);
-    final w = compact ? 104.0 : 128.0;
+    // The name first: whole, on one line of its own over the full width of
+    // the card (owner 25-12c — beside the picture a long name became tiny).
+    final name = OneLineTitle(title, key: const ValueKey('tile-title'), style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w800, fontSize: compact ? 15 : 17, height: 1.5, color: _p.text));
+    final count = parts == 0
+        ? null
+        : Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.format_list_bulleted_rounded, size: 15, color: _p.text2),
+            const SizedBox(width: 5),
+            Text(ar ? '$parts أجزاء' : '$parts parts', style: TextStyle(fontFamily: 'Cairo', color: _p.text2, fontSize: 12.5, fontWeight: FontWeight.w700)),
+          ]);
+    final play = Container(
+      width: compact ? 30 : 46,
+      height: compact ? 30 : 46,
+      decoration: BoxDecoration(color: _red, shape: BoxShape.circle, boxShadow: const [BoxShadow(color: Color(0x55000000), blurRadius: 12, offset: Offset(0, 3))]),
+      child: Icon(Icons.play_arrow_rounded, color: Colors.white, size: compact ? 21 : 32),
+    );
+    final picture = Stack(fit: StackFit.expand, children: [
+      Image.network(str(video['thumb']), fit: BoxFit.cover, errorBuilder: (_, _, _) => const ColoredBox(color: Color(0xFF131418))),
+      Center(child: play),
+      if (dur > 0)
+        Positioned(
+          right: 6,
+          bottom: 6,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(7)),
+            child: Text(clock(dur), style: TextStyle(color: Colors.white, fontSize: compact ? 10.5 : 12.5, fontWeight: FontWeight.w800)),
+          ),
+        ),
+    ]);
     return DefaultTextStyle.merge(
      style: TextStyle(fontFamily: 'Cairo', color: _p.text),
      child: Material(
@@ -888,63 +917,94 @@ class TutorialTile extends StatelessWidget {
           HapticFeedback.selectionClick();
           onTap();
         },
-        child: Container(
-          padding: const EdgeInsets.all(8),
+        child: Ink(
           decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: _p.border)),
-          child: Row(children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: SizedBox(
-                width: w,
-                height: w * 9 / 16,
-                child: Stack(fit: StackFit.expand, children: [
-                  Image.network(str(video['thumb']), fit: BoxFit.cover, errorBuilder: (_, _, _) => const ColoredBox(color: Color(0xFF131418))),
-                  Center(
-                    child: Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(color: _red, shape: BoxShape.circle),
-                      child: const Icon(Icons.play_arrow_rounded, color: Colors.white, size: 24),
-                    ),
+          child: compact
+              ? Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Row(children: [
+                    ClipRRect(borderRadius: BorderRadius.circular(11), child: SizedBox(width: 88, height: 50, child: picture)),
+                    const SizedBox(width: 12),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [name, ?count])),
+                  ]),
+                )
+              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  ClipRRect(
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(17)),
+                    child: AspectRatio(aspectRatio: 2.05, child: picture),
                   ),
-                  if (dur > 0)
-                    Positioned(
-                      right: 4,
-                      bottom: 4,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                        decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(5)),
-                        child: Text(clock(dur), style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w800)),
-                      ),
-                    ),
-                ]),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                // The name only, whole, on one line: a long one shrinks to fit
-                // (owner 25-12). The description shows inside the lesson.
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Text(title, key: const ValueKey('tile-title'), maxLines: 1, softWrap: false, style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w900, height: 1.4, color: _p.text)),
-                ),
-                if (parts > 0)
                   Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(Icons.format_list_bulleted_rounded, size: 14, color: _p.text3),
-                      const SizedBox(width: 4),
-                      Text(ar ? '$parts أجزاء' : '$parts parts', style: TextStyle(color: _p.text3, fontSize: 12, fontWeight: FontWeight.w700)),
-                    ]),
+                    padding: const EdgeInsets.fromLTRB(14, 9, 14, 11),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [name, ?count]),
                   ),
-              ]),
-            ),
-          ]),
+                ]),
         ),
       ),
      ),
     );
   }
+}
+
+/// A lesson's name on one line, always whole (owner 25-12c): it may shrink a
+/// little; a name too long for that slides slowly to its end and back, so it
+/// is never cut and never too small to read.
+class OneLineTitle extends StatefulWidget {
+  const OneLineTitle(this.text, {super.key, required this.style, this.least = .8});
+  final String text;
+  final TextStyle style;
+  final double least;
+  @override
+  State<OneLineTitle> createState() => _OneLineTitleState();
+}
+
+class _OneLineTitleState extends State<OneLineTitle> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this);
+  double _extra = 0;
+
+  void _slide(double extra) {
+    if ((extra - _extra).abs() < 1) return;
+    _extra = extra;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (_extra <= 0) return _c.stop();
+      _c.duration = Duration(milliseconds: 3200 + (_extra * 34).round());
+      _c.repeat(reverse: true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        final style = DefaultTextStyle.of(context).style.merge(widget.style);
+        final dir = Directionality.of(context);
+        final painter = TextPainter(text: TextSpan(text: widget.text, style: style), textDirection: dir, maxLines: 1, textScaler: MediaQuery.textScalerOf(context))..layout();
+        final need = painter.width + 1;
+        painter.dispose();
+        final scale = need <= box.maxWidth ? 1.0 : (box.maxWidth / need).clamp(widget.least, 1.0);
+        final small = style.copyWith(fontSize: (style.fontSize ?? 14) * scale);
+        final extra = need * scale - box.maxWidth;
+        final still = extra <= .5 || MediaQuery.disableAnimationsOf(context);
+        _slide(still ? 0 : extra);
+        final line = Text(widget.text, maxLines: 1, softWrap: false, overflow: TextOverflow.visible, style: small);
+        if (extra <= .5) return line;
+        if (still) return FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: line);
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          physics: const NeverScrollableScrollPhysics(),
+          child: AnimatedBuilder(
+            animation: _c,
+            builder: (_, child) {
+              // Rests at both ends long enough to be read.
+              final x = Curves.easeInOut.transform(((_c.value - .22) / .56).clamp(0.0, 1.0)) * extra;
+              return Transform.translate(offset: Offset(dir == TextDirection.rtl ? x : -x, 0), child: child);
+            },
+            child: line,
+          ),
+        );
+      });
 }

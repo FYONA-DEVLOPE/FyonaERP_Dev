@@ -728,7 +728,7 @@ class _InvoiceDesignEditorPageState
                       fontSize: R.fontSize(context, 13),
                       color: AppColors.textPrimary)),
             ),
-            Icon(Icons.chevron_left_rounded, color: AppColors.textSecondary),
+            Icon(Icons.chevron_right_rounded, color: AppColors.textSecondary),
           ]),
         ),
       );

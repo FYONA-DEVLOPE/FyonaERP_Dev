@@ -400,8 +400,8 @@ class SaraVerificationGateway {
       route: route,
       serverConfirmed: false,
       syncState: syncState,
-      messageAr: '$successAr تم حفظ العملية محليًا وهي بانتظار المزامنة.',
-      messageEn: '$successEn Saved locally and pending server sync.',
+      messageAr: '${successAr.replaceFirst(RegExp(r'[.\s]+$'), '')}. محفوظ على جهازك ويتزامن تلقائيًا.',
+      messageEn: '${successEn.replaceFirst(RegExp(r'[.\s]+$'), '')}. Saved on your device; it syncs by itself.',
       data: data,
       row: row,
     );

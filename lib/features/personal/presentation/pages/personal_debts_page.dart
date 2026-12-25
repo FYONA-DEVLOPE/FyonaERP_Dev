@@ -876,7 +876,7 @@ class _DebtFormSheetState extends ConsumerState<_DebtFormSheet> {
                       Text(l10n.translate('dueTime'), style: TextStyle(fontFamily: 'Cairo', fontSize: 11, color: AppColors.textSecondary)),
                       Text(_reminderTime != null ? _reminderTime!.format(context) : l10n.translate('pickTime'), style: TextStyle(fontFamily: 'Cairo', fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF7A1020))),
                     ])),
-                    Icon(Icons.chevron_left, color: AppColors.textDisabled, size: 18),
+                    Icon(Icons.chevron_right, color: AppColors.textDisabled, size: 18),
                   ]),
                 ),
               ),
@@ -924,7 +924,7 @@ class _DebtFormSheetState extends ConsumerState<_DebtFormSheet> {
   Widget _buildField({required TextEditingController controller, required String label, required TwoToneIconData icon, TextInputType? keyboardType, int maxLines = 1}) {
     return FyonaTextField(
       controller: controller, keyboardType: keyboardType, maxLines: maxLines,
-      textAlign: TextAlign.right,
+      textAlign: TextAlign.start,
       style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 14), color: AppColors.textPrimary),
       decoration: InputDecoration(
         hintText: label,
@@ -1262,7 +1262,7 @@ class _DebtPaySheetState extends ConsumerState<_DebtPaySheet> {
                   Expanded(child: FyonaTextField(
               controller: _amountCtrl, keyboardType: TextInputType.number,
               inputFormatters: [AmountInputFormatter()],
-              textAlign: TextAlign.right,
+              textAlign: TextAlign.start,
               style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 14), color: AppColors.textPrimary),
               decoration: InputDecoration(
                 hintText: l10n.translate('payAmountHint'),
@@ -1342,7 +1342,7 @@ class _DebtPaySheetState extends ConsumerState<_DebtPaySheet> {
             SizedBox(height: 12),
             FyonaTextField(
               controller: _notesCtrl,
-              textAlign: TextAlign.right,
+              textAlign: TextAlign.start,
               style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 14), color: AppColors.textPrimary),
               decoration: InputDecoration(
                 hintText: l10n.translate('notesLabel'),

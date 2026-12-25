@@ -5,10 +5,20 @@ import 'sara_display.dart';
 class ConfirmationHandler {
   ConfirmationHandler._();
 
-  /// Check if a tool requires confirmation before execution.
-  static bool requiresConfirmation(ToolDefinition tool) {
+  /// Check if a tool requires confirmation before execution: money that
+  /// moves, amounts that change and deletions (owner 25-12c). Editing only a
+  /// name or a note is an ordinary change and runs at once.
+  static bool requiresConfirmation(ToolDefinition tool, [Map<String, dynamic>? params]) {
+    if (params != null && _amountEdits.containsKey(tool.name)) {
+      return _amountEdits[tool.name]!.any((k) => params[k] != null);
+    }
     return tool.requiresConfirmation || tool.riskLevel == RiskLevel.critical;
   }
+
+  static const _amountEdits = {
+    'update_bank_account': {'balance', 'currency'},
+    'update_debt': {'amount'},
+  };
 
   /// Build confirmation message for a write operation.
   static String buildConfirmationMessage(

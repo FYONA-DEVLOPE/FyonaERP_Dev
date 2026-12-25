@@ -1,3 +1,4 @@
+import 'package:fyona_flutter/core/localization/app_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -143,3 +144,12 @@ class CustomUnitsNotifier extends StateNotifier<List<String>> {
 final customUnitsProvider =
     StateNotifierProvider<CustomUnitsNotifier, List<String>>(
         (ref) => CustomUnitsNotifier(ref));
+
+/// A unit as it is read: the stored word is one in every language, and a
+/// unit the merchant named himself stays as he wrote it.
+String unitDisplayName(String name) {
+  for (final u in defaultUnits) {
+    if (u.name == name.trim()) return arEn(u.name, u.en);
+  }
+  return name;
+}

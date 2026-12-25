@@ -266,3 +266,14 @@ class _AppLocalizationsDelegate
   @override
   bool shouldReload(_AppLocalizationsDelegate old) => false;
 }
+
+/// A text of a page written before the translation files knew it, in the
+/// app's language.
+String arEn(String ar, String en) => AppLocalizations.currentLanguage == 'ar' ? ar : en;
+
+/// The cash account is stored under its Arabic name; it is shown in the
+/// language of the app like every other word (owner 25-12c).
+String shownBankName(Object? name) {
+  final n = '${name ?? ''}'.trim();
+  return n == 'كاش' || n.toLowerCase() == 'cash' ? arEn('كاش', 'Cash') : n;
+}

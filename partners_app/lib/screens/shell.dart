@@ -243,8 +243,11 @@ class _NavBar extends ConsumerWidget {
 
 /// Page header of each tab: title on the start side, round buttons on the end.
 class TabHeader extends ConsumerWidget {
-  const TabHeader(this.title, {super.key, this.actions = const []});
+  const TabHeader(this.title, {super.key, this.actions = const [], this.lead});
   final String title;
+
+  /// A button in the title's place, at the very start of the page.
+  final Widget? lead;
   final List<Widget> actions;
 
   @override
@@ -253,7 +256,7 @@ class TabHeader extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 10, 18, 6),
       child: Row(children: [
-        Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900))),
+        Expanded(child: lead != null ? Align(alignment: AlignmentDirectional.centerStart, child: lead) : FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: Text(title, maxLines: 1, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w900)))),
         ...actions,
         const SizedBox(width: 8),
         // Owner 22-12c: Sara is one tap away on every page.

@@ -239,8 +239,8 @@ class QuickAction extends StatelessWidget {
             child: Center(child: Ic(icon, size: 22, color: Fy.primary)),
           ),
           const SizedBox(height: 8),
-          Text(label, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: p.text)),
+          FittedBox(fit: BoxFit.scaleDown, child: Text(label, textAlign: TextAlign.center, maxLines: 1,
+              style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: p.text))),
         ]),
       ),
     );

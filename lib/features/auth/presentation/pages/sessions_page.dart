@@ -458,7 +458,7 @@ class _SessionsPageState extends ConsumerState<SessionsPage> {
                 fontSize: R.fontSize(context, 17),
                 fontWeight: FontWeight.w700)),
         leading: IconButton(
-          icon: TwoToneIcon(data: TwoToneIcons.arrowRight),
+          icon: TwoToneIcon(data: TwoToneIcons.arrowRight, turns: true),
           onPressed: () => context.pop(),
         ),
         actions: [

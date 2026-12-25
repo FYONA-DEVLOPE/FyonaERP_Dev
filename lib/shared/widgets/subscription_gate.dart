@@ -891,7 +891,7 @@ class _GateCountryPickerSheetState extends State<_GateCountryPickerSheet> {
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
             child: FyonaTextField(
               controller: _searchCtrl,
-              textAlign: TextAlign.right,
+              textAlign: TextAlign.start,
               style: TextStyle(
                 fontFamily: 'Cairo',
                 fontSize: R.fontSize(context, 14),

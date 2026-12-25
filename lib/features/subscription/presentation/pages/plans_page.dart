@@ -594,6 +594,9 @@ class _PlansPageState extends ConsumerState<PlansPage> with WidgetsBindingObserv
             'period': 'yearly',
             if (discounted != null) 'original_price': fmtNum(converted),
             if (discounted != null) 'discount_percent': '$percent',
+            // His own plan opens as a renewal: the paid period is extended
+            // from its own end (owner 25-12).
+            if (hasPaidPlan(status, key)) 'renew': '1',
           };
           final qs = params.entries.map((e) => '${e.key}=${Uri.encodeComponent(e.value)}').join('&');
           context.push('/subscription/pay?$qs');
@@ -641,6 +644,7 @@ class _PlansPageState extends ConsumerState<PlansPage> with WidgetsBindingObserv
           'plan_price': fmtNum(priceToPay),
           'plan_currency': _currency,
           'period': 'yearly',
+          if (hasPaidPlan(status, p.key)) 'renew': '1',
         };
         final qs = params.entries.map((e) => '${e.key}=${Uri.encodeComponent(e.value)}').join('&');
         context.push('/subscription/pay?$qs');
@@ -1002,13 +1006,18 @@ class _PlanCard extends StatelessWidget {
     required this.onSubscribe,
   }) : displayPrice = displayPrice ?? fmtNum(convertedPrice);
 
+  /// The whole card of his own plan opens its renewal.
+  Widget _tappable(Widget card) => isCurrentPlan
+      ? Semantics(button: true, child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onSubscribe, child: card))
+      : card;
+
   @override
   Widget build(BuildContext context) {
     final countLabel = countdownText();
     final hasCornerChips = (discountPercent != null) || (countdown != null);
     return Padding(
       padding: EdgeInsets.symmetric(vertical: 8),
-      child: ClipRRect(
+      child: _tappable(ClipRRect(
         borderRadius: AppRadius.cardBorder,
         child: Stack(
           children: [
@@ -1170,8 +1179,8 @@ class _PlanCard extends StatelessWidget {
             ),
           ),
            SizedBox(height: 20),
-          // Already subscribed (or covered by Premium): no second purchase;
-          // renewal lives on the current plan's «تجديد» (owner, 02-12).
+          // Covered by Premium: no second purchase. His own plan: its state,
+          // then «تجديد الباقة» right here (owner 25-12).
           if (isCurrentPlan || isSubscribed)
             Container(
               padding: EdgeInsets.symmetric(horizontal: 24, vertical: 12),
@@ -1188,15 +1197,18 @@ class _PlanCard extends StatelessWidget {
                   color: AppColors.success,
                 ),
               ),
-            )
-          else
+            ),
+          if (isCurrentPlan) const SizedBox(height: 12),
+          if (isCurrentPlan || !isSubscribed)
             SizedBox(
               width: double.infinity,
               height: 52,
               child: ElevatedButton(
+                key: ValueKey(isCurrentPlan ? 'plan-renew-$keyName' : 'plan-subscribe-$keyName'),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: accentColor,
-                  foregroundColor: Colors.white,
+                  // White cannot be read on the gold.
+                  foregroundColor: accentColor.computeLuminance() > .5 ? const Color(0xFF1B1B1F) : Colors.white,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(AppRadius.buttonRadius),
                   ),
@@ -1205,7 +1217,7 @@ class _PlanCard extends StatelessWidget {
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Text(
-                    isSubscribed ? AppLocalizations.of(context).translate('plansUpgrade') : AppLocalizations.of(context).translate('plansSubscribeYearly'),
+                    isCurrentPlan ? AppLocalizations.of(context).translate('plansRenew') : AppLocalizations.of(context).translate('plansSubscribeYearly'),
                     style: TextStyle(fontFamily: 'Cairo', fontSize: R.fontSize(context, 15), fontWeight: FontWeight.bold),
                   ),
                 ),
@@ -1240,7 +1252,7 @@ class _PlanCard extends StatelessWidget {
               ),
           ],
         ),
-      ),
+      )),
     );
   }
 

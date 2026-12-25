@@ -34,6 +34,10 @@ class ChatPersistMessage {
   final int? fileSize;
   final String? analysis; // image vision / file extracted text (real, not invented)
 
+  /// What Sara did in this message ([SaraOperation]) — shown again exactly
+  /// as it ended.
+  final Map<String, dynamic>? operation;
+
   const ChatPersistMessage({
     required this.id,
     required this.text,
@@ -54,6 +58,7 @@ class ChatPersistMessage {
     this.mimeType,
     this.fileSize,
     this.analysis,
+    this.operation,
   });
 
   Map<String, dynamic> toJson() => {
@@ -76,6 +81,7 @@ class ChatPersistMessage {
     if (mimeType != null) 'mimeType': mimeType,
     if (fileSize != null) 'fileSize': fileSize,
     if (analysis != null) 'analysis': analysis,
+    if (operation != null) 'operation': operation,
   };
 
   factory ChatPersistMessage.fromJson(Map<String, dynamic> json) {
@@ -101,6 +107,7 @@ class ChatPersistMessage {
       mimeType: json['mimeType'] as String?,
       fileSize: json['fileSize'] as int?,
       analysis: json['analysis'] as String?,
+      operation: json['operation'] is Map ? Map<String, dynamic>.from(json['operation'] as Map) : null,
     );
   }
 }
@@ -209,11 +216,7 @@ class ChatPersistence {
         for (final m in messages) {
           if (m.id.isEmpty || seen.add(m.id)) deduped.add(m);
         }
-        deduped.sort((a, b) {
-          final c = a.time.compareTo(b.time);
-          if (c != 0) return c;
-          return a.id.compareTo(b.id);
-        });
+        _byTime(deduped);
         final trimmed = deduped.length > _maxMessages
             ? deduped.sublist(deduped.length - _maxMessages)
             : deduped;
@@ -228,8 +231,19 @@ class ChatPersistence {
     return ok;
   }
 
-  /// Append a single message to the conversation (idempotent).
-  Future<bool> appendMessage(String userId, ChatPersistMessage message) async {
+  /// Oldest first; messages of the very same moment keep the order they were
+  /// said in (sorting them by id could put an answer above its question).
+  static void _byTime(List<ChatPersistMessage> list) {
+    final at = {for (var i = 0; i < list.length; i++) list[i]: i};
+    list.sort((a, b) {
+      final c = a.time.compareTo(b.time);
+      return c != 0 ? c : at[a]!.compareTo(at[b]!);
+    });
+  }
+
+  /// Append a single message to the conversation (idempotent). [replace]:
+  /// the message is already there and moved on (an operation that ended).
+  Future<bool> appendMessage(String userId, ChatPersistMessage message, {bool replace = false}) async {
     bool ok = false;
     await _withLock(userId, () async {
       try {
@@ -242,22 +256,23 @@ class ChatPersistence {
             messages = jsonList.map((e) => ChatPersistMessage.fromJson(Map<String, dynamic>.from(e))).toList();
           }
         }
-        if (messages.any((m) => m.id == message.id)) {
-          ok = true;
-          return;
+        final at = messages.indexWhere((m) => m.id == message.id);
+        if (at >= 0) {
+          if (!replace) {
+            ok = true;
+            return;
+          }
+          messages[at] = message;
+        } else {
+          messages.add(message);
         }
-        messages.add(message);
         // Dedup + sort inside save logic (re-use)
         final seen = <String>{};
         final deduped = <ChatPersistMessage>[];
         for (final m in messages) {
           if (m.id.isEmpty || seen.add(m.id)) deduped.add(m);
         }
-        deduped.sort((a, b) {
-          final c = a.time.compareTo(b.time);
-          if (c != 0) return c;
-          return a.id.compareTo(b.id);
-        });
+        _byTime(deduped);
         final trimmed = deduped.length > _maxMessages ? deduped.sublist(deduped.length - _maxMessages) : deduped;
         await file.writeAsString(jsonEncode(trimmed.map((m) => m.toJson()).toList()));
         ok = true;

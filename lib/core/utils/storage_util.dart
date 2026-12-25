@@ -179,7 +179,7 @@ class StorageUtil {
           child: Icon(icon, color: color, size: 22),
         ),
         title: Text(label, style: TextStyle(fontFamily: 'Cairo', fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.textPrimary)),
-        trailing: Icon(Icons.chevron_left, color: AppColors.textDisabled, size: 20),
+        trailing: Icon(Icons.chevron_right, color: AppColors.textDisabled, size: 20),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         onTap: onTap,
       ),

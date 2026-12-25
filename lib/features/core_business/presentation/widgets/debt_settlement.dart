@@ -637,7 +637,7 @@ class _SettlementSheetState extends State<_SettlementSheet> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  bank,
+                  shownBankName(bank),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: DebtStyle.text(context, size: 13, bold: selected),

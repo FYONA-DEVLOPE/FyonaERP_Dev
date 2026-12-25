@@ -305,7 +305,7 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
         ),
       ),
       trailing: Icon(
-        Icons.chevron_left_rounded,
+        Icons.chevron_right_rounded,
         color: AppColors.textSecondary,
       ),
       onTap: () {
@@ -323,7 +323,7 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
       accentColor: AppColors.primary,
       active: widget.currentRoute.startsWith('/job-requests'),
       trailing: Icon(
-        Icons.chevron_left_rounded,
+        Icons.chevron_right_rounded,
         size: 18,
         color: AppColors.textSecondary,
       ),
@@ -479,7 +479,7 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
                       child: ShrinkToFitText(
                         name,
                         minFontSize: 10.5,
-                        textAlign: TextAlign.right,
+                        textAlign: TextAlign.start,
                         style: TextStyle(
                           fontFamily: 'Cairo',
                           fontSize: R.fontSize(context, 15),
@@ -939,7 +939,7 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
       accentColor: AppColors.primary,
       active: widget.currentRoute.startsWith('/branches'),
       trailing: Icon(
-        Icons.chevron_left_rounded,
+        Icons.chevron_right_rounded,
         size: 18,
         color: AppColors.textSecondary,
       ),
@@ -961,7 +961,7 @@ class _AppDrawerState extends ConsumerState<AppDrawer> {
       accentColor: const Color(0xFFD4AF37),
       active: widget.currentRoute.startsWith(RouteNames.personalGold),
       trailing: Icon(
-        Icons.chevron_left_rounded,
+        Icons.chevron_right_rounded,
         size: 18,
         color: AppColors.textSecondary,
       ),

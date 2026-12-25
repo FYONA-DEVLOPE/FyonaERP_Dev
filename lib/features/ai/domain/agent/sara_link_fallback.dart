@@ -38,7 +38,7 @@ List<SaraAction> saraEnsureScreenAction({
     SaraAction(
       type: SaraActionType.openScreen,
       params: {'screen': title, 'route': route},
-      label: '${arabic ? 'فتح' : 'Open'} $title',
+      label: arabic ? 'فتح ${title.replaceFirst('الموردون', 'الموردين').replaceFirst('الموظفون', 'الموظفين')}' : 'Open $title',
     ),
     ...actions,
   ];

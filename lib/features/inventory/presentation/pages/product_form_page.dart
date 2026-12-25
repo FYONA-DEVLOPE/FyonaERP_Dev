@@ -670,7 +670,7 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
                             _categoryName = null;
                           }),
                         ),
-                      const Icon(Icons.chevron_left),
+                      const Icon(Icons.chevron_right),
                     ]),
                     onTap: _pickCategory,
                   ),
@@ -813,7 +813,7 @@ class _ProductFormPageState extends ConsumerState<ProductFormPage> {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(name,
+            Text(unitDisplayName(name),
                 style: const TextStyle(
                     fontFamily: 'Cairo', fontWeight: FontWeight.w700)),
             if (desc != null)

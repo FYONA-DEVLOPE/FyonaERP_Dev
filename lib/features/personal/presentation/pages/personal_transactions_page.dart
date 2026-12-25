@@ -318,7 +318,7 @@ class _PersonalTransactionsPageState extends ConsumerState<PersonalTransactionsP
         color: AppColors.surface,
         child: FyonaTextField(
           controller: _searchCtrl,
-          textAlign: TextAlign.right,
+          textAlign: TextAlign.start,
           decoration: InputDecoration(
             hintText: l10n.translate('searchTransaction'), hintStyle: TextStyle(fontFamily: 'Cairo', color: AppColors.textSecondary),
             prefixIcon: TwoToneIcon(data: TwoToneIcons.search, size: 20, outlineColor: AppColors.textSecondary),
