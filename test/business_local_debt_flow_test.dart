@@ -517,7 +517,9 @@ void main() {
         await until(find.text(success));
         await tester.pumpAndSettle();
         expect(find.byType(BottomSheet), findsNothing);
-        await until(find.text(note, findRichText: true));
+        // A capital deposit keeps its source in front of the typed note
+        // («رأس مال — …», accounting audit 25-12); other rows show the note alone.
+        await until(find.textContaining(note, findRichText: true));
         await tester.pump(const Duration(seconds: 4));
       }
       await tester.runAsync(() async {
