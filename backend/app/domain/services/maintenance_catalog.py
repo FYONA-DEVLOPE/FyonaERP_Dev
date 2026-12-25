@@ -13,7 +13,7 @@ from __future__ import annotations
 _PERSONAL = [
     ("personal/transactions", "المعاملات", "Transactions", [
         ("personal/transactions/add-income", "إضافة دخل", "Add income"),
-        ("personal/transactions/add-expense", "إضافة مصروف", "Add expense"),
+        ("personal/transactions/add-expense", "سحب مصروف", "Withdraw expense"),
     ]),
     ("personal/banks", "البنوك", "Banks", []),
     ("personal/debts", "الديون", "Debts", []),
@@ -24,11 +24,11 @@ _PERSONAL = [
 ]
 
 _BUSINESS = [
-    ("business/sales", "فاتورة مبيعات", "Sales invoice", [
+    ("business/sales", "فاتورة بيع", "Sale invoice", [
         ("business/sales/add", "إنشاء فاتورة بيع", "New sale"),
         ("business/sales/view", "عرض فاتورة بيع", "View sale"),
     ]),
-    ("business/purchases", "فاتورة مشتريات", "Purchase invoice", [
+    ("business/purchases", "فاتورة شراء", "Purchase invoice", [
         ("business/purchases/add", "إنشاء فاتورة شراء", "New purchase"),
         ("business/purchases/view", "عرض فاتورة شراء", "View purchase"),
     ]),
@@ -42,29 +42,29 @@ _BUSINESS = [
     ("business/customers", "العملاء", "Customers", [
         ("business/customers/detail", "بطاقة العميل", "Customer card"),
     ]),
-    ("business/suppliers", "الموردون", "Suppliers", [
+    ("business/suppliers", "الموردين", "Suppliers", [
         ("business/suppliers/detail", "بطاقة المورد", "Supplier card"),
     ]),
-    ("business/inventory", "المخزن", "Warehouse", [
-        ("business/inventory/categories", "الأصناف", "Categories"),
+    ("business/inventory", "المخزون", "Inventory", [
+        ("business/inventory/categories", "التصنيفات", "Categories"),
         ("business/inventory/settings", "إعدادات المخزن", "Warehouse settings"),
-        ("business/inventory/falcon", "الجرد السريع", "Quick count"),
+        ("business/inventory/falcon", "تحليل الصقر", "Falcon analysis"),
     ]),
-    ("business/income-expense", "الدخل والمصروفات", "Income & expenses", []),
+    ("business/income-expense", "المصروف/المدخول", "Income & expenses", []),
     ("business/transactions", "المعاملات", "Transactions", []),
     ("business/banks", "البنوك", "Banks", []),
     ("business/debts", "الديون", "Debts", []),
     ("business/reports", "التقارير", "Reports", [
         ("business/reports/view", "عرض التقرير", "Report view"),
     ]),
-    ("business/employees", "الموظفون", "Employees", [
+    ("business/employees", "الموظفين", "Employees", [
         ("business/employees/add", "إضافة موظف", "Add employee"),
         ("business/employees/salary", "الرواتب", "Salaries"),
         ("business/employees/debts", "سلف الموظفين", "Employee advances"),
     ]),
     ("business/reconciliation", "المطابقة", "Reconciliation", [
-        ("business/reconciliation/bank", "مطابقة البنك", "Bank reconciliation"),
-        ("business/reconciliation/inventory", "مطابقة المخزن", "Inventory reconciliation"),
+        ("business/reconciliation/bank", "مطابقة الحسابات البنكية والكاش", "Bank & Cash Reconciliation"),
+        ("business/reconciliation/inventory", "مطابقة المخزون", "Inventory Reconciliation"),
     ]),
     ("business/ai", "سارة", "Sara", []),
     ("business/backup", "النسخ الاحتياطي", "Backup", []),

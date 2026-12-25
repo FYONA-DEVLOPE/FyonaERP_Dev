@@ -22,7 +22,7 @@ from app.domain.entities.auth_entities import User
 from app.domain.entities.merchant_entities import SharedAuditLog
 from app.domain.models.m5_models import AIQuery
 from app.domain.services.branch_service import decode_scope_token
-from app.domain.services import hijri, sara_forms, system_now
+from app.domain.services import hijri, sara_forms, sara_names, system_now
 from app.domain.services.sara_analytics import load_user_timezone_name
 from app.domain.services.sara_model import client, options
 from app.domain.services.sara_subscriptions import load_context, subscription_reply, cross_section_reply, policy
@@ -45,13 +45,16 @@ BUSINESS_BUTTON_RULE = {
 }
 
 
-def with_screen_button(actions, asked, reply, language):
+def with_screen_button(actions, asked, reply, language, hidden=()):
     """A reply that promises a screen button (or answers a request for one)
     always carries it — derived from the words when the model skipped
     open_app_screen («افتح البنوك» → /banks)."""
     missing = missing_open_action(asked, reply, actions, section='business')
     if not missing:
         return actions
+    if sara_names.hidden_switch(missing['route'], list(hidden), WORKSPACE_ROUTES):
+        # Its page is switched off: the button leads to the switch.
+        missing = {'screen': 'تخصيص الأعمال', 'screen_en': 'Business customization', 'route': '/business/workspace'}
     name = missing['screen_en'] if language == 'en' else missing['screen']
     return [{'action': 'open_screen', 'params': {'screen': name, 'route': missing['route']},
              'label': f'Open {name}' if language == 'en' else 'فتح ' + name.replace('الموردون', 'الموردين').replace('الموظفون', 'الموظفين')}, *actions]
@@ -270,6 +273,8 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
         routes = {r for r in routes if not any(
             str(r).startswith(p) for f in hidden for p in WORKSPACE_ROUTES.get(f, ()))}
         prompt += workspace_rule(hidden, language)
+    else:
+        prompt += '\nتخصيص الأعمال: كل المزايا ظاهرة عند هذا المستخدم الآن، فلا تقولي إن ميزة موقفة عنده.'
     prompt += '\nشاشات التطبيق: ' + json.dumps(sorted(routes), ensure_ascii=False)
     prompt += '\nتخصيص العملات يفتح من /business/profile?open=currencies.'
     prompt += BUSINESS_BUTTON_RULE[language]
@@ -278,6 +283,9 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
                'حركة منتج /inventory/product/movements?id=<id>، تصنيف /inventory/category?id=<id>. '
                'تعديل بيانات المنتج نفسها (الاسم، السعر، الحد الأدنى min_stock، الباركود، التصنيف...) '
                'متاح عبر PUT /products/{product_id} بعد قراءة المنتج؛ والباركود والوحدات والأسعار لها مساراتها.')
+    prompt += '\n' + sara_names.GLOSSARY
+    prompt += '\n' + sara_names.CUSTOMIZE_RULE['en' if language == 'en' else 'ar']
+    prompt += '\n' + system_now.RECON_RULE['en' if language == 'en' else 'ar']
     prompt += '\n' + system_now.MOVE_DATA_RULE[language if language in ('ar', 'en') else 'ar']
     prompt += '\n' + conversation_policy(language)
     prompt += policy(subscription_context)
@@ -377,7 +385,7 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
             reply = message.content or ('What would you like to do?' if language == 'en' else 'حدد طلبك وسأساعدك.')
             reply = sara_forms.draw(asked, sara_forms.keep_answer(messages, reply))
             return {'text': present(reply, language, 'business'),
-                    'actions': with_screen_button(actions, asked, reply, language), 'pending_tools': []}
+                    'actions': with_screen_button(actions, asked, reply, language, hidden), 'pending_tools': []}
         messages.append({'role': 'assistant', 'content': message.content,
             'tool_calls': [t.model_dump() for t in message.tool_calls],
             **({'reasoning_content': message.reasoning_content} if getattr(message, 'reasoning_content', None) else {})})
@@ -717,12 +725,8 @@ WORKSPACE_ROUTES = {
     'employees': ('/employees',), 'branches': ('/branches',),
 }
 WORKSPACE_NAMES = {
-    'sales': ('المبيعات', 'Sales'), 'purchases': ('المشتريات والموردون', 'Purchases & suppliers'),
-    'returns': ('المرتجعات', 'Returns'), 'inventory': ('المخزون والصقر', 'Inventory & Falcon'),
-    'debts': ('العملاء والديون', 'Customers & debts'),
-    'incomeExpense': ('الدخل والمصروفات', 'Income & expenses'),
-    'reconciliation': ('مطابقة البنوك', 'Bank reconciliation'),
-    'employees': ('الموظفون', 'Employees'), 'branches': ('الفروع', 'Branches'),
+    # the switches of the page, by the names written on it
+    k: v[:2] for k, v in sara_names.SWITCHES.items()
 }
 
 
@@ -755,8 +759,8 @@ def workspace_rule(hidden: list[str], language: str) -> str:
     names = '، '.join(WORKSPACE_NAMES[f][0] for f in hidden)
     return ('\nتخصيص الأعمال: المستخدم أخفى هذه المميزات: ' + names + '. '
             'بياناتها وقيودها المحاسبية محفوظة وتظهر في التقارير وسجل العمليات، لكن لا تقترحي شاشاتها '
-            'ولا تجهزي عملياتها. إذا سأل عنها وضحي باختصار أنها مخفية حسب تخصيصه، وأن تفعيلها من '
-            '«تخصيص الأعمال» (/business/workspace) وأنك تقدرين تفعّلينها له بعد تأكيده.')
+            'ولا تجهزي عملياتها. إذا سأل عنها أو قال إن زرها غير موجود عنده وضحي أن الزر غير مفعّل في تخصيصه وليس ناقصًا من النظام، '
+            'وأنه يفتح «تخصيص الأعمال» (/business/workspace) ويشغّل مفتاحها فتظهر وتشتغل، وأنك تقدرين تفعّلينها له بعد تأكيده.')
 
 
 async def enabled_currencies(request):

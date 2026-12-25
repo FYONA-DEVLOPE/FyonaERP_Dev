@@ -261,7 +261,7 @@ class _Round {
         secureStorageProvider.overrideWithValue(_ReadOnlySession()),
         dioProvider.overrideWithValue(tripwire),
         currencyEngineProvider.overrideWithValue(CurrencyEngine()),
-        if (personal != null) subscriptionStatusProvider.overrideWith((ref) async => {'status': 'active', 'sections': {
+        if (personal != null || _shots.isNotEmpty) subscriptionStatusProvider.overrideWith((ref) async => {'status': 'active', 'sections': {
               for (final x in ['personal', 'business']) x: {'active': true, 'plan': 'gold', 'end_date': DateTime.now().add(const Duration(days: 200)).toIso8601String()},
             }}),
         if (personal != null) personalFinanceServiceProvider.overrideWithValue(personal!),

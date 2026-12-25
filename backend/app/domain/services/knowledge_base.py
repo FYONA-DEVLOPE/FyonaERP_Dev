@@ -257,6 +257,22 @@ APP_KNOWLEDGE: dict = {
         "common_errors": [],
         "business_only": True
     },
+    "المطابقة": {
+        "name_en": "Reconciliation",
+        "description": "الجرد: مقارنة المسجل في النظام بالموجود فعلاً، وهي نوعان: مطابقة المخزون، ومطابقة الحسابات البنكية والكاش (لحساب الأعمال)",
+        "description_en": "Match what the system holds with reality: the stock, or the banks and cash",
+        "usage": """
+1. من الرئيسية اضغط المطابقة
+2. لجرد البضاعة اختر مطابقة المخزون، ثم مطابقة منتج معين أو مطابقة المخزون بالكامل
+3. لجرد البنوك والصندوق اختر مطابقة الحسابات البنكية والكاش، ثم اضغط بدء المطابقة عند الحساب
+4. اكتب الموجود فعلاً، فيعرض النظام الفرق وتعتمد التسوية
+""",
+        "actions": ["مطابقة المخزون", "مطابقة الحسابات البنكية والكاش", "عرض المطابقات السابقة"],
+        "deep_link": "/reconciliation",
+        "keywords": ["جرد", "مطابقة", "مطابقات", "تسوية"],
+        "common_errors": [],
+        "business_only": True
+    },
     "الموظفين": {
         "description": "إدارة الموظفين والحضور والرواتب والإجازات (لحساب الأعمال)",
         "usage": """
@@ -281,7 +297,7 @@ APP_KNOWLEDGE: dict = {
 """,
         "actions": ["عرض المخزون", "إضافة منتج", "تتبع الحركة"],
         "deep_link": "/inventory",
-        "keywords": ["مخزون", "منتج", "منتجات", "بضاعة", "stock", "جرد"],
+        "keywords": ["مخزون", "منتج", "منتجات", "بضاعة", "stock"],
         "common_errors": [],
         "business_only": True
     },
@@ -413,7 +429,8 @@ INTENT_ALIASES: dict = {
     "المبيعات": ["مبيعات", "بيع", "أمر بيع", "فاتورة", "فواتير"],
     "المشتريات": ["مشتريات", "شراء", "أمر شراء", "مورد", "موردين"],
     "الموظفين": ["موظف", "موظفين", "حضور", "انصراف", "رواتب", "راتب", "إجازة", "إجازات"],
-    "المخزون": ["مخزون", "منتج", "منتجات", "بضاعة", "جرد"],
+    "المخزون": ["مخزون", "منتج", "منتجات", "بضاعة"],
+    "المطابقة": ["جرد", "الجرد", "مطابقة", "المطابقة", "تسوية"],
     "المحاسبة": ["محاسبة", "قيود", "ميزان", "عمومية", "أرباح", "خسائر", "دخل", "تدفق نقدي"],
 }
 
@@ -564,7 +581,6 @@ EXTRA_SCREENS: list = [
     ("ديون الأعمال", "Business Debts", "/debts", "ديون العملاء والموردين والتحصيل والسداد", "Customers' and suppliers' debts, collections and payments", ["ديون العملاء", "ديون الموردين", "تحصيل"], True),
     ("بنوك الأعمال", "Business Banks", "/banks", "حسابات النشاط البنكية والكاش وكشوفها والمصارفة بينها", "The business bank and cash accounts, their statements and moves between them", ["بنوك الشركة", "خزينة", "صندوق"], True),
     ("المرتجعات", "Returns", "/returns", "إرجاع المنتجات من العملاء وإلى الموردين", "Products returned by customers and to suppliers", ["مرتجع", "مرتجعات"], True),
-    ("المطابقة", "Reconciliation", "/reconciliation", "مطابقة البنوك والكاش والمخزون مع الواقع", "Match banks, cash and stock with reality", ["مطابقة", "جرد"], True),
     ("الفروع", "Branches", "/branches", "إدارة الفروع والتحويل بينها", "Manage the branches and move between them", ["فرع", "فروع"], True),
     ("دعوات الفروع", "Branch Invitations", "/branches/invitations", "دعوة أعضاء للعمل في الفروع", "Invite people to work in the branches", ["دعوة", "دعوات"], True),
     ("تصميم الفواتير", "Invoice Design", "/invoices/design", "شعارك وبيانات نشاطك وشكل الفواتير والمستندات", "Your logo, business details and the look of invoices and documents", ["تصميم", "شعار", "بيانات الشركة", "قالب"], True),

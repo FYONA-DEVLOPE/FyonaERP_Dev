@@ -6,6 +6,7 @@ import json
 from datetime import datetime, timezone
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import select
 
 from test_partners_engine import S, _partner, _user, pg  # noqa: F401  (fixture)
@@ -299,7 +300,7 @@ def test_phone_and_computer_are_told_as_the_owner_said():
     assert "«دفتر الأستاذ»" in p and "بطاقة العميل أو المورد" in p
     assert "ولا تقولي «ما عندي معلومة»" in p and "اسأل الإدارة" not in p
     # every button of the users' app, from the administration's own catalog
-    for name in ("فاتورة مبيعات", "المرتجعات", "المطابقة", "الجرد السريع", "الميزانية", "الأهداف"):
+    for name in ("فاتورة بيع", "المرتجعات", "المطابقة", "تحليل الصقر", "الميزانية", "الأهداف"):
         assert name in system_now.catalog_text() and name in p
 
 
@@ -396,3 +397,93 @@ async def test_the_live_snapshot_follows_the_administration(pg):  # noqa: F811
         assert "القسم الشخصي: القسم كله تحت الصيانة الآن" in rule and "قسم الأعمال" not in rule
         assert "everything works" in await system_now.user_maintenance_rule(s, "business", "en")
         system_now.forget()
+
+
+def test_counting_is_reconciliation_with_its_real_pictures():
+    """Owner 26-12: «من وين يدخل التاجر للجرد» was sent to a «الجرد السريع» the
+    app does not have. It is «المطابقة» on the Home page, in two kinds."""
+    from app.domain.services import system_now
+    from app.domain.services.partners import sara
+
+    def spots(q, lang="ar"):
+        view = sara.count_shots(q, lang)
+        return [(s["shot"], s["spot"]) for s in view["shots"]] if view else None
+
+    home = ("u_home", "المطابقة")
+    stock, cash = ("u_reconciliation", "مطابقة المخزون"), ("u_reconciliation", "مطابقة الحسابات البنكية والكاش")
+    assert spots("من وين يدخل التاجر للجرد") == [home, stock, cash]
+    assert spots("where does the merchant do the stock count?", "en")[:2] == [home, stock]
+    assert spots("كيف يسوي جرد المخزون")[:2] == [home, stock] and cash not in spots("كيف يسوي جرد المخزون")
+    assert spots("وين جرد الكاش والبنوك") == [home, cash, ("u_recon_bank", "بدء المطابقة")]
+    assert spots("كيف الجرد في الكمبيوتر") == [("u_d_home", "المطابقة"), ("u_d_reconciliation", "مطابقة المخزون"),
+                                              ("u_d_reconciliation", "مطابقة الحسابات البنكية والكاش")]
+    for q in ("كيف أشرح للتاجر فايدة الجرد؟", "كيف أضيف منتج", "مجرد سؤال: كيف أطلب الصرف", "السلام عليكم"):
+        assert spots(q) is None, q
+    for lang in ("ar", "en"):
+        assert "مكتوب عليه «المطابقة»" in sara.count_shots("وين الجرد")["shots"][0]["text"]
+        assert system_now.RECON_RULE[lang] in sara.system_prompt({"name": "أ", "notes": "", "has_tutorials": True}, "", lang)
+    everything = system_now.FEATURES + system_now.catalog_text()
+    assert "الجرد السريع" not in everything and "المخزن:" not in everything
+    assert sara._no_quick_count("افتح «الجرد السريع» أو «مطابقة المخزون»") == "افتح «مطابقة المخزون»"
+    assert sara._no_quick_count("ما عندنا شيء اسمه «الجرد السريع»") == "ما عندنا شيء اسمه «الجرد السريع»"
+    assert "المطابقة" in sara.knowledge_for("من وين يدخل التاجر للجرد")
+
+
+def test_a_feature_not_found_at_the_merchant_is_switched_off_in_customization():
+    """Owner 26-12: a feature the merchant switched off is not a feature the
+    system lacks — she says where its switch is, with the real pictures."""
+    from app.domain.services import sara_names, sara_shots
+    from app.domain.services.partners import sara
+
+    def ask(q, *earlier, lang="ar"):
+        out = sara.customize_shots(q, list(earlier), lang)
+        return (out[0], [(s["shot"], s["spot"]) for s in out[1]["shots"]]) if out else None
+
+    way = [("u_home", "الملف الشخصي"), ("u_settings_2", "تخصيص الأعمال")]
+    text, shots = ask("ما لقيت المرتجعات عند التاجر")
+    assert shots == way + [("u_customize", "المرتجعات")] and "«تخصيص الأعمال»" in text and "«المرتجعات»" in text
+    assert ask("قال لي ما حصلها", "وين التاجر يدخل الموظفين؟")[1] == way + [("u_customize_2", "الموظفون")]
+    assert ask("ما ظهر له زر الجرد")[1] == way + [("u_customize", "المخزون"), ("u_customize_2", "المطابقة")]
+    assert ask("I can't find the suppliers button at the merchant", lang="en")[1] == way + [("u_customize", "فواتير الشراء")]
+    assert ask("الديون مش موجودة عند التاجر")[1] == way + [("u_customize", "الديون")]
+    assert ask("ما لقيت الفروع عند التاجر في الكمبيوتر")[1][-1] == ("u_d_customize_2", "الفروع")
+    assert ask("كيف يفتح التاجر تخصيص الأعمال")[1] == way
+    assert ask("التاجر ما عنده زر المطابقة")[1][:2] == way
+    assert ask("ما ظهر له زر الجرد")[0].startswith("الجرد في تطبيقنا اسمه «المطابقة»")
+    assert ask("ما لقيت الجرد السريع عند التاجر") is None and sara.count_shots("ما لقيت الجرد السريع عند التاجر", "ar")
+    for q in ("التاجر ما عنده موظفين كيف أقنعه", "ما لقيت طلب الصرف", "ما لقيت العملاء", "كيف أضيف منتج", "ما حصلت كود المسوق عند التاجر", "السلام عليكم"):
+        assert ask(q) is None, q
+    # every switch has its real picture, on the phone and on the computer
+    for key, v in sara_names.SWITCHES.items():
+        for pre in ("", "d_"):
+            assert any(v[0] in sara_shots.catalog()[pre + n]["spots"] for n in ("customize", "customize_2")), (pre, key)
+    p = sara.system_prompt({"name": "أ", "notes": "", "has_tutorials": True}, "")
+    assert sara_names.CUSTOMIZE_RULE["ar"] in p and sara_names.GLOSSARY in p
+
+
+@pytest.mark.parametrize("words,switch", [
+    ("stocktaking", "inventory"), ("جرد المستودع", "inventory"), ("accounts receivable", "debts"), ("بيع آجل", "sales"),
+    ("ذمم", "debts"), ("مردودات المبيعات", "returns"), ("credit note", "returns"), ("vendors", "purchases"),
+    ("payroll", "employees"), ("نثريات", "incomeExpense"), ("bank reconciliation", "reconciliation"), ("الصقر", "inventory"),
+])
+def test_other_names_reach_our_feature(words, switch):
+    from app.domain.services import sara_names
+    assert switch in sara_names.switches_of(words)
+
+
+def test_a_switched_off_page_gets_the_button_to_its_switch():
+    from app.api.v1 import business_sara as b
+    on = b.with_screen_button([], "افتح المخزون", "اضغط الزر", "ar", [])
+    off = b.with_screen_button([], "افتح المخزون", "اضغط الزر", "ar", ["inventory"])
+    assert on[0]["params"]["route"] == "/inventory" and off[0]["params"]["route"] == "/business/workspace"
+    assert "غير مفعّل" in b.workspace_rule(["returns"], "ar") and "المرتجعات" in b.workspace_rule(["returns"], "ar")
+
+
+def test_the_switches_are_the_ones_the_page_writes():
+    from pathlib import Path
+    from app.api.v1.business_sara import WORKSPACE_ROUTES
+    from app.domain.services import sara_names
+    dart = (Path(__file__).resolve().parents[3] / "lib/features/workspace/presentation/workspace_strings.dart").read_text(encoding="utf-8")
+    assert set(sara_names.SWITCHES) == set(WORKSPACE_ROUTES)
+    for key, v in sara_names.SWITCHES.items():
+        assert f"'f_{key}': '{v[0]}'" in dart and f"'f_{key}': '{v[1]}'" in dart, key

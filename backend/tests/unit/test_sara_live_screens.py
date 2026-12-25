@@ -80,3 +80,12 @@ def test_personal_names_without_a_route_get_todays_page():
     assert SCREEN_ROUTES["settings"] == "/profile"
     for name, route in SCREEN_ROUTES.items():
         assert live.live_route(route) == route, name
+
+
+def test_section_names_are_the_ones_the_app_writes():
+    import json
+    from app.domain.services import maintenance_catalog as mcat
+    words = {str(v) for v in json.loads((ROOT / "assets/l10n/app_ar.arb").read_text(encoding="utf-8")).values()}
+    for _, (_ar, _en, items) in mcat.SECTIONS.items():
+        for _k, ar, _e, _subs in items:
+            assert ar in words, ar

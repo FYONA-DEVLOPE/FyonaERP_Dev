@@ -76,7 +76,8 @@ _INVENTORY = _b("المخزون", "Inventory", "/inventory")
 _EMPLOYEES = _b("الموظفون", "Employees", "/employees")
 _INCOME_EXPENSE = _b("الإيرادات والمصروفات", "Income & Expenses", "/business/income-expense")
 _RECON = _b("المطابقة", "Reconciliation", "/reconciliation")
-_RECON_INV = _b("مطابقة المخزون", "Inventory count", "/reconciliation/inventory")
+_RECON_INV = _b("مطابقة المخزون", "Inventory Reconciliation", "/reconciliation/inventory")
+_RECON_BANK = _b("مطابقة الحسابات البنكية والكاش", "Bank & Cash Reconciliation", "/reconciliation/bank")
 _BRANCHES = _b("الفروع", "Branches", "/branches")
 _INVOICES = _b("الفواتير", "Invoices", "/invoices")
 _CUSTOMERS = _b("العملاء", "Customers", "/customers")
@@ -98,7 +99,10 @@ _BUSINESS_KEYWORDS = [
     ("ديون الموردين", _b("ديون الموردين", "Supplier debts", "/debts/suppliers")),
     ("supplier debts", _b("ديون الموردين", "Supplier debts", "/debts/suppliers")),
     ("مطابقه المخزون", _RECON_INV),
-    ("مطابقه البنوك", _b("مطابقة البنوك", "Bank reconciliation", "/reconciliation/bank")),
+    ("جرد المخزون", _RECON_INV), ("جرد البضاعه", _RECON_INV), ("جرد المنتجات", _RECON_INV),
+    ("جرد البنوك", _RECON_BANK), ("جرد الكاش", _RECON_BANK), ("جرد الصندوق", _RECON_BANK),
+    ("مطابقه الكاش", _RECON_BANK), ("مطابقه الحسابات", _RECON_BANK),
+    ("مطابقه البنوك", _RECON_BANK),
     ("stock count", _RECON_INV),
     ("النسخ الاحتياطي", _b("النسخ الاحتياطي", "Backup", "/business/backup")),
     ("نسخه احتياطيه", _b("النسخ الاحتياطي", "Backup", "/business/backup")),
@@ -106,7 +110,7 @@ _BUSINESS_KEYWORDS = [
     ("لوحه التحكم", _DASHBOARD),
     ("الملف الشخصي", _b("الملف الشخصي", "Profile", "/business/profile")),
     ("مطابقه", _RECON), ("مطابقات", _RECON), ("reconcil", _RECON),
-    ("جرد", _RECON_INV),
+    ("جرد", _RECON),
     ("فروع", _BRANCHES), ("فرع", _BRANCHES), ("branch", _BRANCHES),
     ("موظفين", _EMPLOYEES), ("موظف", _EMPLOYEES), ("رواتب", _EMPLOYEES), ("راتب", _EMPLOYEES),
     ("employee", _EMPLOYEES), ("staff", _EMPLOYEES), ("payroll", _EMPLOYEES), ("salar", _EMPLOYEES),

@@ -2853,7 +2853,8 @@ class SaraAgentService:
             # 4. Build dynamic prompt (with memory + relationships + app state)
             system_prompt = build_dynamic_prompt(ctx, intent, data, memory=memory, relationships=relationships)
             system_prompt += policy(subscription_context)
-            from app.domain.services import system_now
+            from app.domain.services import sara_names, system_now
+            system_prompt += '\n\n' + sara_names.GLOSSARY
             system_prompt += await system_now.user_maintenance_rule(self._db, 'personal', 'en' if is_en else 'ar')
             from app.domain.services import hijri
             from app.domain.services.sara_analytics import load_user_timezone_name as _tz_of
