@@ -62,8 +62,14 @@ const _invoice = <String, dynamic>{
 };
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late FakeEscPosPrinter printer;
   String? closedWith;
+
+  // On Windows the computer edition plays its own sounds; a test has no
+  // sound player, and its missing event channel would fail the test.
+  setUp(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockStreamHandler(
+      const EventChannel('xyz.luan/audioplayers.global/events'), MockStreamHandler.inline(onListen: (_, _) {})));
 
   Future<void> wait(WidgetTester t, bool Function() until, {int tries = 80}) async {
     for (var i = 0; i < tries && !until(); i++) {
