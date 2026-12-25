@@ -269,10 +269,13 @@ class AuthNotifier extends StateNotifier<AuthState> {
         return;
       }
 
-      if (_authService.isTokenExpired(token)) {
-        // Access token expired but the user never logged out: try a silent
-        // refresh (the Dio interceptor renews it from the refresh token)
-        // instead of wiping the session.
+      // The access token lives one hour, so most cold starts find it
+      // expired. With a profile saved on this device the app opens from the
+      // device at once (the branch below) and the profile call — whose Dio
+      // interceptor renews the token — runs behind it: a hung or very weak
+      // link must never hold the start for the server's answer (offline
+      // audit 25-12). Only a device with no saved profile asks first.
+      if (cachedUser == null && _authService.isTokenExpired(token)) {
         try {
           final user = await _authService
               .getProfile()
@@ -292,21 +295,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
             return;
           }
         } catch (_) {}
-        // Offline with expired token: fall back to cached user instead of
-        // clearing the session, so the app works without internet.
-        if (cachedUser != null) {
-          unawaited(_warmNamespace(cachedUser.id));
-          // The picture saved on this device shows at once everywhere.
-          unawaited(_ref.read(avatarProvider.notifier).load(userId: cachedUser.id));
-          state = state.copyWith(
-            status: AuthStatus.authenticated,
-            user: savedMode != null
-                ? cachedUser.copyWith(preferredUsageMode: savedMode)
-                : cachedUser,
-            preferredUsageMode: savedMode ?? cachedUser.preferredUsageMode,
-          );
-          return;
-        }
         // No answer from the server and no saved profile: the sign-in is
         // KEPT (only the server ending the session erases it — that arrives
         // through the session notifier) and read again shortly.

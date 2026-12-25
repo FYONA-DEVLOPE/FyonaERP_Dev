@@ -434,4 +434,76 @@ void main() {
     expect(tables, containsAll(['personal_relay_outbox', 'personal_relay_rows', 'personal_relay_parked']));
     await db.close();
   });
+  // Offline audit (owner 25-12): the app is used with no internet, closed,
+  // the saved session ends meanwhile, and it is opened again days later.
+  test('offline work survives closing the app and signing in again; on reconnect it arrives once, nothing lost or doubled', () async {
+    final relay = FakePersonalRelay();
+    final a = await _Replica.open(relay, 'a');
+    await a.round();
+    final b = await _Replica.open(relay, 'b');
+    await b.round();
+    await _settle([a, b]);
+    await a.commit({('personal_bank_account', 'bank-1'): _bank('Main', 100)});
+    await _settle([a, b]);
+    expect(await b.balance('bank-1'), 100);
+
+    // The phone of B: its own ledger file and keys, kept across restarts.
+    final dir = Directory.systemTemp.createTempSync('personal-relay-restart-');
+    final keys = MemoryPersonalLedgerKeys();
+    var db = await PersonalLedgerDatabase.open(root: dir, owner: 'user-1', keys: keys);
+    var c = _Replica('c', db, relay.client('c'));
+    await c.round();
+    await _settle([a, b, c]);
+    expect(await c.balance('bank-1'), 100);
+
+    // No internet: an expense (the balance moves), a debt, an edit, a delete.
+    c.transport.online = false;
+    await c.commit({
+      ('personal_transaction', 'tx-1'): {'id': 'tx-1', 'type': 'expense', 'amount': 30, 'account_id': 'bank-1'},
+      ('personal_bank_account', 'bank-1'): _bank('Main', 70),
+    });
+    await c.commit({('personal_debt', 'd-1'): {'id': 'd-1', 'person_name': 'علي', 'amount': 500, 'paid': 0, 'remaining': 500}});
+    await c.commit({('personal_debt', 'd-1'): {'id': 'd-1', 'person_name': 'علي حسن', 'amount': 500, 'paid': 0, 'remaining': 500}});
+    await c.commit({('personal_savings_goal', 'g-1'): {'id': 'g-1', 'name': 'سفر', 'target_amount': 1000, 'current_amount': 0}});
+    await c.commit({('personal_savings_goal', 'g-1'): null});
+    await expectLater(c.sync.push(), throwsA(isA<StateError>()));
+    final waiting = await c.unsent();
+    expect(waiting, 5);
+    // Everything is readable on the device with no internet.
+    expect(await c.balance('bank-1'), 70);
+    expect((await c.row('personal_debt', 'd-1'))?['person_name'], 'علي حسن');
+    expect(await c.row('personal_savings_goal', 'g-1'), isNull);
+
+    // The app is closed; the other device goes on working meanwhile.
+    await db.close();
+    await a.commit({
+      ('personal_transaction', 'tx-2'): {'id': 'tx-2', 'type': 'income', 'amount': 50, 'account_id': 'bank-1'},
+      ('personal_bank_account', 'bank-1'): _bank('Main', 150),
+    });
+    await _settle([a, b]);
+
+    // Opened again later, still with no internet: the same data, the same
+    // operations waiting — none lost with the restart or the new sign-in.
+    db = await PersonalLedgerDatabase.open(root: dir, owner: 'user-1', keys: keys);
+    c = _Replica('c', db, relay.client('c'));
+    c.transport.online = false;
+    expect(await c.unsent(), waiting);
+    expect(await c.balance('bank-1'), 70);
+    expect((await c.row('personal_debt', 'd-1'))?['person_name'], 'علي حسن');
+    expect((await c.row('personal_transaction', 'tx-1'))?['amount'], 30);
+
+    // Internet is back: both sides meet. 100 − 30 (offline) + 50 (other device).
+    c.transport.online = true;
+    await _settle([a, b, c]);
+    await _settle([a, b, c]);          // a second meeting changes nothing
+    expect(await c.unsent(), 0);
+    for (final r in [a, b, c]) {
+      expect(await r.balance('bank-1'), 120, reason: r.name);
+      expect((await r.row('personal_debt', 'd-1'))?['person_name'], 'علي حسن', reason: r.name);
+      expect(await r.row('personal_savings_goal', 'g-1'), isNull, reason: r.name);
+      final txs = await r.db.rawQuery("SELECT id FROM personal_rows WHERE entity_type = 'personal_transaction' AND deleted = 0 ORDER BY id");
+      expect([for (final t in txs) t['id']], ['tx-1', 'tx-2'], reason: '${r.name}: each operation once');
+    }
+    await db.close();
+  });
 }
