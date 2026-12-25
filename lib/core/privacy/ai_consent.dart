@@ -12,7 +12,7 @@ import '../localization/app_localizations.dart';
 import '../router/shell_keys.dart';
 import '../theme/app_colors.dart';
 
-/// Explicit consent before any data reaches Sara's external AI provider
+/// Explicit consent before any data reaches Sara's external service
 /// (App Store 5.1.2(i), owner 04-12). One gate in the network layer: no
 /// screen can send a question, file, voice note or report data to the AI
 /// before the user agreed. Asked on entering Sara (owner 05-12): once
@@ -130,7 +130,8 @@ abstract final class AiConsent {
 }
 
 /// Owner 08-12: a quiet glass card (the site's design) — Sara's photo in an
-/// animated glass ring, one question, three short lines, two choices.
+/// animated glass ring, one question, one short sentence (owner 25-12b), and
+/// a clear «Allow».
 class AiConsentDialog extends StatelessWidget {
   const AiConsentDialog({super.key});
 
@@ -140,41 +141,6 @@ class AiConsentDialog extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final ink = dark ? Colors.white : const Color(0xFF1C1C1E);
     final muted = dark ? Colors.white70 : const Color(0xFF5B5B63);
-    final line = dark ? Colors.white.withAlpha(36) : Colors.black.withAlpha(18);
-    Widget point(IconData icon, String key) => Padding(
-          padding: const EdgeInsets.only(bottom: 9),
-          child: Row(children: [
-            Container(
-              width: 28,
-              height: 28,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.primary.withAlpha(dark ? 46 : 26),
-                border: Border.all(color: AppColors.primary.withAlpha(60)),
-              ),
-              child: Icon(icon, size: 15, color: AppColors.primary),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(t.translate(key),
-                  style: TextStyle(fontFamily: 'Cairo', fontSize: 13, height: 1.45, color: muted)),
-            ),
-          ]),
-        );
-    Widget choice(Key key, String label, bool value, {bool strong = false}) => SizedBox(
-          width: double.infinity,
-          height: 50,
-          child: TextButton(
-            key: key,
-            onPressed: () => Navigator.of(context).pop(value),
-            child: Text(label,
-                style: TextStyle(
-                    fontFamily: 'Cairo',
-                    fontSize: 15,
-                    fontWeight: strong ? FontWeight.w800 : FontWeight.w600,
-                    color: strong ? AppColors.primary : muted)),
-          ),
-        );
     return Center(
       key: const Key('ai-consent-dialog'),
       child: Padding(
@@ -215,20 +181,42 @@ class AiConsentDialog extends StatelessWidget {
                                   fontSize: 17,
                                   fontWeight: FontWeight.w800,
                                   color: ink)),
-                          const SizedBox(height: 14),
-                          point(Icons.chat_bubble_outline_rounded, 'aiConsentWhat'),
-                          point(Icons.cloud_outlined, 'aiConsentWho'),
-                          point(Icons.task_alt_rounded, 'aiConsentWhy'),
-                          point(Icons.shield_outlined, 'aiConsentNoAds'),
-                          point(Icons.undo_rounded, 'aiConsentWithdraw'),
+                          const SizedBox(height: 8),
+                          Text(t.translate('aiConsentWhat'),
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontFamily: 'Cairo', fontSize: 13.5, height: 1.6, color: muted)),
+                          const SizedBox(height: 18),
+                          // «Allow» stands out; the other choice stays plain and
+                          // just as easy to press.
+                          SizedBox(
+                            width: double.infinity,
+                            height: 52,
+                            child: FilledButton(
+                              key: const Key('ai-consent-accept'),
+                              onPressed: () => Navigator.of(context).pop(true),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.primary,
+                                foregroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                              ),
+                              child: Text(t.translate('aiConsentAccept'),
+                                  style: const TextStyle(fontFamily: 'Cairo', fontSize: 16.5, fontWeight: FontWeight.w800)),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          SizedBox(
+                            width: double.infinity,
+                            height: 46,
+                            child: TextButton(
+                              key: const Key('ai-consent-decline'),
+                              onPressed: () => Navigator.of(context).pop(false),
+                              child: Text(t.translate('aiConsentDecline'),
+                                  style: TextStyle(fontFamily: 'Cairo', fontSize: 14.5, fontWeight: FontWeight.w600, color: muted)),
+                            ),
+                          ),
                         ]),
                       ),
                     ),
-                    Divider(height: 1, thickness: .6, color: line),
-                    choice(const Key('ai-consent-accept'), t.translate('aiConsentAccept'), true,
-                        strong: true),
-                    Divider(height: 1, thickness: .6, color: line),
-                    choice(const Key('ai-consent-decline'), t.translate('aiConsentDecline'), false),
                   ]),
                 ),
               ),

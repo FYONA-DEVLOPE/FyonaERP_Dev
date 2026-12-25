@@ -132,6 +132,14 @@ void main() {
       final title = t.getSize(find.ancestor(of: find.text(_videos[0]['title_ar'] as String), matching: find.byType(FittedBox)));
       expect(title.width, lessThanOrEqualTo(w - 32 + .5));
       expect(find.textContaining('كل ما تحتاجه لتصدر … المزيد', findRichText: true), findsOneWidget);
+      // Owner 25-12b: YouTube writes the captions along the picture's bottom and
+      // the channel's name along its top: nothing of ours is over either.
+      final picture = t.getRect(find.byKey(const ValueKey('reel-frame')));
+      expect(t.getRect(find.byKey(const ValueKey('reel-caption'))).top, greaterThanOrEqualTo(picture.bottom));
+      expect(t.getRect(find.byKey(const ValueKey('reel-seek'))).top, greaterThanOrEqualTo(picture.bottom));
+      expect(t.getRect(find.byKey(const ValueKey('reel-back'))).bottom, lessThanOrEqualTo(picture.top));
+      expect(t.getRect(find.byKey(const ValueKey('reel-more'))).bottom, lessThanOrEqualTo(picture.top));
+      expect(picture.height, greaterThan(h * .7));
       await _shot(t, 'reel_${tag}_playing');
 
       // a tap on the caption: the lesson waits, the picture dims, all the text
@@ -257,6 +265,37 @@ void main() {
     await _settle(t);
     expect(t.takeException(), isNull);
   });
+
+  for (final (w, h) in [(320.0, 640.0), (412.0, 915.0), (1366.0, 768.0)]) {
+    testWidgets('waiting for a lesson: the circles to pop, inside the upright picture (${w.toInt()})', (t) async {
+      _size(t, w, h);
+      await t.pumpWidget(_app('ar'));
+      await _settle(t);
+      final play = find.byKey(const ValueKey('wait-play'));
+      expect(play, findsOneWidget);
+      expect(t.getRect(play), t.getRect(find.byKey(const ValueKey('reel-frame'))));
+      expect(t.getSize(play).height, greaterThan(t.getSize(play).width));
+      await _shot(t, 'reel_wait_${w.toInt()}');
+      // tapping across the picture pops some
+      final r = t.getRect(play);
+      for (var y = .1; y < 1; y += .1) {
+        for (var x = .08; x < 1; x += .14) {
+          await t.tapAt(Offset(r.left + r.width * x, r.top + r.height * y));
+        }
+      }
+      await t.pump(const Duration(milliseconds: 60));
+      expect(t.widget<Text>(find.byKey(const ValueKey('wait-score'))).data, contains('فرقعت'));
+      if (w < 900) {
+        await t.drag(play, Offset(0, -h * .7)); // a swipe still goes on
+        await _settle(t);
+        expect(_now.id, 'yt-2');
+      }
+      _now.play();
+      await _settle(t);
+      expect(find.byKey(const ValueKey('wait-play')), findsNothing);
+      expect(t.takeException(), isNull);
+    });
+  }
 
   for (final lang in ['ar', 'en']) {
     testWidgets('computer $lang: the upright picture on the left, the name, the text and the controls on the right', (t) async {

@@ -33,6 +33,7 @@ enum DesktopAction {
   switchBranch,
   sara,
   focusArea,
+  printInvoice,
 }
 
 /// One key combination: Ctrl/Alt/Shift + a key.
@@ -163,6 +164,8 @@ const Map<DesktopAction, DesktopKeys> kDesktopDefaultShortcuts = {
   DesktopAction.sara: DesktopKeys(LogicalKeyboardKey.keyS, shift: true),
   // Side menu → sessions bar → the page: the keyboard's way around.
   DesktopAction.focusArea: DesktopKeys(LogicalKeyboardKey.f6, ctrl: false),
+  // Owner 25-12b: prints the invoice just issued — sale, purchase or return.
+  DesktopAction.printInvoice: DesktopKeys(LogicalKeyboardKey.f9, ctrl: false),
 };
 
 /// Groups shown on the shortcuts page.
@@ -172,6 +175,7 @@ const kDesktopShortcutGroups = <String, List<DesktopAction>>{
     DesktopAction.newPurchase,
     DesktopAction.newSaleReturn,
     DesktopAction.newPurchaseReturn,
+    DesktopAction.printInvoice,
     DesktopAction.closeSession,
     DesktopAction.nextSession,
     DesktopAction.sessionLeft,

@@ -21,6 +21,7 @@ import '../../features/branches/data/branch_scope.dart';
 import '../../features/dashboard/presentation/pages/widgets/business_services_grid.dart';
 import '../../features/core_business/presentation/providers/business_sync_provider.dart';
 import '../../features/employees/presentation/providers/employee_providers.dart';
+import '../../features/printing/presentation/issued_print_button.dart';
 import '../../features/workspace/presentation/workspace_providers.dart';
 import '../../shared/widgets/app_drawer.dart';
 import '../../shared/widgets/maintenance_motion.dart';
@@ -333,6 +334,8 @@ class _DesktopFrameState extends ConsumerState<DesktopFrame> {
         await _service('bizSara');
       case DesktopAction.focusArea:
         _focusNextArea();
+      case DesktopAction.printInvoice:
+        IssuedInvoice.printLast(context, ref);
       case DesktopAction.home:
         _workspace(RouteNames.dashboard);
       case DesktopAction.invoices:

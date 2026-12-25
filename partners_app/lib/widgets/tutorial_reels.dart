@@ -248,7 +248,7 @@ class Reel extends StatefulWidget {
 class ReelState extends State<Reel> {
   TutorialEngine? _engine;
   StreamSubscription<Map<String, dynamic>>? _sub;
-  bool ready = false, playing = false, waiting = true, muted = false, boost = false, captionOpen = false;
+  bool ready = false, playing = false, started = false, waiting = true, muted = false, boost = false, captionOpen = false;
   bool _resume = false;
   int? error;
   double pos = 0, dur = 0, rate = ReelPrefs.rate;
@@ -282,7 +282,7 @@ class ReelState extends State<Reel> {
   }
 
   void _open() {
-    ready = playing = muted = boost = captionOpen = false;
+    ready = started = playing = muted = boost = captionOpen = false;
     waiting = true;
     error = null;
     pos = dur = 0;
@@ -330,7 +330,10 @@ class ReelState extends State<Reel> {
         _set(() {
           playing = s == 1;
           waiting = s == 3 || s == -1 || s == 5;
-          if (s == 1) error = null;
+          if (s == 1) {
+            started = true;
+            error = null;
+          }
           if (e['levels'] is List) levels = [for (final x in e['levels'] as List) if (kQualityNames.containsKey(x)) str(x)];
         });
         if (s == 0) widget.onEnded?.call();
@@ -454,11 +457,12 @@ class ReelState extends State<Reel> {
   Widget build(BuildContext context) {
     final thumb = str(widget.video['thumb']);
     final e = _engine;
+    final frame = _frame(context);
     return Stack(fit: StackFit.expand, children: [
       const ColoredBox(color: Colors.black),
       // The lesson's picture, until its player shows the first frame.
       if (thumb.isNotEmpty && (e == null || !ready)) Opacity(opacity: .55, child: Image.network(thumb, fit: BoxFit.cover, errorBuilder: (_, _, _) => const SizedBox.shrink())),
-      if (e != null) Positioned.fill(child: IgnorePointer(child: e.view())),
+      Positioned.fromRelativeRect(rect: frame, child: SizedBox.expand(key: const ValueKey('reel-frame'), child: e == null ? null : IgnorePointer(child: e.view()))),
       // One layer takes every touch: a tap plays or pauses, two taps step,
       // a hold on the right side speeds up; up and down are left to the pager.
       Positioned.fill(
@@ -477,7 +481,9 @@ class ReelState extends State<Reel> {
           ),
         ),
       ),
-      if (e != null && waiting && error == null) const Center(child: SizedBox(width: 34, height: 34, child: CircularProgressIndicator(strokeWidth: 3, color: Colors.white))),
+      // Waiting for the lesson: the circles to pop, in the picture's own place
+      // (owner 25-12b). A swipe over them still opens the next lesson.
+      if (e != null && waiting && error == null && !muted) Positioned.fromRelativeRect(rect: frame, child: WaitPlay(ar: ar, first: !started)),
       if (_flash != null)
         Center(
           child: IgnorePointer(
@@ -527,6 +533,17 @@ class ReelState extends State<Reel> {
       if (error != null) _errorCard(),
       if (!widget.bare) ..._phoneChrome(context) else _seekBar(context, bottom: 10),
     ]);
+  }
+
+  /// Where the picture sits. YouTube draws the channel's name along its top
+  /// and the captions along its bottom, so on a phone the top holds our two
+  /// buttons and the bottom our name, text and line — nothing of ours is
+  /// ever over the captions (owner 25-12b).
+  RelativeRect _frame(BuildContext context) {
+    if (widget.bare) return const RelativeRect.fromLTRB(0, 0, 0, 40);
+    final pad = MediaQuery.paddingOf(context), size = MediaQuery.sizeOf(context);
+    final words = MediaQuery.textScalerOf(context).scale(about.isEmpty ? 27 : 52);
+    return RelativeRect.fromLTRB(0, size.width > size.height ? 0 : pad.top + 60, 0, pad.bottom + 34 + words + 10);
   }
 
   Widget _errorCard() => Center(
@@ -639,7 +656,7 @@ class ReelState extends State<Reel> {
           bottom: 0,
           child: IgnorePointer(
             child: Container(
-              height: 190,
+              height: _frame(context).bottom,
               decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Colors.transparent, Color(0xB3000000)])),
             ),
           ),

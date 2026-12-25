@@ -13,8 +13,8 @@ import 'providers/printing_providers.dart';
 
 /// Printing straight from the «invoice issued» window (owner 24-12-2026):
 /// with the default settings, without opening the print centre. The job
-/// goes on after the window is closed and the user is back on the home
-/// screen; its result is said in one short line at the bottom.
+/// goes on after the window is closed; its result is said in one short line
+/// at the bottom.
 abstract final class DirectPrint {
   /// The defaults to print with now, or null when the print centre must
   /// open (direct printing off, or no printer chosen yet).
@@ -23,8 +23,9 @@ abstract final class DirectPrint {
     return d.ready ? d : null;
   }
 
-  /// Starts the job and returns at once.
-  static void start(
+  /// Starts the job at once; completes when it ended (true = printed or
+  /// handed to the printer). Nothing depends on the caller staying open.
+  static Future<bool> start(
     BuildContext context,
     PrintDefaults d, {
     required Map<String, dynamic> invoice,
@@ -39,8 +40,9 @@ abstract final class DirectPrint {
     final design = localPresets == null
         ? read(invoiceDesignProvider.notifier).getPreset(templateId)
         : localPresets[templateId] ?? InvoiceDesignPreset.defaults(templateId);
-    _say(l10n.translate('printDirectStarted').replaceAll('{printer}', prefs.printer!.name), AppColors.primary);
+    say(l10n.translate('printDirectStarted').replaceAll('{printer}', prefs.printer!.name), AppColors.primary);
     PrintProgress? last;
+    final ended = Completer<bool>();
     read(printServiceProvider)
         .print(
           invoice: invoice,
@@ -59,14 +61,16 @@ abstract final class DirectPrint {
         .listen((p) => last = p, onError: (_) {}, onDone: () {
       final end = last;
       if (end == null || end.stage == PrintStage.failed) {
-        _say(l10n.translate(end?.error ?? 'printErrPrinter'), AppColors.danger);
+        say(l10n.translate(end?.error ?? 'printErrPrinter'), AppColors.danger);
       } else if (end.stage == PrintStage.done) {
-        _say(l10n.translate(end.confirmed ? 'printPrinted' : 'printSentNoConfirm'), end.confirmed ? AppColors.success : AppColors.info);
+        say(l10n.translate(end.confirmed ? 'printPrinted' : 'printSentNoConfirm'), end.confirmed ? AppColors.success : AppColors.info);
       }
+      ended.complete(end?.stage == PrintStage.done);
     });
+    return ended.future;
   }
 
-  static void _say(String text, Color color) {
+  static void say(String text, Color color) {
     final ctx = rootNavigatorKey.currentContext;
     if (ctx == null) return;
     final messenger = ScaffoldMessenger.maybeOf(ctx);

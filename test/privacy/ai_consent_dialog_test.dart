@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fyona_flutter/core/localization/app_localizations.dart';
 import 'package:fyona_flutter/core/privacy/ai_consent.dart';
+import 'package:fyona_flutter/core/theme/app_colors.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -54,7 +55,7 @@ void main() {
 
   // Owner 25-12: the consent says what is processed, why, by whom, and that
   // it can be taken back; the settings switch gives and takes it back.
-  testWidgets('the consent names the data, the purpose, the receiver and the way back; the settings switch withdraws and gives it', (tester) async {
+  testWidgets('the consent is one short sentence with a clear «Allow»; the settings switch withdraws and gives it', (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     SharedPreferences.setMockInitialValues({});
@@ -76,11 +77,17 @@ void main() {
       expect(tester.takeException(), isNull, reason: lang);
       final l10n = AppLocalizations.of(tester.element(find.byType(AiConsentDialog)));
       String t(String key) => l10n.translate(key);
-      for (final key in ['aiConsentWhat', 'aiConsentWhy', 'aiConsentWho', 'aiConsentNoAds', 'aiConsentWithdraw']) {
-        expect(find.text(t(key)), findsOneWidget, reason: '$lang $key');
+      expect(find.text(t('aiConsentWhat')), findsOneWidget);
+      // Owner 25-12b: short, and no provider or technology named on screen;
+      // it still says that the data leaves to a service outside FYONA.
+      for (final key in ['aiConsentTitle', 'aiConsentWhat', 'aiConsentSetting', 'aiConsentDeclined', 'aiConsentOff']) {
+        expect(t(key), isNot(matches(RegExp('DeepSeek|ذكاء|\\bAI\\b', caseSensitive: false))), reason: '$lang $key');
       }
-      expect(t('aiConsentWho'), contains('DeepSeek'), reason: 'the receiver is named inside the consent');
-      expect(t('aiConsentSetting'), isNot(contains('DeepSeek')), reason: 'no provider name on a public screen');
+      expect(t('aiConsentWhat').length, lessThan(200));
+      expect(t('aiConsentWhat'), contains(lang == 'ar' ? 'خارجية' : 'external'));
+      // «Allow» is the filled one, the full width of the card
+      final allow = tester.widget<FilledButton>(find.byKey(const Key('ai-consent-accept')));
+      expect(allow.style?.backgroundColor?.resolve({}), AppColors.primary);
     }
     var asked = 0;
     AiConsent.askOverride = () async { asked++; return true; };

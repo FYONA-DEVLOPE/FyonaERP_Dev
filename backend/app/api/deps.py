@@ -39,6 +39,16 @@ _PERSONAL_FEATURE_PATHS = {
 }
 
 
+def _under_maintenance(request, detail: str) -> HTTPException:
+    """The refusal of a section the administration switched off. Marked on
+    the request so the service log says it was maintenance, not a fault."""
+    try:
+        request.scope["fyona_maintenance"] = True
+    except Exception:  # noqa: BLE001
+        pass
+    return HTTPException(status_code=503, detail=detail)
+
+
 async def _maintenance_snapshot(db) -> dict:
     now = time.monotonic()
     cached = _CONTROLS_CACHE.get("data")
@@ -642,11 +652,11 @@ async def require_maintenance_allowed(
         return
     maint = ctrl.get("maintenance") or {}
     if maint.get("all"):
-        raise HTTPException(status_code=503, detail="التطبيق تحت الصيانة حالياً — حاول لاحقاً")
+        raise _under_maintenance(request, "التطبيق تحت الصيانة حالياً — حاول لاحقاً")
     if section == "personal" and maint.get("personal"):
-        raise HTTPException(status_code=503, detail="القسم الشخصي تحت الصيانة حالياً")
+        raise _under_maintenance(request, "القسم الشخصي تحت الصيانة حالياً")
     if section == "business" and maint.get("business"):
-        raise HTTPException(status_code=503, detail="قسم الأعمال تحت الصيانة حالياً")
+        raise _under_maintenance(request, "قسم الأعمال تحت الصيانة حالياً")
     if section != "personal":
         return
     path = request.url.path
@@ -663,7 +673,7 @@ async def require_maintenance_allowed(
         if isinstance(lst, list):
             blocked.extend(str(x).lstrip("/") for x in lst)
     if feature in blocked:
-        raise HTTPException(status_code=503, detail="هذا القسم تحت الصيانة حالياً")
+        raise _under_maintenance(request, "هذا القسم تحت الصيانة حالياً")
 
 
 async def _desktop_section_gate(db, request, u, org, effective_org_id, section, trial_allowed):

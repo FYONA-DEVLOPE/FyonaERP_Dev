@@ -8,6 +8,9 @@ machinery.
 """
 from __future__ import annotations
 
+import hashlib
+import json
+import sys
 from typing import Awaitable, Callable
 from uuid import uuid4
 
@@ -153,6 +156,28 @@ class StripMetricsCors:
         await self.app(scope, receive, send_stripped)
 
 
+def fault_line(scope, status: int) -> None:
+    """One line in the service log for every answer of 500 and above, written
+    before the server's own access line: who met it (a one-way mark of the
+    account, never the account itself) and whether it was the administration's
+    own maintenance switch. The monitor reads it to count the people a fault
+    reached and to leave maintenance refusals out (owner 25-12)."""
+    try:
+        sub = None
+        for k, v in scope.get("headers") or ():
+            if k == b"authorization":
+                from app.core.online_presence import subject_of
+                sub = subject_of(v.decode("latin-1"))
+                break
+        mark = hashlib.sha256(("fyona-fault:" + sub).encode()).hexdigest()[:20] if sub else ""
+        row = {"m": scope.get("method", ""), "p": scope.get("path", ""), "s": int(status), "u": mark,
+               "maint": 1 if scope.get("fyona_maintenance") else 0}
+        sys.stdout.write("fyona_fault " + json.dumps(row, separators=(",", ":")) + "\n")
+        sys.stdout.flush()
+    except Exception:  # noqa: BLE001 — a log line never breaks an answer
+        pass
+
+
 class RequestId:
     """Refuse new work while shutting down; tag every request and response
     with X-Correlation-ID / X-Request-ID (also set for the logs)."""
@@ -180,6 +205,8 @@ class RequestId:
 
         async def send_tagged(message):
             if message["type"] == "http.response.start":
+                if message.get("status", 200) >= 500:
+                    fault_line(scope, message["status"])
                 h = MutableHeaders(scope=message)
                 h["X-Correlation-ID"] = correlation_id
                 h["X-Request-ID"] = request_id

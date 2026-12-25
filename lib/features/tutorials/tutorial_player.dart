@@ -759,7 +759,12 @@ class _Bubble {
 class _WaitPlayState extends State<WaitPlay> with SingleTickerProviderStateMixin {
   late final _c = AnimationController(vsync: this, duration: const Duration(seconds: 60))..repeat();
   final _rnd = math.Random(7);
-  late final _bubbles = [for (var i = 0; i < 7; i++) _Bubble(.08 + i * .14, 26 + _rnd.nextDouble() * 22, .10 + _rnd.nextDouble() * .10, _rnd.nextDouble())];
+  late final _bubbles = [for (var i = 0; i < 10; i++) _Bubble(.08 + (i * .14) % .86, 26 + _rnd.nextDouble() * 22, .10 + _rnd.nextDouble() * .10, _rnd.nextDouble())];
+
+  /// An upright picture is tall: more circles, bigger ones for the thumb.
+  bool _tall = false;
+  Iterable<_Bubble> get _shown => _bubbles.take(_tall ? 10 : 7);
+  double _size(_Bubble b) => b.size * (_tall ? 1.35 : 1);
   int _score = 0;
 
   @override
@@ -772,10 +777,10 @@ class _WaitPlayState extends State<WaitPlay> with SingleTickerProviderStateMixin
 
   void _tap(Offset at, Size box) {
     final t = _c.value * 60;
-    for (final b in _bubbles) {
+    for (final b in _shown) {
       if (b.popped >= 0) continue;
       final c = Offset(b.x * box.width, _y(b, t) * box.height);
-      if ((c - at).distance <= b.size * .5 + 12) {
+      if ((c - at).distance <= _size(b) * .5 + 12) {
         HapticFeedback.selectionClick();
         setState(() {
           b.popped = t;
@@ -790,6 +795,7 @@ class _WaitPlayState extends State<WaitPlay> with SingleTickerProviderStateMixin
   Widget build(BuildContext context) {
     return LayoutBuilder(builder: (context, box) {
       final size = Size(box.maxWidth, box.maxHeight);
+      _tall = size.height > size.width * 1.2;
       return GestureDetector(
         key: const ValueKey('wait-play'),
         behavior: HitTestBehavior.opaque,
@@ -800,7 +806,7 @@ class _WaitPlayState extends State<WaitPlay> with SingleTickerProviderStateMixin
             animation: _c,
             builder: (context, _) {
               final t = _c.value * 60;
-              for (final b in _bubbles) {
+              for (final b in _shown) {
                 // A popped circle comes back from the bottom a moment later.
                 if (b.popped >= 0 && t - b.popped > .45) {
                   b.popped = -1;
@@ -809,10 +815,10 @@ class _WaitPlayState extends State<WaitPlay> with SingleTickerProviderStateMixin
                 }
               }
               return Stack(children: [
-                for (final b in _bubbles)
+                for (final b in _shown)
                   Positioned(
-                    left: b.x * size.width - b.size / 2 + math.sin(t * 1.3 + b.phase * 6) * 6,
-                    top: _y(b, t) * size.height - b.size / 2,
+                    left: b.x * size.width - _size(b) / 2 + math.sin(t * 1.3 + b.phase * 6) * 6,
+                    top: _y(b, t) * size.height - _size(b) / 2,
                     child: Builder(builder: (_) {
                       final k = b.popped < 0 ? 0.0 : ((t - b.popped) / .45).clamp(0.0, 1.0);
                       return Opacity(
@@ -820,8 +826,8 @@ class _WaitPlayState extends State<WaitPlay> with SingleTickerProviderStateMixin
                         child: Transform.scale(
                           scale: 1 + k * .9,
                           child: Container(
-                            width: b.size,
-                            height: b.size,
+                            width: _size(b),
+                            height: _size(b),
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
                               color: _red.withValues(alpha: .55),

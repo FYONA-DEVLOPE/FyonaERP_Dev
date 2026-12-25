@@ -325,6 +325,9 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException):
 @app.exception_handler(Exception)
 async def generic_exception_handler(request: Request, exc: Exception):
     logger.error("unhandled_exception", error=str(exc))
+    # This answer is sent from outside the request layers: leave the fault
+    # line here so the monitor still knows who met the error.
+    _asgi_layers.fault_line(request.scope, 500)
     # Automatic Telegram alert for any unhandled server error.
     try:
         from app.core.telegram_alert import alert_exception

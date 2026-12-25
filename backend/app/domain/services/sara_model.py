@@ -25,6 +25,25 @@ def in_form(messages) -> bool:
     return False
 
 
+def thought_missing(messages) -> bool:
+    """True when thinking cannot be asked for: the provider refuses a request
+    in thinking mode unless every assistant message of the running turn (and
+    every tool call) carries back the reasoning it was produced with. A step
+    answered without thought has none — e.g. her plain reply that was sent
+    back for correction, after which the turn looked like a form."""
+    last_user = -1
+    rows = [m for m in (messages or []) if isinstance(m, dict)]
+    for i, m in enumerate(rows):
+        if m.get('role') == 'user':
+            last_user = i
+    for i, m in enumerate(rows):
+        if m.get('role') != 'assistant' or m.get('reasoning_content'):
+            continue
+        if m.get('tool_calls') or i > last_user:
+            return True
+    return False
+
+
 def options(query, messages=None):
     # DeepSeek documents medium as mapping to its standard high budget;
     # never request max. Only a plain opening question skips thinking: an
@@ -32,9 +51,13 @@ def options(query, messages=None):
     # thought (owner 24-12: short answers out of order were asked again).
     hard = (classify_difficulty(query) != 'low' or bool(re.search(r'[0-9٠-٩]', str(query or '')))
             or in_form([m for m in (messages or []) if isinstance(m, dict)][:-1]))
+    # Monitoring #86 (25-12): thinking switched on in the middle of a turn
+    # whose earlier step had none was refused by the provider (400) and the
+    # user saw «حدث خطأ مؤقت في الخادم». Such a turn finishes without it.
+    think = hard and not thought_missing(messages)
     return {'model': settings.SARA_MODEL, 'max_tokens': 4096 if hard else 2048,
-            'reasoning_effort': 'medium' if hard else 'low',
+            'reasoning_effort': 'medium' if think else 'low',
             # Forms are filled the same way every time (owner 23-12): the
             # provider's default of 1.0 made her skip or add questions.
             'temperature': 0.3,
-            'extra_body': {'thinking': {'type': 'enabled' if hard else 'disabled'}}}
+            'extra_body': {'thinking': {'type': 'enabled' if think else 'disabled'}}}

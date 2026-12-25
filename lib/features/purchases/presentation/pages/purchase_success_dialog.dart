@@ -16,8 +16,7 @@ import '../../../invoices/presentation/pdf/invoice_pdf.dart';
 import '../../../invoices/data/invoice_design_models.dart';
 import '../../../core_business/data/local_directory/directory_pilot.dart';
 import '../../../invoices/presentation/providers/invoice_design_provider.dart';
-import '../../../printing/presentation/direct_print.dart';
-import '../../../printing/presentation/pages/print_page.dart';
+import '../../../printing/presentation/issued_print_button.dart';
 import '../providers/purchase_providers.dart';
 import '../../../core_business/presentation/providers/local_commerce_navigation.dart';
 
@@ -96,30 +95,6 @@ class _PurchaseSuccessDialogState extends ConsumerState<PurchaseSuccessDialog> {
     if (mounted) setState(() => _busy = false);
   }
 
-  Future<void> _pickPrint() async {
-    if (!mounted) return;
-    // Default settings with direct printing on (owner 24-12-2026): print
-    // at once and go home; the print centre opens only when it is off or
-    // no printer was ever chosen.
-    final direct = await DirectPrint.ready(ref);
-    if (!mounted) return;
-    if (direct != null) {
-      DirectPrint.start(context, direct, invoice: _inv, isPurchase: true, localPresets: _localPresets);
-      _closeToHome();
-      return;
-    }
-    // Direct to the in-app print center — there the merchant chooses the
-    // paper type (A4 / thermal 80 / thermal 58), copies, printer, etc.
-    await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => InvoicePrintPage(
-        invoice: _inv,
-        isPurchase: true,
-        localPresets: _localPresets,
-      ),
-    ));
-    if (mounted) setState(() => _busy = false);
-  }
-
   void _closeToHome() {
     ref.read(purchaseDraftProvider.notifier).reset();
     Navigator.pop(context);
@@ -186,6 +161,10 @@ class _PurchaseSuccessDialogState extends ConsumerState<PurchaseSuccessDialog> {
             ),
           ),
           const SizedBox(height: 10),
+          IssuedPrintButton(
+            issued: IssuedInvoice(load: () async => _inv, isPurchase: true, localPresets: _localPresets, scope: _scope),
+          ),
+          const SizedBox(height: 10),
           SizedBox(
             width: double.infinity,
             height: 54,
@@ -215,13 +194,6 @@ class _PurchaseSuccessDialogState extends ConsumerState<PurchaseSuccessDialog> {
                 ? Column(
                     children: [
                       const SizedBox(height: 10),
-                      _MoreRow(
-                        icon: Icons.print_outlined,
-                        label: l10n.translate('salePrint'),
-                        busy: _busy,
-                        onTap: _pickPrint,
-                      ),
-                      const SizedBox(height: 8),
                       _MoreRow(
                         icon: Icons.share_outlined,
                         label: l10n.translate('saleShare'),

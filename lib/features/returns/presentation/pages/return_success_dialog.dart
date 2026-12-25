@@ -13,8 +13,7 @@ import '../../../../shared/widgets/invoice_success_mark.dart';
 import '../../../invoices/data/invoice_design_models.dart';
 import '../../../invoices/presentation/pdf/invoice_pdf.dart';
 import '../../../invoices/presentation/providers/invoice_design_provider.dart';
-import '../../../printing/presentation/direct_print.dart';
-import '../../../printing/presentation/pages/print_page.dart';
+import '../../../printing/presentation/issued_print_button.dart';
 import '../../../core_business/data/local_directory/directory_pilot.dart';
 import '../providers/returns_providers.dart';
 import '../../data/returns_api.dart';
@@ -103,28 +102,8 @@ class _ReturnSuccessDialogState extends ConsumerState<ReturnSuccessDialog> {
     };
   }
 
-  Future<void> _openPrint() async {
-    final r = await _detail();
-    if (r == null || !mounted) return;
-    final direct = await DirectPrint.ready(ref);
-    if (!mounted) return;
-    if (direct != null) {
-      DirectPrint.start(context, direct, invoice: _printMap(r), isPurchase: !widget.isSale, isReturn: true, localPresets: _localPresets);
-      Navigator.pop(context);
-      context.go(RouteNames.dashboard);
-      return;
-    }
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => InvoicePrintPage(
-          invoice: _printMap(r),
-          isPurchase: !widget.isSale,
-          isReturn: true,
-          localPresets: _localPresets,
-        ),
-      ),
-    );
-  }
+  /// The return as it is printed, read once.
+  late final Future<Map<String, dynamic>?> _forPrint = _detail().then((r) => r == null ? null : _printMap(r));
 
   Future<void> _share() async {
     final l10n = AppLocalizations.of(context);
@@ -197,12 +176,6 @@ class _ReturnSuccessDialogState extends ConsumerState<ReturnSuccessDialog> {
             ),
             const SizedBox(height: 12),
             _Option(
-              icon: Icons.print_outlined,
-              label: l10n.translate('retPrintInvoice'),
-              onTap: () => Navigator.pop(ctx, 'print'),
-            ),
-            const SizedBox(height: 8),
-            _Option(
               icon: Icons.share_outlined,
               label: l10n.translate('retShareInvoice'),
               onTap: () => Navigator.pop(ctx, 'share'),
@@ -217,9 +190,7 @@ class _ReturnSuccessDialogState extends ConsumerState<ReturnSuccessDialog> {
         ),
       ),
     );
-    if (picked == 'print') {
-      await _openPrint();
-    } else if (picked == 'share') {
+    if (picked == 'share') {
       await _share();
     } else if (picked == 'view') {
       _openView();
@@ -245,7 +216,7 @@ class _ReturnSuccessDialogState extends ConsumerState<ReturnSuccessDialog> {
               tooltip: l10n.translate('saleClose'),
               onPressed: () {
                 Navigator.pop(context);
-                context.go(RouteNames.returns);
+                context.go(RouteNames.dashboard);
               },
               icon: const Icon(Icons.close_rounded, size: 20),
               color: AppColors.textSecondary,
@@ -295,6 +266,11 @@ class _ReturnSuccessDialogState extends ConsumerState<ReturnSuccessDialog> {
                 ),
               ),
             ),
+          ),
+          const SizedBox(height: 10),
+          IssuedPrintButton(
+            height: 58,
+            issued: IssuedInvoice(load: () => _forPrint, isPurchase: !widget.isSale, isReturn: true, localPresets: _localPresets, scope: _scope),
           ),
           const SizedBox(height: 10),
           SizedBox(

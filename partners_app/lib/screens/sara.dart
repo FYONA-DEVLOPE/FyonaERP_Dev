@@ -27,6 +27,10 @@ class SaraMsg {
 /// One talk per marketer id: another account on the same phone starts empty.
 final saraTalkProvider = StateProvider.family<List<SaraMsg>, String>((ref, id) => const []);
 
+/// Where each marketer was in his talk, so coming back opens there and not
+/// at the first message (owner 25-12b).
+final _places = <String, double>{};
+
 final saraBriefProvider = FutureProvider.autoDispose<Map<String, dynamic>>((ref) async {
   return map(await ref.watch(apiProvider).get('/partners/sara/brief'));
 });
@@ -621,10 +625,16 @@ class SaraScreen extends ConsumerStatefulWidget {
 
 class _SaraScreenState extends ConsumerState<SaraScreen> {
   final _input = TextEditingController();
-  final _scroll = ScrollController();
   bool _busy = false;
 
-  String get _me => str(ref.read(sessionProvider).partner['id'], '-');
+  late final String _me = str(ref.read(sessionProvider).partner['id'], '-');
+  late final _scroll = ScrollController(initialScrollOffset: ref.read(saraTalkProvider(_me)).isEmpty ? 0 : (_places[_me] ?? 0));
+
+  @override
+  void initState() {
+    super.initState();
+    _scroll.addListener(() => _places[_me] = _scroll.offset);
+  }
 
   @override
   void dispose() {
@@ -634,8 +644,11 @@ class _SaraScreenState extends ConsumerState<SaraScreen> {
   }
 
   void _toEnd() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scroll.hasClients) _scroll.animateTo(_scroll.position.maxScrollExtent, duration: const Duration(milliseconds: 280), curve: Curves.easeOut);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // The end is only a guess until the last messages are drawn.
+      for (var i = 0; i < 4 && mounted && _scroll.hasClients && _scroll.position.extentAfter > 1; i++) {
+        await _scroll.animateTo(_scroll.position.maxScrollExtent, duration: Duration(milliseconds: i == 0 ? 280 : 90), curve: Curves.easeOut);
+      }
     });
   }
 
@@ -644,6 +657,7 @@ class _SaraScreenState extends ConsumerState<SaraScreen> {
     if (text.isEmpty || _busy) return;
     final talk = ref.read(saraTalkProvider(_me).notifier);
     final before = talk.state.where((m) => !m.failed).toList();
+    final api = ref.read(apiProvider);
     talk.state = [...before, SaraMsg(mine: true, text: text)];
     _input.clear();
     setState(() => _busy = true);
@@ -652,7 +666,7 @@ class _SaraScreenState extends ConsumerState<SaraScreen> {
       final history = [
         for (final m in before.length > 8 ? before.sublist(before.length - 8) : before) {'role': m.mine ? 'user' : 'assistant', 'text': m.text.length > 1900 ? m.text.substring(0, 1900) : m.text},
       ];
-      final r = map(await ref.read(apiProvider).post('/partners/sara/chat', {'message': text, 'history': history}));
+      final r = map(await api.post('/partners/sara/chat', {'message': text, 'history': history}));
       final d = map(r['diagram']);
       talk.state = [
         ...talk.state,

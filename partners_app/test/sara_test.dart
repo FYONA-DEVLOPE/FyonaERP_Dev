@@ -263,6 +263,42 @@ void main() {
     expect(c.read(saraTalkProvider('p1')).length, 2);
   });
 
+  // Owner 25-12b: leaving the talk and coming back opened at its first message.
+  testWidgets('coming back to the talk opens where he was', (t) async {
+    _size(t, const Size(360, 700));
+    final open = ValueNotifier(true);
+    final api = _FakeApi();
+    await t.pumpWidget(_app(ValueListenableBuilder(valueListenable: open, builder: (_, on, _) => on ? const SaraScreen() : const SizedBox()), api, 'ar', true));
+    await _settle(t);
+    for (var n = 1; n <= 8; n++) {
+      api.next = {'text': 'الجواب رقم $n', 'diagram': n.isEven ? _flow : _steps, 'tips': []};
+      await t.enterText(find.byKey(const ValueKey('sara-input')), 'سؤال $n');
+      await t.tap(find.byKey(const ValueKey('sara-send')));
+      await _settle(t);
+      await _settle(t);
+    }
+    expect(find.text('سؤال 1'), findsNothing);
+    double at() => t.state<ScrollableState>(find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first).position.pixels;
+    Future<void> leaveAndReturn() async {
+      open.value = false;
+      await _settle(t);
+      open.value = true;
+      await _settle(t);
+    }
+
+    final end = at();
+    expect(end, greaterThan(1000));
+    await leaveAndReturn();
+    expect(at(), closeTo(end, 1));
+    expect(find.text('سؤال 1'), findsNothing);
+    await t.drag(find.byType(ListView), const Offset(0, 600));
+    await _settle(t);
+    final middle = at();
+    expect(middle, lessThan(end - 300));
+    await leaveAndReturn();
+    expect(at(), closeTo(middle, 1));
+  });
+
   // Owner 23-12: «مبيعات وأرباح ود..» — words in a figures card were cut.
   for (final w in [320.0, 360.0, 430.0]) {
     testWidgets('long words in a figures card show whole, never cut (${w.toInt()})', (t) async {
