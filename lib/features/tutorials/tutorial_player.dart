@@ -100,7 +100,7 @@ class WebTutorialEngine implements TutorialEngine {
   }
 }
 
-String playerUrl(String apiBase, String youtubeId, {int start = 0, String lang = 'ar'}) => '$apiBase/tutorials/player?v=$youtubeId&s=$start&hl=$lang';
+String playerUrl(String apiBase, String youtubeId, {int start = 0, String lang = 'ar'}) => '$apiBase/tutorials/player?v=$youtubeId&s=$start&hl=$lang&pv=2';
 
 /// The computer: the same page inside WebView2 (already part of the Windows
 /// edition for the card fields).
@@ -868,7 +868,6 @@ class TutorialTile extends StatelessWidget {
   Widget build(BuildContext context) {
         final ar = lang != 'en';
     final title = str(video[ar ? 'title_ar' : 'title_en'], str(video['title_ar']));
-    final about = str(video[ar ? 'about_ar' : 'about_en']);
     final parts = video['chapters'] is List ? (video['chapters'] as List).length : 0;
     final dur = num0(video['duration_sec']);
     final w = compact ? 104.0 : 128.0;
@@ -886,7 +885,7 @@ class TutorialTile extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: _p.border)),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          child: Row(children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(12),
               child: SizedBox(
@@ -918,8 +917,13 @@ class TutorialTile extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(title, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w900, height: 1.4, color: _p.text)),
-                if (about.isNotEmpty && !compact) Padding(padding: const EdgeInsets.only(top: 2), child: Text(about, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: _p.text2, fontSize: 12, height: 1.5))),
+                // The name only, whole, on one line: a long one shrinks to fit
+                // (owner 25-12). The description shows inside the lesson.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(title, key: const ValueKey('tile-title'), maxLines: 1, softWrap: false, style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w900, height: 1.4, color: _p.text)),
+                ),
                 if (parts > 0)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),

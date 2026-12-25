@@ -8,6 +8,7 @@ import '../../core/network/dio_provider.dart';
 import '../../core/theme/app_colors.dart';
 import '../../shared/widgets/connectivity_widgets.dart';
 import 'tutorial_player.dart';
+import 'tutorial_reels.dart';
 
 /// «الشروحات التعليمية» (owner 22-12c): the videos the administration wrote
 /// in FYONA Control. A phone shows the personal section's tutorials and the
@@ -23,6 +24,21 @@ final tutorialsProvider = FutureProvider.autoDispose<List<Map<String, dynamic>>>
 
 /// Replaced in tests: what plays a video.
 EngineFactory? tutorialEngineForTests;
+
+/// Opens a lesson the reels way, with the rest of its section behind it.
+Future<void> openTutorialReels(BuildContext context, WidgetRef ref, List<Map<String, dynamic>> videos, Map<String, dynamic> video, String lang) {
+  final api = ref.read(serverBaseUrlProvider);
+  final at = videos.indexWhere((x) => x['id'] == video['id']);
+  return Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(
+    builder: (_) => TutorialReelsScreen(
+      videos: videos,
+      index: at < 0 ? 0 : at,
+      lang: lang,
+      accent: AppColors.primary,
+      engine: tutorialEngineForTests ?? (id, l) => defaultTutorialEngine(api, id, l),
+    ),
+  ));
+}
 
 class TutorialsPage extends ConsumerStatefulWidget {
   /// [section]: the section the menu was opened from — 'personal' shows the
@@ -157,8 +173,7 @@ class _TutorialsPageState extends ConsumerState<TutorialsPage> {
                             key: ValueKey('video-${v['id']}'),
                             video: v,
                             lang: lang,
-                            onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                                builder: (_) => TutorialPlayerScreen(video: v, lang: lang, apiBase: ref.read(serverBaseUrlProvider), more: maps(s['videos']), engine: tutorialEngineForTests))),
+                            onTap: () => openTutorialReels(context, ref, maps(s['videos']), v, lang),
                           ),
                         ),
                     ]);

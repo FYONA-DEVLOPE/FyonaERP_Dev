@@ -209,7 +209,22 @@ function cmd(c,a){if(!ready)return;
  if(c==='play')player.playVideo();else if(c==='pause')player.pauseVideo();
  else if(c==='seek')player.seekTo(a,true);else if(c==='rate')player.setPlaybackRate(a);
  else if(c==='unmute'){player.unMute();player.playVideo()}
- else if(c==='quality'){try{player.setPlaybackQualityRange(a,a)}catch(e){}try{player.setPlaybackQuality(a)}catch(e){}}}
+ else if(c==='quality'){if(!a||a==='auto'){try{player.setPlaybackQualityRange('default','default')}catch(e){}try{player.setPlaybackQuality('default')}catch(e){}}
+  else{try{player.setPlaybackQualityRange(a,a)}catch(e){}try{player.setPlaybackQuality(a)}catch(e){}}}
+ else if(c==='cc')captions(a)}
+/* Captions (owner 25-12): a language code shows the video's captions in that
+   language - its own track when it has one, else YouTube's translation of
+   the first track; empty turns them off. */
+function captions(lang){
+ if(!lang){try{player.setOption('captions','track',{})}catch(e){}try{player.unloadModule('captions')}catch(e){}send({t:'cc',lang:''});return}
+ try{player.loadModule('captions')}catch(e){}
+ var tries=0;(function pick(){var list=[];try{list=player.getOption('captions','tracklist')||[]}catch(e){}
+  if(!list.length&&tries++<12){setTimeout(pick,350);return}
+  var own=null;for(var i=0;i<list.length;i++){if(list[i].languageCode===lang){own=list[i];break}}
+  try{if(own)player.setOption('captions','track',{languageCode:lang});
+   else if(list.length)player.setOption('captions','track',{languageCode:list[0].languageCode,translationLanguage:{languageCode:lang,languageName:lang}});
+   player.setOption('captions','fontSize',1)}catch(e){}
+  send({t:'cc',lang:list.length?lang:'',none:!list.length,own:!!own})})()}
 var t=document.createElement('script');t.src='https://www.youtube.com/iframe_api';
 t.onerror=function(){send({t:'error',code:-1})};document.head.appendChild(t);
 </script></body></html>"""

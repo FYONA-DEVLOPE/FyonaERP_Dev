@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import 'package:fyona_flutter/core/localization/app_localizations.dart';
 import 'package:fyona_flutter/features/tutorials/tutorial_player.dart';
+import 'package:fyona_flutter/features/tutorials/tutorial_reels.dart';
 import 'package:fyona_flutter/features/tutorials/tutorials_page.dart';
 
 Map<String, dynamic> _v(String id, String ar, String en, {String about = '', int dur = 0, List<Map<String, dynamic>> parts = const []}) =>
@@ -115,7 +116,7 @@ void main() {
     expect(partAt(parts, 129), 0);
     expect(partAt(parts, 130), 1);
     expect(partAt(const [], 5), -1);
-    expect(playerUrl('https://api.fyonacompany.com/api/v1', 'abc', lang: 'en'), 'https://api.fyonacompany.com/api/v1/tutorials/player?v=abc&s=0&hl=en');
+    expect(playerUrl('https://api.fyonacompany.com/api/v1', 'abc', lang: 'en'), 'https://api.fyonacompany.com/api/v1/tutorials/player?v=abc&s=0&hl=en&pv=2');
   });
 
   for (final w in [320.0, 360.0, 430.0]) {
@@ -135,6 +136,14 @@ void main() {
           expect(find.text(s), findsOneWidget);
         }
         expect(find.text(ar ? '3 أجزاء' : '3 parts'), findsOneWidget);
+        // Owner 25-12: a lesson in the list is its name only — whole, on one
+        // line, never its description.
+        expect(find.text('كل ما تحتاجه لتصدر فاتورتك الأولى وتطبعها'), findsNothing);
+        final tile = t.getRect(find.byKey(const ValueKey('video-v1')));
+        final name = find.descendant(of: find.byKey(const ValueKey('video-v1')), matching: find.byType(FittedBox));
+        expect(t.getRect(name).right, lessThanOrEqualTo(tile.right));
+        expect(t.getRect(name).left, greaterThanOrEqualTo(tile.left));
+        expect(t.widget<Text>(find.descendant(of: name, matching: find.byType(Text))).maxLines, 1);
         expect(t.takeException(), isNull);
         await _shot(t, 'users-tutorials-$tag');
         // A video opens its player.
@@ -142,8 +151,9 @@ void main() {
         tutorialEngineForTests = (id, l) => e;
         await t.tap(find.byKey(const ValueKey('video-v1')));
         await _settle(t);
-        expect(find.byType(TutorialPlayerScreen), findsOneWidget);
-        expect(find.byType(WaitPlay), findsOneWidget);
+        // Owner 25-12: the reels way, upright and full screen.
+        expect(find.byType(TutorialReelsScreen), findsOneWidget);
+        expect(t.getSize(find.byKey(const ValueKey('reel-touch'))), Size(w, 1100));
         expect(t.takeException(), isNull);
       });
 
@@ -225,8 +235,9 @@ void main() {
       e.c.add({'t': 'time', 'pos': 140, 'dur': 270, 'buf': .7, 'rate': 1, 'q': 'hd1080'});
       await t.pump(const Duration(milliseconds: 100));
       expect(t.takeException(), isNull);
-      final player = t.getRect(find.byKey(const ValueKey('player-tap'))), part = t.getRect(find.byKey(const ValueKey('part-0')));
-      expect(part.top, lessThan(player.bottom));                                 // beside, not under
+      final player = t.getRect(find.byKey(const ValueKey('reel-touch'))), part = t.getRect(find.byKey(const ValueKey('part-0')));
+      expect(part.left, greaterThan(player.right));                              // beside (right of) the upright picture
+      expect(player.height, greaterThan(player.width));
       expect(player.bottom, lessThanOrEqualTo(size.height));
       await _shot(t, 'users-player-pc-$tag');
       await t.tap(find.byKey(const ValueKey('part-2')));
@@ -264,24 +275,22 @@ void main() {
       e.c.add({'t': 'ready', 'dur': 270});
       await t.pump(const Duration(milliseconds: 100));
       expect(t.takeException(), isNull);
-      final exit = find.byKey(const ValueKey('player-close'));
-      expect(find.text('خروج من الشرح'), findsOneWidget);
+      // Owner 25-12: a clear back button over the lesson, like reels.
+      final exit = find.byKey(const ValueKey('reel-back'));
       final r = t.getRect(exit);
-      expect(r.height, greaterThanOrEqualTo(44));
+      expect(r.height, greaterThanOrEqualTo(40));
       expect(r.left, greaterThanOrEqualTo(0));
       expect(r.right, lessThanOrEqualTo(w));
-      // Above the video, never over it.
-      expect(r.bottom, lessThanOrEqualTo(t.getRect(find.byKey(const ValueKey('player-tap'))).top));
       await _shot(t, 'users-player-exit-${w.toInt()}');
       await t.tap(exit);
       await _settle(t);
-      expect(find.byKey(const ValueKey('player-close')), findsNothing);
+      expect(find.byKey(const ValueKey('reel-back')), findsNothing);
       expect(find.text('شرح الفواتير'), findsOneWidget);
       await t.pump(const Duration(seconds: 4));
     });
   }
 
-  testWidgets('computer: the exit button sits above the video', (t) async {
+  testWidgets('computer: the back button sits beside the video', (t) async {
     DesktopEdition.debugOverride = true;
     _size(t, 1366, 768);
     await t.pumpWidget(_app(const TutorialsPage(section: 'business'), 'ar', lists: [_business('business_desktop')]));
@@ -293,10 +302,10 @@ void main() {
     e.c.add({'t': 'ready', 'dur': 270});
     await t.pump(const Duration(milliseconds: 100));
     expect(t.takeException(), isNull);
-    final r = t.getRect(find.byKey(const ValueKey('player-close')));
-    expect(r.bottom, lessThanOrEqualTo(t.getRect(find.byKey(const ValueKey('player-tap'))).top));
+    final r = t.getRect(find.byKey(const ValueKey('reel-back')));
+    expect(r.left, greaterThan(t.getRect(find.byKey(const ValueKey('reel-touch'))).right), reason: 'beside the picture, never over it');
     await _shot(t, 'users-player-exit-pc');
-    await t.tap(find.byKey(const ValueKey('player-close')));
+    await t.tap(find.byKey(const ValueKey('reel-back')));
     await _settle(t);
     expect(find.byKey(const ValueKey('player-close')), findsNothing);
     await t.pump(const Duration(seconds: 4));
