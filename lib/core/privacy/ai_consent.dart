@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
@@ -17,8 +18,10 @@ import '../theme/app_colors.dart';
 /// before the user agreed. Asked on entering Sara (owner 05-12): once
 /// granted it is never asked again; a refusal is asked again next time.
 ///
-/// Owner 08-12: iPhone only — on Android the prompt has no purpose, so the
-/// gate is open there and nothing is ever asked.
+/// Owner 25-12: asked on EVERY platform that has Sara (Android, iPhone,
+/// computer) — this replaces the iPhone-only rule of 08-12 — and the
+/// permission can be taken back at any time from the profile's settings.
+/// The rest of the app never depends on it.
 abstract final class AiConsent {
   static const prefsKey = 'fyona_ai_consent_v1';
   static Completer<bool>? _asking;
@@ -27,13 +30,21 @@ abstract final class AiConsent {
   @visibleForTesting
   static Future<bool> Function()? askOverride;
 
-  /// Test seam: forces the platform rule (null = iPhone only).
+  /// Test seam: forces the rule on or off.
   @visibleForTesting
   static bool? requiredOverride;
 
-  /// Whether this platform asks at all (iPhone/iPad only).
-  static bool get required =>
-      requiredOverride ?? (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS);
+  /// Suites that drive Sara through the network layer are not consent
+  /// tests: under `flutter test` the gate is open unless a test turns it on.
+  static final bool _underTest =
+      !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+
+  /// Whether the user must agree first: on every platform.
+  static bool get required => requiredOverride ?? !_underTest;
+
+  /// Tells the open screens (Sara's chat, the settings switch) the answer
+  /// changed.
+  static final changes = ValueNotifier<int>(0);
 
   static bool isAiPath(String path) =>
       path.startsWith('/ai/') ||
@@ -50,7 +61,12 @@ abstract final class AiConsent {
   static Future<void> setGranted(bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(prefsKey, value);
+    changes.value++;
   }
+
+  /// The user takes the permission back: nothing more is sent, Sara asks
+  /// again the next time she is opened.
+  static Future<void> withdraw() => setGranted(false);
 
   /// True when the user agreed (now or before). Concurrent AI requests share
   /// one dialog.
@@ -202,7 +218,9 @@ class AiConsentDialog extends StatelessWidget {
                           const SizedBox(height: 14),
                           point(Icons.chat_bubble_outline_rounded, 'aiConsentWhat'),
                           point(Icons.cloud_outlined, 'aiConsentWho'),
+                          point(Icons.task_alt_rounded, 'aiConsentWhy'),
                           point(Icons.shield_outlined, 'aiConsentNoAds'),
+                          point(Icons.undo_rounded, 'aiConsentWithdraw'),
                         ]),
                       ),
                     ),
@@ -333,6 +351,61 @@ class _SaraGlassAvatarState extends State<SaraGlassAvatar>
       ),
     );
   }
+}
+
+/// The settings switch: on = the user agreed. Turning it off takes the
+/// permission back at once; turning it on shows the consent itself first.
+class AiConsentSwitch extends StatefulWidget {
+  const AiConsentSwitch({super.key});
+
+  /// What a tap on the whole settings row does.
+  static Future<void> toggle(BuildContext context) async {
+    if (await AiConsent.granted()) {
+      await AiConsent.withdraw();
+      if (!context.mounted) return;
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          content: Text(AppLocalizations.of(context).translate('aiConsentOff'),
+              style: const TextStyle(fontFamily: 'Cairo')),
+        ));
+    } else {
+      await AiConsent.ensure();
+    }
+  }
+
+  @override
+  State<AiConsentSwitch> createState() => _AiConsentSwitchState();
+}
+
+class _AiConsentSwitchState extends State<AiConsentSwitch> {
+  bool _on = false;
+
+  @override
+  void initState() {
+    super.initState();
+    AiConsent.changes.addListener(_read);
+    _read();
+  }
+
+  @override
+  void dispose() {
+    AiConsent.changes.removeListener(_read);
+    super.dispose();
+  }
+
+  Future<void> _read() async {
+    final on = await AiConsent.granted();
+    if (mounted && on != _on) setState(() => _on = on);
+  }
+
+  @override
+  Widget build(BuildContext context) => Switch(
+        key: const Key('ai-consent-switch'),
+        value: _on,
+        activeThumbColor: AppColors.primary,
+        onChanged: (_) => AiConsentSwitch.toggle(context),
+      );
 }
 
 /// Shown over Sara while the permission is declined: nothing reaches the AI;

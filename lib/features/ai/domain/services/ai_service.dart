@@ -154,6 +154,15 @@ class AiAgentResponse {
   }
 }
 
+/// Only the given name travels with a question (owner 25-12, data kept to
+/// what is needed): Sara greets by it; the family name is never sent.
+String saraGivenName(String? fullName) {
+  final words = (fullName ?? '').trim().split(RegExp(r'\s+'))..removeWhere((w) => w.isEmpty);
+  if (words.isEmpty) return '';
+  const joined = {'عبد', 'عبدال', 'أبو', 'ابو', 'أم', 'ام', 'بن', 'ابن', 'Abu', 'Abd', 'Abdul', 'Bin', 'Um', 'Umm'};
+  return joined.contains(words.first) && words.length > 1 ? '${words[0]} ${words[1]}' : words.first;
+}
+
 class AiService {
   final ApiClient apiClient;
   final Ref? _ref;
@@ -205,7 +214,7 @@ class AiService {
         data: {
           if (deviceRoutes != null) 'device_routes': deviceRoutes,
           'query': query,
-          'user_name': userName ?? '',
+          'user_name': saraGivenName(userName),
           'account_type': accountType,
           'company_name': companyName,
           'current_screen': currentScreen,
@@ -323,7 +332,7 @@ class AiService {
         'results': results,
         'language': language ?? 'ar',
         'current_screen': currentScreen,
-        'user_name': userName ?? '',
+        'user_name': saraGivenName(userName),
         if (screenCatalog != null) 'screen_catalog': screenCatalog,
       },
     );
@@ -383,7 +392,7 @@ class AiService {
     final formData = FormData.fromMap({
       'query': query,
       if (deviceRoutes != null) 'device_routes': jsonEncode(deviceRoutes),
-      'user_name': userName ?? '',
+      'user_name': saraGivenName(userName),
       'account_type': accountType,
       if (screenCatalog != null && screenCatalog.isNotEmpty)
         'screen_catalog': jsonEncode(screenCatalog),

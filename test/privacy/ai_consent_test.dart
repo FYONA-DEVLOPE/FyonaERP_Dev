@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fyona_flutter/core/privacy/ai_consent.dart';
+import 'package:fyona_flutter/features/ai/domain/services/ai_service.dart' show saraGivenName;
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Records what actually leaves the device.
@@ -20,7 +21,7 @@ void main() {
   var asked = 0;
 
   setUp(() {
-    AiConsent.requiredOverride = true; // the iPhone rule
+    AiConsent.requiredOverride = true; // the rule on every platform
     SharedPreferences.setMockInitialValues({});
     sent = _Sent();
     dio = Dio(BaseOptions(baseUrl: 'https://x.test'))
@@ -64,22 +65,44 @@ void main() {
     expect(sent.paths, ['/personal/summary', '/sales']);
   });
 
-  test('Android (owner 08-12): never asks, AI calls go straight through', () async {
-    AiConsent.requiredOverride = false;
-    AiConsent.askOverride = () async { asked++; return false; };
+  test('taken back from the settings: nothing more is sent, and Sara asks again', () async {
+    AiConsent.askOverride = () async { asked++; return true; };
     await dio.post('/ai/query');
-    await dio.post('/business-sara/query');
-    expect(asked, 0);
-    expect(sent.paths, ['/ai/query', '/business-sara/query']);
     expect(await AiConsent.granted(), isTrue);
+    var told = 0;
+    void heard() => told++;
+    AiConsent.changes.addListener(heard);
+    await AiConsent.withdraw();
+    AiConsent.changes.removeListener(heard);
+    expect(told, 1, reason: 'the open screens are told');
+    expect(await AiConsent.granted(), isFalse);
+    AiConsent.askOverride = () async { asked++; return false; };
+    await expectLater(dio.post('/business-sara/query'), throwsA(isA<DioException>()));
+    await expectLater(dio.post('/ai/query-attachment'), throwsA(isA<DioException>()));
+    expect(sent.paths, ['/ai/query'], reason: 'only what was sent while allowed');
+    // the rest of the app is untouched by the refusal
+    await dio.get('/personal/summary');
+    expect(sent.paths.last, '/personal/summary');
   });
 
-  test('the platform rule: iPhone asks, Android does not', () {
+  test('the rule (owner 25-12): every platform asks — Android, iPhone and the computer', () {
     AiConsent.requiredOverride = null;
-    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-    expect(AiConsent.required, isTrue);
-    debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    expect(AiConsent.required, isFalse);
+    // Other suites drive Sara through the network without a consent step.
+    expect(AiConsent.required, isFalse, reason: 'open under flutter test unless a test turns it on');
+    AiConsent.requiredOverride = true;
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS, TargetPlatform.windows]) {
+      debugDefaultTargetPlatformOverride = platform;
+      expect(AiConsent.required, isTrue, reason: '$platform');
+    }
     debugDefaultTargetPlatformOverride = null;
+  });
+
+  test('only the given name travels with a question', () {
+    expect(saraGivenName('أحمد علي محمد الصلاحي'), 'أحمد');
+    expect(saraGivenName('  عبد الله سالم '), 'عبد الله');
+    expect(saraGivenName('أبو بكر'), 'أبو بكر');
+    expect(saraGivenName('Sara Smith'), 'Sara');
+    expect(saraGivenName(null), '');
+    expect(saraGivenName('   '), '');
   });
 }

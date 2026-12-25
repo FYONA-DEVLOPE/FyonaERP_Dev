@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fyona_flutter/core/localization/app_localizations.dart';
 import 'package:fyona_flutter/core/privacy/ai_consent.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   for (final dark in [false, true]) {
@@ -50,4 +51,61 @@ void main() {
       });
     }
   }
+
+  // Owner 25-12: the consent says what is processed, why, by whom, and that
+  // it can be taken back; the settings switch gives and takes it back.
+  testWidgets('the consent names the data, the purpose, the receiver and the way back; the settings switch withdraws and gives it', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    SharedPreferences.setMockInitialValues({});
+    AiConsent.requiredOverride = true;
+    addTearDown(() {
+      AiConsent.requiredOverride = null;
+      AiConsent.askOverride = null;
+    });
+    for (final lang in ['ar', 'en']) {
+      await tester.runAsync(() => AppLocalizations.preload(lang));
+      await tester.pumpWidget(MaterialApp(
+        key: ValueKey(lang),
+        locale: Locale(lang),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: const Scaffold(body: AiConsentDialog()),
+      ));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull, reason: lang);
+      final l10n = AppLocalizations.of(tester.element(find.byType(AiConsentDialog)));
+      String t(String key) => l10n.translate(key);
+      for (final key in ['aiConsentWhat', 'aiConsentWhy', 'aiConsentWho', 'aiConsentNoAds', 'aiConsentWithdraw']) {
+        expect(find.text(t(key)), findsOneWidget, reason: '$lang $key');
+      }
+      expect(t('aiConsentWho'), contains('DeepSeek'), reason: 'the receiver is named inside the consent');
+      expect(t('aiConsentSetting'), isNot(contains('DeepSeek')), reason: 'no provider name on a public screen');
+    }
+    var asked = 0;
+    AiConsent.askOverride = () async { asked++; return true; };
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('en'),
+      supportedLocales: AppLocalizations.supportedLocales,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      home: Scaffold(body: Builder(builder: (context) => Column(children: [
+        const AiConsentSwitch(),
+        TextButton(onPressed: () => AiConsentSwitch.toggle(context), child: const Text('row')),
+      ]))),
+    ));
+    await tester.pumpAndSettle();
+    Switch sw() => tester.widget<Switch>(find.byKey(const Key('ai-consent-switch')));
+    expect(sw().value, isFalse, reason: 'never allowed yet');
+    await tester.tap(find.byKey(const Key('ai-consent-switch')));
+    await tester.pumpAndSettle();
+    expect(asked, 1, reason: 'turning it on shows the consent first');
+    expect(sw().value, isTrue);
+    expect(await AiConsent.granted(), isTrue);
+    await tester.tap(find.text('row'));
+    await tester.pumpAndSettle();
+    expect(sw().value, isFalse);
+    expect(await AiConsent.granted(), isFalse);
+    expect(find.text(AppLocalizations.of(tester.element(find.byType(AiConsentSwitch))).translate('aiConsentOff')), findsOneWidget);
+    expect(asked, 1, reason: 'taking it back asks nothing');
+  });
 }

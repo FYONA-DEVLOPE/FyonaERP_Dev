@@ -27,6 +27,23 @@ from ...infrastructure.repositories.sql_alchemy_m5_repository import (
 from ...domain.services.sara_presentation import mark_rich
 
 router = APIRouter(tags=["AI"], dependencies=[Depends(mark_rich)])
+
+
+_JOINED_NAMES = {"عبد", "عبدال", "أبو", "ابو", "أم", "ام", "بن", "ابن", "abu", "abd", "abdul", "bin", "um", "umm"}
+
+
+def _given_name(full: str | None) -> str:
+    """Only the given name reaches Sara's provider (owner 25-12): she greets
+    by it; the family name is never needed. Older apps still send the full
+    name, so it is cut here too."""
+    words = (full or "").split()
+    if not words:
+        return ""
+    if words[0].lower() in _JOINED_NAMES and len(words) > 1:
+        return f"{words[0]} {words[1]}"[:40]
+    return words[0][:40]
+
+
 logger = get_logger("ai_api")
 
 
@@ -102,7 +119,7 @@ async def query_ai(
     # Build agent context
     ctx = AgentContext(
         user_id=uid,
-        user_name=data.user_name or "",
+        user_name=_given_name(data.user_name),
         account_type="personal",
         company_name=data.company_name,
         current_screen=data.current_screen or "",
@@ -287,7 +304,7 @@ async def query_attachment(
 
     ctx = AgentContext(
         user_id=uid,
-        user_name=user_name or "",
+        user_name=_given_name(user_name),
         account_type=account_type or "personal",
         company_name=company_name,
         current_screen=current_screen or "",
@@ -351,7 +368,7 @@ async def continue_personal(
         raise HTTPException(409, detail="انتهت صلاحية هذه المحادثة؛ أعد إرسال سؤالك.")
     ctx = AgentContext(
         user_id=uid,
-        user_name=data.user_name or "",
+        user_name=_given_name(data.user_name),
         account_type="personal",
         current_screen=data.current_screen or "",
         subscription_context=await load_context(db, uid),

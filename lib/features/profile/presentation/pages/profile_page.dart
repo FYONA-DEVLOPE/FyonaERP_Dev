@@ -90,6 +90,7 @@ import 'package:fyona_flutter/shared/widgets/fyona_text_field.dart';
 import 'package:fyona_flutter/features/branches/data/branch_epoch.dart';
 import '../../../employees/presentation/widgets/employee_avatar.dart';
 import '../../../core_business/data/project_settings_api.dart';
+import '../../../../core/privacy/ai_consent.dart';
 import '../../../personal/presentation/widgets/sara_smart_notifications_tile.dart';
 
 class ProfilePage extends ConsumerStatefulWidget {
@@ -1716,6 +1717,18 @@ class _ProfilePageState extends ConsumerState<ProfilePage> {
           _settingsDivider(),
           _buildLanguageTile(),
           _settingsDivider(),
+          // Sara's permission (owner 25-12): who can use Sara can take the
+          // data sharing back, or give it, here — on every platform.
+          if (!_employee) ...[
+            _settingsTile(
+              HugeIcons.strokeRoundedShield01,
+              AppLocalizations.of(context).translate('aiConsentSetting'),
+              AppColors.primary,
+              trailing: const AiConsentSwitch(),
+              onTap: () => AiConsentSwitch.toggle(context),
+            ),
+            _settingsDivider(),
+          ],
           // Personal only: Sara's smart daily notifications (+ daily time).
           if (!widget.business && !_employee) ...[
             const SaraSmartNotificationsTile(),

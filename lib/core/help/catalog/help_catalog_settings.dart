@@ -819,6 +819,13 @@ const List<HelpEntry> kHelpSettings = [
     en: "Sara's permission: shown when you open Sara. «Allow» is asked once; «Don't Allow» pauses Sara and asks again next time.",
   ),
   HelpEntry(
+    id: 's.profile.ai_consent_switch',
+    keys: ['aiConsentSetting'],
+    icon: Icons.privacy_tip_rounded,
+    ar: 'مشاركة البيانات مع سارة: شغّله لتسمح، وأوقفه لتسحب الموافقة في أي وقت. عند الإيقاف لا يُرسل شيء وبقية التطبيق يعمل كما هو.',
+    en: 'Share data with Sara: turn it on to allow, off to take your permission back at any time. When off nothing is sent and the rest of the app works as usual.',
+  ),
+  HelpEntry(
     id: 's.profile.exit',
     keys: ['adminExit'],
     icon: Icons.logout_rounded,
