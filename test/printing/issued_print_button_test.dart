@@ -203,8 +203,11 @@ void main() {
       await wait(t, () => _jobs == 2);
       expect(_jobs, 2);
       await wait(t, () => find.textContaining('تمت الطباعة').evaluate().isNotEmpty, tries: 160);
-      await t.pump(const Duration(seconds: 5)); // its own line goes first
-      await t.pump(const Duration(seconds: 1));
+      // Its own line goes first, however slow the computer is.
+      for (var i = 0; i < 20 && find.textContaining('تمت الطباعة').evaluate().isNotEmpty; i++) {
+        await t.pump(const Duration(seconds: 1));
+      }
+      expect(find.textContaining('تمت الطباعة'), findsNothing);
       IssuedInvoice.last = null;
       await t.tap(find.text('key'));
       await wait(t, () => find.text('لا توجد فاتورة صدرت الآن لطباعتها.').evaluate().isNotEmpty);
