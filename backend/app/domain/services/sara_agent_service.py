@@ -3287,7 +3287,7 @@ class SaraAgentService:
                 latency_ms=(time.perf_counter() - _started) * 1000,
             )
             return AgentResponse(
-                text=present(answer, 'en' if is_en else 'ar'),
+                text=present(answer, 'en' if is_en else 'ar', 'personal'),
                 actions=actions,
                 suggestions=suggestions[:4],
                 confidence=0.9,

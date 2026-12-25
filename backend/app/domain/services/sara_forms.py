@@ -14,6 +14,8 @@ A field is (key, Arabic, English). `ask` = asked one after the other.
 """
 import re
 
+from app.domain.services import sara_presentation, sara_shots
+
 # ── Personal section: by Sara tool ───────────────────────────────────────
 PERSONAL = {
     'create_bank_account': {
@@ -419,7 +421,41 @@ LAYOUT = {
 
 def prompt(section: str, language: str = 'ar') -> str:
     lang = 'en' if language == 'en' else 'ar'
-    return rules(section, lang) + SECTION[section][lang] + ADVISOR[lang] + LAYOUT[lang]
+    return rules(section, lang) + SECTION[section][lang] + ADVISOR[lang] + LAYOUT[lang] + screens(section, lang)
+
+
+SCREENS = {
+    'ar': (
+        "\nصور الشاشات الحقيقية (ملزم): كل ما سأل المستخدم كيف يعمل شيئًا في التطبيق، أو أين يجد زرًا، أو لم يفهم مكان شيء، أرِه "
+        "مكان الزر بصورة حقيقية من التطبيق نفسه بدل steps، بهذا الشكل بالضبط:\n"
+        ":::screen عنوان قصير\n| اسم الصورة | اسم الزر | ماذا يفعل في هذه الخطوة، جملة قصيرة |\n:::\n"
+        "  - صف لكل خطوة بترتيب التنفيذ، من صف إلى أربعة. كل صف يصل للمستخدم رسالة مستقلة فيها صورته.\n"
+        "  - قبلها جملة واحدة فقط، ولا تكرر الخطوات في الكلام ولا في نقاط.\n"
+        "  - اسم الصورة واسم الزر حرفيًا من القائمة التالية فقط، والزر من نفس صورته. ما ليس في القائمة اشرحه بالكلام بلا صورة. "
+        "ممنوع اختراع شكل أو زر أو وصف شاشة غير موجودة.\n"
+        "  - سؤال عن رقم أو تنفيذ عملية أو نصيحة: بلا صور شاشات.\n"
+        "القائمة — اسم الصورة (الصفحة): أزرارها\n"),
+    'en': (
+        "\nReal screen pictures (binding): whenever the user asks how to do something in the app, where a button is, or did "
+        "not understand a place, show it with a real picture of the app instead of steps, exactly like this:\n"
+        ":::screen Short title\n| picture name | button name | what to do in this step, one short sentence |\n:::\n"
+        "  - One row a step, in order, one to four rows. Each row reaches the user as its own message with its picture.\n"
+        "  - One sentence before it only; never repeat the steps in words or points.\n"
+        "  - The picture and button names exactly from this list only (keep the button name in Arabic in the row, and write "
+        "the sentence in English), the button from its own picture. What is not listed, explain in words without a picture. "
+        "Never invent a shape, a button or a screen.\n"
+        "  - A question about a figure, an operation to carry out or advice: no screen pictures.\n"
+        "List — picture name (page): its buttons\n"),
+}
+
+
+def screens(section: str, lang: str) -> str:
+    """The pictures this user's app holds: the phone's section, or the
+    computer's pages. An older app is offered none."""
+    level = sara_presentation.rich_level()
+    key = {3: section, 4: 'desktop' if section == 'business' else None}.get(level)
+    names = sara_shots.listing(key) if key else ''
+    return SCREENS[lang] + names + '\n' if names else ''
 
 
 def business_schema(method: str, path: str, schema: dict) -> dict:

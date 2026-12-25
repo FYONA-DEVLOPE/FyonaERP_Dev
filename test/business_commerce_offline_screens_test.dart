@@ -1,25 +1,31 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fyona_flutter/features/sales/presentation/widgets/sale_field.dart';
 import 'package:fyona_flutter/core/config/directory_pilot_build.dart';
+import 'package:fyona_flutter/core/desktop/desktop_edition.dart';
 import 'package:fyona_flutter/core/di/providers.dart'
     show secureStorageProvider;
 import 'package:fyona_flutter/core/localization/app_localizations.dart';
 import 'package:fyona_flutter/core/network/api_client.dart';
 import 'package:fyona_flutter/core/network/dio_provider.dart'
     show apiClientProvider;
+import 'package:fyona_flutter/core/router/app_router.dart';
 import 'package:fyona_flutter/core/router/route_names.dart';
 import 'package:fyona_flutter/core/services/connectivity_service.dart';
 import 'package:fyona_flutter/core/services/currency/currency_engine.dart';
 import 'package:fyona_flutter/core/storage/secure_storage.dart'
     show SecureStorageService;
+import 'package:fyona_flutter/core/theme/app_colors.dart';
+import 'package:fyona_flutter/core/theme/app_theme.dart';
 import 'package:fyona_flutter/core/utils/currency_formatter.dart';
 import 'package:fyona_flutter/features/auth/presentation/providers/auth_provider.dart';
 import 'package:fyona_flutter/features/branches/data/branch_api.dart';
@@ -59,6 +65,7 @@ import 'package:fyona_flutter/features/returns/presentation/providers/returns_pr
 import 'package:fyona_flutter/features/sales/presentation/pages/sale_invoice_page.dart';
 import 'package:fyona_flutter/features/sales/presentation/pages/sale_success_dialog.dart';
 import 'package:fyona_flutter/features/sales/presentation/providers/sale_providers.dart';
+import 'package:fyona_flutter/features/subscription/presentation/pages/desktop_subscribe_page.dart';
 import 'package:fyona_flutter/shared/models/user_model.dart';
 import 'package:fyona_flutter/shared/widgets/currency_selector.dart';
 import 'package:go_router/go_router.dart';
@@ -1332,4 +1339,166 @@ void main() {
     },
     skip: !_enabled,
   );
+
+  // The computer's own screens for Sara's explanations (owner 25-12b): the
+  // real pages of the computer edition, with the place of every button read
+  // from the page itself. Run only to make the pictures (the run ends with a
+  // "timer still pending" complaint after every picture is written):
+  //   --dart-define=SARA_SHOTS=<folder>, then tools/sara_shots/build.py.
+  testWidgets('computer screens for Sara', (tester) async {
+    final lab = _Round();
+    DesktopEdition.debugOverride = true;
+    addTearDown(() => DesktopEdition.debugOverride = null);
+    await tester.runAsync(() async {
+      await lab.setup();
+      SharedPreferences.setMockInitialValues({'enabled_currencies_biz_${_owner.id}_$_branch': ['SAR']});
+      await _select(ledger: true);
+      await BranchScope.load();
+      await lab.rememberAccess();
+      await AppLocalizations.preload('ar');
+      for (final f in jsonDecode(await rootBundle.loadString('FontManifest.json')) as List) {
+        final loader = FontLoader('${f['family']}');
+        for (final a in f['fonts'] as List) {
+          loader.addFont(rootBundle.load('${a['asset']}'));
+        }
+        await loader.load();
+      }
+      for (final (name, price, stock) in [('زعفران 5 جرام', 120.0, 12), ('هيل أخضر 250 جرام', 35.0, 40), ('تمر سكري 1 كيلو', 65.0, 30), ('قهوة عربية 500 جرام', 45.0, 50)]) {
+        await lab.container.read(inventoryApiProvider).createProduct({'name': name, 'unit': 'قطعة', 'price': price, 'stock': stock});
+      }
+    });
+    AppColors.setLightMode(true);
+    addTearDown(() => AppColors.setLightMode(false));
+    tester.view.physicalSize = const Size(1280, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    messenger.setMockMethodCallHandler(paths, (_) async => lab.root.path);
+    addTearDown(() => messenger.setMockMethodCallHandler(paths, null));
+    final router = lab.container.read(goRouterProvider);
+    final shot = GlobalKey();
+    await tester.pumpWidget(RepaintBoundary(
+      key: shot,
+      child: UncontrolledProviderScope(
+        container: lab.container,
+        child: MaterialApp.router(
+          debugShowCheckedModeBanner: false,
+          routerConfig: router,
+          theme: AppTheme.lightTheme,
+          locale: const Locale('ar'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+        ),
+      ),
+    ));
+    Future<void> settle() async {
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 60));
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 8)));
+      }
+      Object? e;
+      while ((e = tester.takeException()) != null) {
+        debugPrint('shot: ${'$e'.split('\n').first}');
+      }
+    }
+
+    final out = Directory(_shots)..createSync(recursive: true);
+    for (final (id, route, ar, en) in _deskPages) {
+      // The first page is taller: the whole side menu shows on it.
+      tester.view.physicalSize = Size(1280, id == 'home' ? 1060 : 900);
+      AppColors.setLightMode(true);
+      router.go(route);
+      await settle();
+      if (id == 'settings') {
+        await tester.ensureVisible(find.text('التفضيلات').first);
+        await settle();
+      }
+      final spots = <String, List<int>>{};
+      void add(String? raw, RenderBox box) {
+        final label = (raw ?? '').replaceAll('*', '').trim();
+        if (label.isEmpty || label.length > 46 || RegExp(r'^[\d.,\s]+$').hasMatch(label) || spots.containsKey(label)) return;
+        final o = box.localToGlobal(Offset.zero);
+        final r = (o & box.size).intersect(Rect.fromLTWH(0, 0, id == 'home' ? 1280 : 1030, tester.view.physicalSize.height));
+        if (r.width < 8 || r.height < 8 || r.height < box.size.height * .7) return;
+        spots[label] = [r.left.round(), r.top.round(), r.width.round(), r.height.round()];
+      }
+
+      for (final e in find.byType(Text).hitTestable().evaluate()) {
+        // The whole button around the words; words alone are not a button.
+        RenderBox? box;
+        e.visitAncestorElements((a) {
+          final r = a.renderObject;
+          if (r is! RenderBox || !r.hasSize || r.size.width > 1010 || r.size.height > 190) return false;
+          if (a.widget is InkWell || a.widget is GestureDetector || a.widget is ButtonStyleButton) box = r;
+          return true;
+        });
+        if (box != null) add((e.widget as Text).data, box!);
+      }
+      for (final e in find.byType(TextField).hitTestable().evaluate()) {
+        final d = (e.widget as TextField).decoration;
+        add(d?.labelText ?? d?.hintText, e.renderObject! as RenderBox);
+      }
+      for (final e in find.byType(IconButton).hitTestable().evaluate()) {
+        add((e.widget as IconButton).tooltip, e.renderObject! as RenderBox);
+      }
+      await tester.runAsync(() async {
+        final h = tester.view.physicalSize.height.round();
+        final img = await (shot.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: 1.25);
+        final png = await img.toByteData(format: ui.ImageByteFormat.png);
+        File('${out.path}/$id.png').writeAsBytesSync(png!.buffer.asUint8List());
+        File('${out.path}/$id.json').writeAsStringSync(jsonEncode({'ar': ar, 'en': en, 'w': 1280, 'h': h, 'spots': spots}));
+      });
+      debugPrint('shot $id: ${router.routerDelegate.currentConfiguration.uri} · ${spots.length}');
+    }
+    // Where the merchant writes the marketer's code on a computer.
+    tester.view.physicalSize = const Size(1280, 900);
+    final pay = GlobalKey();
+    await tester.pumpWidget(RepaintBoundary(
+      key: pay,
+      child: UncontrolledProviderScope(
+        container: lab.container,
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.lightTheme,
+          locale: const Locale('ar'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: const DesktopSubscribePage(plan: {'price': 120, 'currency': 'USD', 'duration_days': 365, 'name_ar': 'اشتراك التاجر'}),
+        ),
+      ),
+    ));
+    await settle();
+    await tester.runAsync(() async {
+      final img = await (pay.currentContext!.findRenderObject()! as RenderRepaintBoundary).toImage(pixelRatio: 1.25);
+      File('${out.path}/pay_pc.png').writeAsBytesSync((await img.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
+    });
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 10));
+  }, skip: _shots.isEmpty || !_enabled);
 }
+
+const _shots = String.fromEnvironment('SARA_SHOTS');
+const _deskPages = [
+  ('home', RouteNames.dashboard, 'الرئيسية', 'Home'),
+  ('sale', RouteNames.salesAdd, 'فاتورة بيع', 'Sale invoice'),
+  ('purchase', RouteNames.purchasesAdd, 'فاتورة شراء', 'Purchase invoice'),
+  ('returns', RouteNames.returns, 'المرتجعات', 'Returns'),
+  ('inventory', RouteNames.inventory, 'المخزون', 'Inventory'),
+  ('product_add', RouteNames.inventoryProductEdit, 'إضافة منتج', 'Add a product'),
+  ('customers', RouteNames.customers, 'العملاء', 'Customers'),
+  ('suppliers', RouteNames.suppliers, 'الموردين', 'Suppliers'),
+  ('debts', RouteNames.debts, 'الديون', 'Debts'),
+  ('banks', RouteNames.banks, 'البنوك', 'Banks'),
+  ('income_expense', RouteNames.businessIncomeExpense, 'المصروف/المدخول', 'Income and expenses'),
+  ('reconciliation', '/reconciliation', 'المطابقة', 'Reconciliation'),
+  ('invoices', RouteNames.invoices, 'الفواتير', 'Invoices'),
+  ('reports', RouteNames.reports, 'التقارير', 'Reports'),
+  ('employees', RouteNames.employees, 'الموظفون', 'Employees'),
+  ('employee_add', RouteNames.employeesAdd, 'إضافة موظف', 'Add an employee'),
+  ('branches', '/branches', 'إدارة الفروع', 'Branches'),
+  ('backup', '/business/backup', 'النسخ الاحتياطي', 'Backup'),
+  ('settings', RouteNames.businessProfile, 'الملف الشخصي — التفضيلات', 'Profile — preferences'),
+  ('customize', '/business/workspace', 'تخصيص قسم الأعمال', 'Customise Business'),
+  ('shortcuts', RouteNames.desktopShortcuts, 'اختصارات لوحة المفاتيح', 'Keyboard shortcuts'),
+];

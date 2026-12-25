@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../core/desktop/desktop_edition.dart';
 import '../../../../core/network/dio_provider.dart';
 import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/offline/offline_sara.dart';
@@ -308,7 +309,8 @@ class AiService {
   /// This app draws Sara's layout (titles, bullets, tables, bold): the
   /// server keeps its marks. Older apps get the same reply as plain lines.
   // 1 = titles, points, tables · 2 = drawings too (sara_drawings.dart).
-  static const richHeader = {'x-fyona-sara-rich': '2'};
+  // 3 = pictures of the phone's own screens · 4 = of the computer's.
+  static Map<String, String> get richHeader => {'x-fyona-sara-rich': DesktopEdition.enabled ? '4' : '3'};
   static const personalDeviceHeader = 'x-fyona-device-sara';
   static const personalDeviceValue = 'personal';
 

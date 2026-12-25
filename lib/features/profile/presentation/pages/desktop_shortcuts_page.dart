@@ -22,6 +22,7 @@ class DesktopShortcutsPage extends ConsumerWidget {
     DesktopAction.newPurchase: Icons.shopping_cart_outlined,
     DesktopAction.newSaleReturn: Icons.assignment_return_outlined,
     DesktopAction.newPurchaseReturn: Icons.assignment_returned_outlined,
+    DesktopAction.printInvoice: Icons.print_outlined,
     DesktopAction.closeSession: Icons.close_rounded,
     DesktopAction.nextSession: Icons.swap_horiz_rounded,
     DesktopAction.home: Icons.home_rounded,

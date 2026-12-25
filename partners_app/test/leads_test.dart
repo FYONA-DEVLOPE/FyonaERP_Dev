@@ -342,6 +342,7 @@ void main() {
     await t.pumpAndSettle();
     expect(api.calls.last.$2, '/partners/leads/l1/accept');
     expect(find.byKey(const ValueKey('lead-done')), findsOneWidget);
+    await _shot(t, 'lead-running');
     await t.ensureVisible(find.byKey(const ValueKey('lead-fail')));
     await t.tap(find.byKey(const ValueKey('lead-fail')));
     await t.pumpAndSettle();

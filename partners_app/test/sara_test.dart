@@ -21,6 +21,7 @@ import 'package:fyona_partners/screens/sara.dart';
 import 'package:fyona_partners/screens/settings.dart';
 import 'package:fyona_partners/screens/training.dart';
 import 'package:fyona_partners/widgets/switchers.dart';
+import 'package:fyona_partners/widgets/sara_shots.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -71,22 +72,19 @@ final _stats = {
 };
 
 final _screen = {
-  'kind': 'screen', 'title': 'وين تضغط عشان تقبل الطلب', 'name': 'طلب جديد', 'app': 'partners', 'tab': -1, 'nav_hl': -1,
-  'nav': ['الرئيسية', 'العمليات', 'العملاء', 'التقارير', 'الحساب'],
+  'kind': 'screen', 'title': 'وين تضغط عشان تقبل الطلب', 'name': 'الرئيسية', 'app': 'partners', 'tab': 0, 'nav_hl': -1, 'nav': <String>[],
   'rows': [
-    {'type': 'card', 'label': 'بيانات التاجر', 'sub': 'التاجر · رقم التاجر · عنوان التاجر · نوع النظام', 'hl': false},
-    {'type': 'ghost', 'label': 'نسخ رقم التاجر', 'sub': '', 'hl': false},
-    {'type': 'button', 'label': 'قبول الطلب', 'sub': '', 'hl': true},
-    {'type': 'ghost', 'label': 'رفض ونقل إلى مسوق آخر', 'sub': '', 'hl': false},
+    {'type': 'card', 'label': 'صف للنسخ القديمة', 'sub': '', 'hl': true},
+  ],
+  'shots': [
+    {'shot': 'home_m', 'spot': 'طلبات التفعيل', 'text': 'افتح «طلبات التفعيل» من الرئيسية'},
+    {'shot': 'lead_new', 'spot': 'قبول الطلب', 'text': 'اضغط «قبول الطلب»'},
   ],
 };
 final _payScreen = {
-  'kind': 'screen', 'title': 'وين يكتب التاجر كودك', 'name': 'تفعيل اشتراك التاجر — الكمبيوتر', 'app': 'users', 'tab': -1, 'nav_hl': -1, 'nav': [],
-  'rows': [
-    {'type': 'chips', 'items': ['تحويل بنكي'], 'hl': -1},
-    {'type': 'ghost', 'label': 'اضغط لإرفاق صور الإشعار', 'sub': '', 'hl': false},
-    {'type': 'field', 'label': 'كود المسوق', 'sub': '', 'hl': true},
-    {'type': 'button', 'label': 'إرسال الطلب للمراجعة', 'sub': '', 'hl': false},
+  'kind': 'screen', 'title': 'وين يكتب التاجر كودك', 'name': 'تفعيل', 'app': 'users', 'tab': -1, 'nav_hl': -1, 'nav': <String>[], 'rows': <Map>[],
+  'shots': [
+    {'shot': 'pay_pc', 'spot': 'كود المسوق', 'text': 'هنا يكتب كودك'},
   ],
 };
 
@@ -138,6 +136,9 @@ Future<void> _shot(WidgetTester t, String name) async {
   if (dir == null) return;
   await t.runAsync(() async {
     await precacheImage(const AssetImage(kSaraPhoto), t.element(find.byKey(const ValueKey('shot'))));
+    for (final id in ['home_m', 'lead_new', 'pay_pc']) {
+      await precacheImage(AssetImage('assets/sara_shots/$id.webp'), t.element(find.byKey(const ValueKey('shot'))));
+    }
   });
   await t.pump(const Duration(milliseconds: 50));
   await t.runAsync(() async {
@@ -173,6 +174,7 @@ void main() {
       if (f.existsSync()) cairo.addFont(Future.value(ByteData.sublistView(f.readAsBytesSync())));
     }
     await cairo.load();
+    await SaraShots.load();
   });
 
   for (final s in _sizes) {
@@ -212,7 +214,7 @@ void main() {
           await t.tap(find.byKey(const ValueKey('sara-send')));
           await _settle(t);
           expect(t.takeException(), isNull, reason: '${d['kind']}');
-          expect(find.byKey(ValueKey('sara-diagram-${d['kind']}')), d == _payScreen ? findsNWidgets(2) : findsOneWidget);
+          if (d['kind'] != 'screen') expect(find.byKey(ValueKey('sara-diagram-${d['kind']}')), findsOneWidget);
         }
         expect(find.byKey(const ValueKey('sara-typing')), findsNothing);
         expect(find.text('يفتح بطاقة «كود المسوق» ويكتب كودك'), findsOneWidget);
@@ -221,8 +223,12 @@ void main() {
         // The talk goes with every question, the oldest dropped after eight turns.
         expect(api.posts.first['history'], isEmpty);
         expect((api.posts.last['history'] as List).length, 8);
-        expect(find.byKey(const ValueKey('sara-point')), findsNWidgets(2));    // one button pointed at in each picture
-        expect(find.text('رفض ونقل إلى مسوق آخر'), findsOneWidget);
+        // Real pictures, one message each with its own line, nothing drawn.
+        for (final id in ['home_m', 'lead_new', 'pay_pc']) {
+          expect(find.byKey(ValueKey('sara-shot-$id')), findsOneWidget);
+        }
+        expect(find.text('اضغط «قبول الطلب»'), findsOneWidget);
+        expect(find.text('صف للنسخ القديمة'), findsNothing);
         expect((api.posts.last['history'] as List).first, {'role': 'user', 'text': 'سؤال 2'});
         await _shot(t, 'answers-$tag');
       });
@@ -371,4 +377,28 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  test('pictures come as their own messages and she is told them as one answer', () {
+    final parts = saraReply({'text': 'سهلة:', 'diagram': _screen, 'tips': ['س']});
+    expect([for (final m in parts) m.text], ['سهلة:', 'افتح «طلبات التفعيل» من الرئيسية', 'اضغط «قبول الطلب»']);
+    expect(parts.last.tips, ['س']);
+    expect(parts.first.tips, isEmpty);
+    final h = saraHistory([const SaraMsg(mine: true, text: 'كيف؟'), ...parts]);
+    expect(h.length, 2);
+    expect(h.last['text'], contains('اضغط «قبول الطلب»'));
+  });
+
+  test('every picture is there and the button stays inside its part', () async {
+    final all = await SaraShots.load();
+    expect(all.length, 15);
+    for (final x in all.values) {
+      expect(File('assets/sara_shots/${x.id}.webp').existsSync(), isTrue, reason: x.id);
+      for (final e in x.spots.entries) {
+        final c = saraShotCrop(x, e.value);
+        expect(c.inflate(1).contains(e.value.center), isTrue, reason: '${x.id} ${e.key}');
+        expect(c.inflate(1.5).intersect(e.value).height, closeTo(e.value.height, 1), reason: '${x.id} ${e.key}');
+      }
+    }
+    expect(all['home_m']!.spot('زر مخترع'), isNull);
+  });
 }

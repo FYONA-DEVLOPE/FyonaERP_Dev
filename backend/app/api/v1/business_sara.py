@@ -374,7 +374,7 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
                 continue
             reply = message.content or ('What would you like to do?' if language == 'en' else 'حدد طلبك وسأساعدك.')
             reply = sara_forms.draw(asked, sara_forms.keep_answer(messages, reply))
-            return {'text': present(reply, language),
+            return {'text': present(reply, language, 'business'),
                     'actions': with_screen_button(actions, asked, reply, language), 'pending_tools': []}
         messages.append({'role': 'assistant', 'content': message.content,
             'tool_calls': [t.model_dump() for t in message.tool_calls],

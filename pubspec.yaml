@@ -108,6 +108,7 @@ hooks:
 flutter:
   uses-material-design: true
   assets:
+    - assets/sara_shots/
     - assets/shaders/sara_fluid.frag
     - assets/shaders/sara_fluid.frag.sprv
     - assets/fonts/

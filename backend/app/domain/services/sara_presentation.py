@@ -3,6 +3,7 @@ import contextvars
 import re
 from babel.core import get_global
 from fastapi import Request
+from app.domain.services import sara_shots
 from babel.numbers import get_currency_name
 
 
@@ -31,12 +32,69 @@ RICH_HEADER = 'x-fyona-sara-rich'
 # 0 = plain lines · 1 = titles, points, tables · 2 = drawings too.
 _rich = contextvars.ContextVar('sara_rich', default=0)
 DRAWINGS = ('bars', 'donut', 'line', 'steps', 'cards', 'progress')
+# 3 = pictures of the phone's screens too · 4 = pictures of the computer's.
 _DRAW = re.compile(r'^:{3,}\s*([A-Za-z]+)?\s*(.*)$')
 
 
 async def mark_rich(request: Request):
     value = (request.headers.get(RICH_HEADER) or '').strip()
-    _rich.set(int(value) if value in ('1', '2') else 0)
+    _rich.set(int(value) if value in ('1', '2', '3', '4') else 0)
+
+
+def rich_level() -> int:
+    return _rich.get()
+
+
+def _shot_rows(raw_rows, section):
+    """[(picture, button, words)] — the pictures and buttons that exist, by
+    the names the app writes; anything else keeps its words only."""
+    out = []
+    for cells in raw_rows:
+        cells = (cells + ['', '', ''])[:3]
+        found = sara_shots.find(cells[0], cells[1], section)
+        words = cells[2] or cells[1]
+        out.append((*found, words) if found else (None, None, words))
+    return [r for r in out if r[2]]
+
+
+def shots(text, section=None):
+    """Checks every `:::screen` block: a picture that does not exist is never
+    sent. Without a picture the row is a plain numbered step. An app that
+    shows no pictures gets the steps."""
+    if ':::' not in str(text or ''):
+        return text
+    level = _rich.get()
+    lines, out, i = str(text).split('\n'), [], 0
+    while i < len(lines):
+        m = _DRAW.match(lines[i].strip())
+        if not m or (m[1] or '').lower() != 'screen':
+            out.append(lines[i])
+            i += 1
+            continue
+        title, rows, i = (m[2] or '').replace('**', '').strip(), [], i + 1
+        while i < len(lines):
+            raw = lines[i].strip()
+            if raw and not (raw.startswith('|') and raw.endswith('|') and len(raw) > 1):
+                break
+            if raw:
+                cells = [c.replace('**', '').strip() for c in raw.strip('|').split('|')]
+                if not all(re.fullmatch(r':?-{2,}:?', c or '--') for c in cells):
+                    rows.append(cells)
+            i += 1
+        if i < len(lines) and re.fullmatch(r':{3,}', lines[i].strip()):
+            i += 1
+        rows = _shot_rows(rows, 'desktop' if level == 4 else section if level == 3 else 'none')[:5]
+        if not rows:
+            continue
+        if any(r[0] for r in rows):
+            out.append(':::screen ' + title)
+            out += [f"| {r[0] or '-'} | {r[1] or '-'} | {r[2]} |" for r in rows]
+            out.append(':::')
+        else:
+            if title:
+                out.append('## ' + title)
+            out += [f'{n}. {r[2]}' for n, r in enumerate(rows, 1)]
+    return '\n'.join(out)
 
 
 def undrawn(text):
@@ -99,8 +157,9 @@ def plain(text):
     return re.sub(r'\n{3,}', '\n\n', '\n'.join(out)).strip()
 
 
-def present(text, language='ar'):
+def present(text, language='ar', section=None):
     level = _rich.get()
+    text = shots(text, section)
     if not level:
         text = plain(text)
     elif level < 2:

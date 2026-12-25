@@ -24,7 +24,7 @@ from app.core.logging import get_logger
 from app.domain.entities.partner_entities import (Partner, PartnerArea, PartnerLead, PartnerLeadEvent,
                                                    PartnerNotification, PartnerReferral)
 from app.domain.services.partners import config, core, notify, rush
-from app.domain.services import hijri, system_now, tutorials
+from app.domain.services import hijri, sara_shots, system_now, tutorials
 
 logger = get_logger("partners_sara")
 
@@ -33,9 +33,9 @@ ICONS = ("store", "phone", "pc", "code", "money", "pin", "user", "team", "bank",
          "bell", "doc", "wallet", "walk", "star", "chart", "chat", "play", "time", "gift", "search", "up")
 KINDS = ("steps", "flow", "compare", "stats", "screen")
 
-# Pictures of the app's own screens (owner 22-12c: «ساره تعرض رسومات من
-# التطبيق نفسه»). The model only names a screen and the button to point at;
-# every label drawn comes from here, exactly as the app writes it.
+# Since 25-12b the app shows REAL pictures of its screens (sara_shots.json):
+# see `shots_view`. The rows below are only what an app older than 1.0.20
+# still draws; every label in them is exactly as the app writes it.
 # Row: (type, label[, sub]) — type: card | button | ghost | chips | field.
 NAV = ["الرئيسية", "العمليات", "العملاء", "التقارير", "الحساب"]
 SCREENS: dict = {
@@ -149,6 +149,39 @@ def screen_view(name, highlight=None, title: str = "") -> Optional[dict]:
     return {"kind": "screen", "title": _txt(title, 60), "name": spec["title"], "app": spec["app"],
             "rows": rows, "nav": list(NAV) if partners else [],
             "tab": NAV.index(tab) if tab in NAV else -1, "nav_hl": nav_hl}
+
+
+# The names an earlier prompt taught her.
+_OLD_NAMES = {"home": "home_m", "reports": "reports_m"}
+MAX_SHOTS = 4
+
+
+def shots_view(raw: dict) -> Optional[dict]:
+    """Real pictures of the app, one button on each: [{shot, spot, text}].
+    A picture or a button that does not exist is dropped, never invented."""
+    asked = raw.get("shots") if isinstance(raw.get("shots"), list) else []
+    asked = asked or [{"screen": raw.get("screen"), "button": raw.get("highlight"), "text": ""}]
+    shots = []
+    for a in asked:
+        if not isinstance(a, dict):
+            continue
+        name = str(a.get("screen") or "").strip()
+        found = sara_shots.find(_OLD_NAMES.get(name, name), a.get("button"), "partners")
+        if found and found not in [(s["shot"], s["spot"]) for s in shots]:
+            shots.append({"shot": found[0], "spot": found[1], "text": _txt(a.get("text"), 160)})
+    if not shots:
+        return None
+    shots = shots[:MAX_SHOTS]
+    title = _txt(raw.get("title"), 60)
+    first = shots[0]
+    old = {v: k for k, v in _OLD_NAMES.items()}.get(first["shot"], first["shot"])
+    view = screen_view(old, first["spot"], title)
+    if view is None:
+        view = {"kind": "screen", "title": title, "name": sara_shots.catalog()[first["shot"]]["ar"], "app": "partners",
+                "rows": [{"type": "button", "label": first["spot"], "sub": "", "hl": True}], "nav": [], "tab": -1, "nav_hl": -1}
+    return {**view, "shots": shots}
+
+
 MAX_ITEMS = 6
 
 
@@ -162,7 +195,7 @@ def clean_diagram(raw) -> Optional[dict]:
         return None
     kind = raw["kind"]
     if kind == "screen":
-        return screen_view(raw.get("screen"), raw.get("highlight"), raw.get("title"))
+        return shots_view(raw)
     out: dict = {"kind": kind, "title": _txt(raw.get("title"), 60)}
 
     def items(src) -> list:
@@ -416,10 +449,12 @@ tips: سؤالان قصيران يسألهما المسوق لكِ أنتِ بع
 - مسار بأسهم (من ← إلى): {"kind":"flow","title":"…","items":[{"icon":"…","title":"…","sub":"…"}]}
 - مقارنة عمودين: {"kind":"compare","title":"…","columns":[{"title":"…","good":false,"items":["…"]},{"title":"…","good":true,"items":["…"]}]}
 - أرقام: {"kind":"stats","title":"…","items":[{"icon":"…","title":"…","value":"…","sub":"…"}]}
-- صورة شاشة من التطبيق نفسه مع إشارة على الزر: {"kind":"screen","title":"…","screen":"اسم الشاشة","highlight":"اسم الزر حرفياً"}
-  استخدميها كل ما سأل «وين ألقى» أو «وين أضغط» أو ما فهم مكان شيء. أسماء الشاشات المسموحة: @@SCREENS@@
+- صور حقيقية من التطبيق نفسه مع إشارة على الزر: {"kind":"screen","title":"…","shots":[{"screen":"اسم الصورة","button":"اسم الزر حرفياً","text":"وش يسوي هنا، جملة قصيرة"}]}
+  استخدميها كل ما سأل «وين ألقى» أو «وين أضغط» أو «كيف أسوي» شيئاً في التطبيق أو ما فهم مكان شيء: عنصر لكل خطوة بترتيبها، من ١ إلى ٤، وكل عنصر يصله رسالة مستقلة بصورتها، فلا تكرري الخطوات في text (جملة واحدة تكفي).
+  اسم الصورة واسم الزر حرفياً من هذه القائمة فقط، والزر من نفس صورته. ما ليس فيها اشرحيه بالكلام بلا صورة، وممنوع اختراع شاشة أو زر:
+@@SCREENS@@
 العناوين قصيرة (٤ كلمات تقريباً)، والعناصر من ٢ إلى ٥. الأيقونات المسموحة فقط: """ + " ".join(ICONS)
-STYLE = STYLE.replace("@@SCREENS@@", "، ".join(f"{k} ({v['title']})" for k, v in SCREENS.items()))
+STYLE = STYLE.replace("@@SCREENS@@", sara_shots.listing("partners"))
 
 
 def system_prompt(f: dict, knowledge: str) -> str:

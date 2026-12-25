@@ -39,22 +39,28 @@ def test_a_drawing_keeps_only_what_the_app_can_draw():
     assert st["items"][0]["value"] == "12"
 
 
-def test_a_screen_is_drawn_from_the_apps_own_labels():
+def test_a_screen_is_a_real_picture_and_never_invented():
+    from app.domain.services import sara_shots
     from app.domain.services.partners import sara
-    d = sara.clean_diagram({"kind": "screen", "screen": "lead_new", "highlight": "«قبول الطلب»", "title": "وين تضغط",
-                            "rows": [{"type": "button", "label": "زر مخترع"}]})
-    labels = [r.get("label") for r in d["rows"]]
-    assert d["name"] == "طلب جديد" and "زر مخترع" not in labels              # the model cannot add a button
-    assert [r["label"] for r in d["rows"] if r.get("hl")] == ["قبول الطلب"]
-    home = sara.clean_diagram({"kind": "screen", "screen": "home", "highlight": "بنكي"})
-    assert home["rows"][1] == {"type": "chips", "items": ["طلب الصرف", "طلبات الصرف", "بنكي"], "hl": 2}
-    assert home["nav"] == sara.NAV and home["tab"] == 0 and home["nav_hl"] == -1
-    assert sara.clean_diagram({"kind": "screen", "screen": "home", "highlight": "التقارير"})["nav_hl"] == 3
-    pay = sara.clean_diagram({"kind": "screen", "screen": "pay_phone", "highlight": "كود المسوق"})
-    assert pay["app"] == "users" and pay["nav"] == [] and [r["label"] for r in pay["rows"] if r.get("hl")] == ["كود المسوق"]
+    d = sara.clean_diagram({"kind": "screen", "title": "كيف تقبل الطلب", "shots": [
+        {"screen": "home_m", "button": "طلبات التفعيل", "text": "افتح الطلبات"},
+        {"screen": "lead_new", "button": "«قبول الطلب»", "text": "اضغط قبول"},
+        {"screen": "lead_new", "button": "زر مخترع", "text": "x"},
+        {"screen": "admin_panel", "button": "حفظ", "text": "x"}]})
+    assert [(s["shot"], s["spot"]) for s in d["shots"]] == [("home_m", "طلبات التفعيل"), ("lead_new", "قبول الطلب")]
+    assert d["shots"][1]["text"] == "اضغط قبول" and "زر مخترع" not in json.dumps(d, ensure_ascii=False)
+    # an app older than 1.0.20 still finds the first step's rows
+    assert [r["label"] for r in d["rows"] if r.get("hl") is True] == ["طلبات التفعيل"] and d["nav"] == sara.NAV
+    old = sara.clean_diagram({"kind": "screen", "screen": "lead_new", "highlight": "قبول الطلب"})
+    assert old["shots"][0]["shot"] == "lead_new"
+    pay = sara.clean_diagram({"kind": "screen", "shots": [{"screen": "pay_pc", "button": "كود المسوق"}]})
+    assert pay["app"] == "users" and pay["shots"][0]["spot"] == "كود المسوق"
     assert sara.clean_diagram({"kind": "screen", "screen": "admin_panel"}) is None
-    for name in sara.SCREENS:                                               # every screen is offered to her
-        assert name in sara.STYLE
+    assert sara.clean_diagram({"kind": "screen", "shots": [{"screen": "home", "button": "ما هو موجود"}]}) is None
+    # the users' app pictures are not the marketer's app
+    assert sara.clean_diagram({"kind": "screen", "shots": [{"screen": "sale", "button": "العميل"}]}) is None
+    for name, v in sara_shots.of("partners").items():                       # every picture is offered to her
+        assert name in sara.STYLE and all(b in sara.STYLE for b in v["spots"])
 
 
 def test_an_answer_is_cleaned_and_a_broken_one_is_still_text():
@@ -78,7 +84,7 @@ def test_the_prompt_carries_the_real_button_names_and_forbids_inventing():
     from app.domain.services.partners import sara
     off = sara.system_prompt({"name": "أحمد", "notes": ""}, "")
     assert "«الشروحات التعليمية»" not in off                                 # hidden in his app → not in her guide
-    hidden = sara.clean_reply(json.dumps({"text": "x", "diagram": {"kind": "screen", "screen": "account"}}), tutorials=False)
+    hidden = sara.clean_reply(json.dumps({"text": "x", "diagram": {"kind": "screen", "screen": "account", "highlight": "الفريق"}}), tutorials=False)
     assert "الشروحات التعليمية" not in [r.get("label") for r in hidden["diagram"]["rows"]]
     p = sara.system_prompt({"name": "أحمد", "notes": "سعر الكمبيوتر 89 دولار", "has_tutorials": True}, "")
     assert "فالصحيح هو «الباقات والأسعار الآن»" in p                        # a live price wins over a note

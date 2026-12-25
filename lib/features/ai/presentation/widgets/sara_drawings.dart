@@ -16,7 +16,8 @@ import '../../../../core/theme/app_colors.dart';
 ///
 /// Every text here wraps and its box grows with it: nothing is cut, nothing
 /// has a fixed height.
-const saraDrawingKinds = {'bars', 'donut', 'line', 'steps', 'cards', 'progress'};
+/// `screen` is not drawn: it is a real picture of the app (sara_shots.dart).
+const saraDrawingKinds = {'bars', 'donut', 'line', 'steps', 'cards', 'progress', 'screen'};
 
 const _eastern = '٠١٢٣٤٥٦٧٨٩';
 final _number = RegExp(r'-?\d[\d,٬]*(?:[.٫]\d+)?');

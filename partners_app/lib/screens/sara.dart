@@ -8,6 +8,7 @@ import '../core/l10n.dart';
 import '../core/session.dart';
 import '../core/theme.dart';
 import '../widgets/ui.dart';
+import '../widgets/sara_shots.dart';
 
 /// «سارة» (owner 22-12c): the marketer's own trainer. She answers from his
 /// own figures and the system's real rules, in a few words and a drawing
@@ -177,12 +178,14 @@ class SaraDiagram extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = context.fy;
     final kind = str(d['kind']);
+    if (kind == 'shot') {
+      return SaraShotView(id: str(d['shot']), spot: str(d['spot']), text: '', style: const TextStyle(), direction: Directionality.of(context), wordless: true);
+    }
     final Widget? body = switch (kind) {
       'steps' => _steps(context),
       'flow' => _flow(context),
       'compare' => _compare(context),
       'stats' => _stats(context),
-      'screen' => SaraAppScreen(d),
       _ => null,
     };
     if (body == null) return const SizedBox.shrink();
@@ -356,200 +359,39 @@ class SaraDiagram extends StatelessWidget {
   }
 }
 
-/// A picture of one of the app's own screens, with the button she means
-/// pointed at. Every label comes from the server's list of real screens.
-class SaraAppScreen extends StatelessWidget {
-  const SaraAppScreen(this.d, {super.key});
-  final Map<String, dynamic> d;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.fy;
-    final rows = _rows(d['rows']);
-    final nav = d['nav'] is List ? [for (final x in d['nav'] as List) str(x)] : const <String>[];
-    final tab = num0(d['tab'] ?? -1).toInt();
-    final navHl = num0(d['nav_hl'] ?? -1).toInt();
-    final users = str(d['app']) == 'users';
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 300),
-        child: Container(
-          decoration: BoxDecoration(
-            color: p.bg,
-            borderRadius: BorderRadius.circular(26),
-            border: Border.all(color: p.text3.withValues(alpha: .7), width: 2.5),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Container(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-              color: users ? Fy.primary : p.surface,
-              child: Column(children: [
-                Container(width: 38, height: 4, decoration: BoxDecoration(color: (users ? Colors.white : p.text3).withValues(alpha: .5), borderRadius: BorderRadius.circular(2))),
-                const SizedBox(height: 8),
-                Text(str(d['name']), textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14, height: 1.35, color: users ? Colors.white : p.text)),
-              ]),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                for (var i = 0; i < rows.length; i++) Padding(padding: EdgeInsets.only(bottom: i < rows.length - 1 ? 7 : 0), child: _row(context, rows[i])),
-              ]),
-            ),
-            if (nav.isNotEmpty)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-                decoration: BoxDecoration(color: p.surface, border: Border(top: BorderSide(color: p.border))),
-                child: Row(children: [
-                  for (var i = 0; i < nav.length; i++)
-                    Expanded(
-                      child: _Point(
-                        on: i == navHl,
-                        radius: 10,
-                        badge: false,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(nav[i], style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: i == tab || i == navHl ? Fy.primaryLight : p.text3)),
-                          ),
-                        ),
-                      ),
-                    ),
-                ]),
-              ),
-          ]),
-        ),
+/// The answer as the messages it arrives in: her words, then every real
+/// picture of the app with its own short line (owner 25-12b).
+List<SaraMsg> saraReply(Map<String, dynamic> r) {
+  final d = map(r['diagram']);
+  final tips = [if (r['tips'] is List) for (final t in r['tips'] as List) str(t)];
+  final shots = str(d['kind']) == 'screen' ? _rows(d['shots']) : const <Map<String, dynamic>>[];
+  if (shots.isEmpty) return [SaraMsg(mine: false, text: str(r['text']), diagram: d.isEmpty ? null : d, tips: tips)];
+  return [
+    SaraMsg(mine: false, text: str(r['text'])),
+    for (final (i, x) in shots.indexed)
+      SaraMsg(
+        mine: false,
+        text: str(x['text']).isEmpty ? str(x['spot']) : str(x['text']),
+        diagram: {'kind': 'shot', 'shot': str(x['shot']), 'spot': str(x['spot'])},
+        tips: i == shots.length - 1 ? tips : const [],
       ),
-    );
-  }
+  ];
+}
 
-  Widget _row(BuildContext context, Map<String, dynamic> r) {
-    final p = context.fy;
-    final type = str(r['type']);
-    final on = r['hl'] == true;
-    final label = str(r['label']);
-    final sub = str(r['sub']);
-    switch (type) {
-      case 'chips':
-        final items = r['items'] is List ? [for (final x in r['items'] as List) str(x)] : const <String>[];
-        final hit = num0(r['hl'] is num ? r['hl'] : -1).toInt();
-        return Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.center, children: [
-          for (var i = 0; i < items.length; i++)
-            _Point(
-              on: i == hit,
-              radius: 20,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(color: p.surface2, borderRadius: BorderRadius.circular(20), border: Border.all(color: p.border)),
-                child: Text(items[i], style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, height: 1.3)),
-              ),
-            ),
-        ]);
-      case 'button':
-      case 'ghost':
-        final solid = type == 'button';
-        return _Point(
-          on: on,
-          radius: 12,
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-            decoration: BoxDecoration(
-              color: solid ? Fy.primary : p.surface2,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: solid ? Fy.primary : p.border),
-            ),
-            child: Text(label, textAlign: TextAlign.center, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900, height: 1.35, color: solid ? Colors.white : p.text)),
-          ),
-        );
-      case 'field':
-        return _Point(
-          on: on,
-          radius: 12,
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-            decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: p.text3.withValues(alpha: .6))),
-            child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, height: 1.35, color: p.text2)),
-          ),
-        );
-      default:
-        return _Point(
-          on: on,
-          radius: 14,
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(color: p.surface, borderRadius: BorderRadius.circular(14), border: Border.all(color: p.border)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(label, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, height: 1.35)),
-              if (sub.isNotEmpty) Text(sub, style: TextStyle(fontSize: 11, color: p.text2, height: 1.45)),
-            ]),
-          ),
-        );
+/// The talk as she is told it: her consecutive messages are one answer.
+List<Map<String, String>> saraHistory(List<SaraMsg> talk) {
+  final out = <Map<String, String>>[];
+  for (final m in talk) {
+    if (!m.mine && out.isNotEmpty && out.last['role'] == 'assistant') {
+      out.last['text'] = '${out.last['text']}\n${m.text}';
+    } else {
+      out.add({'role': m.mine ? 'user' : 'assistant', 'text': m.text});
     }
   }
-}
-
-/// The part she points at: a ring that beats a few times and then rests,
-/// with a small «هنا» mark.
-class _Point extends StatefulWidget {
-  const _Point({required this.on, required this.child, this.radius = 12, this.badge = true});
-  final bool on, badge;
-  final double radius;
-  final Widget child;
-  @override
-  State<_Point> createState() => _PointState();
-}
-
-class _PointState extends State<_Point> with SingleTickerProviderStateMixin {
-  AnimationController? _c;
-  @override
-  void initState() {
-    super.initState();
-    if (widget.on) _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 900))..repeat(reverse: true, count: 8);
+  for (final m in out) {
+    if (m['text']!.length > 1900) m['text'] = m['text']!.substring(0, 1900);
   }
-
-  @override
-  void dispose() {
-    _c?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = _c;
-    if (!widget.on || c == null) return widget.child;
-    return AnimatedBuilder(
-      animation: c,
-      builder: (context, child) => Stack(clipBehavior: Clip.none, children: [
-        Container(
-          key: const ValueKey('sara-point'),
-          foregroundDecoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(widget.radius),
-            border: Border.all(color: Fy.primaryLight, width: 2.5),
-          ),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(widget.radius),
-            boxShadow: [BoxShadow(color: Fy.primaryLight.withValues(alpha: .25 + .45 * c.value), blurRadius: 6 + 10 * c.value, spreadRadius: 1 + 2 * c.value)],
-          ),
-          child: child,
-        ),
-        if (widget.badge)
-          PositionedDirectional(
-            top: -9,
-            end: -6,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(color: Fy.primaryLight, borderRadius: BorderRadius.circular(10)),
-              child: Text(Directionality.of(context) == TextDirection.rtl ? 'هنا' : 'here', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w900, height: 1.3)),
-            ),
-          ),
-      ]),
-      child: widget.child,
-    );
-  }
+  return out.length > 8 ? out.sublist(out.length - 8) : out;
 }
 
 /// Sara's round button of the header: her photo inside a ring of light that
@@ -663,15 +505,9 @@ class _SaraScreenState extends ConsumerState<SaraScreen> {
     setState(() => _busy = true);
     _toEnd();
     try {
-      final history = [
-        for (final m in before.length > 8 ? before.sublist(before.length - 8) : before) {'role': m.mine ? 'user' : 'assistant', 'text': m.text.length > 1900 ? m.text.substring(0, 1900) : m.text},
-      ];
+      final history = saraHistory(before);
       final r = map(await api.post('/partners/sara/chat', {'message': text, 'history': history}));
-      final d = map(r['diagram']);
-      talk.state = [
-        ...talk.state,
-        SaraMsg(mine: false, text: str(r['text']), diagram: d.isEmpty ? null : d, tips: [if (r['tips'] is List) for (final t in r['tips'] as List) str(t)]),
-      ];
+      talk.state = [...talk.state, ...saraReply(r)];
     } on ApiError catch (e) {
       talk.state = [...talk.state, SaraMsg(mine: false, text: e.message, failed: true)];
     } finally {

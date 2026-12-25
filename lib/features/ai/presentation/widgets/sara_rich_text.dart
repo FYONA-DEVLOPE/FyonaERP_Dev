@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import 'sara_drawings.dart';
+import 'sara_shots.dart';
 
 /// Sara's reply, drawn (owner 23-12-2026: «ترتيب النصوص بشكل رسومي وواضح»).
 ///
@@ -139,8 +140,16 @@ String saraPlainText(String text) {
       case SaraTitle(:final text): out.add(text);
       case SaraParagraph(:final text): out.add(_bare(text));
       case SaraPoint(:final text, :final number): out.add('${number == null ? '•' : '$number.'} ${_bare(text)}');
-      case SaraDraw(:final title, :final rows):
+      case SaraDraw(:final kind, :final title, :final rows):
         if (title.isNotEmpty) out.add(title);
+        if (kind == 'screen') {
+          // | picture | button | words |: a person reads the words only.
+          for (final r in rows) {
+            final words = r.length > 2 && r[2].isNotEmpty ? r[2] : (r.length > 1 ? r[1] : '');
+            if (words.isNotEmpty) out.add(_bare(words));
+          }
+          continue;
+        }
         for (final r in rows) {
           final c = r.where((x) => x.isNotEmpty).map(_bare).toList();
           if (c.isEmpty) continue;
@@ -227,7 +236,16 @@ class SaraRichText extends StatelessWidget {
         case SaraDraw(:final kind, :final title, :final rows):
           children.add(Padding(
             padding: EdgeInsets.only(top: first ? 0 : 8, bottom: 4),
-            child: SaraDrawing(kind: kind, title: title, rows: rows, style: style, direction: direction),
+            child: kind == 'screen'
+                ? Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                    for (final (n, r) in rows.indexed)
+                      Padding(
+                        padding: EdgeInsets.only(top: n == 0 ? 0 : 12),
+                        child: SaraShotView(id: r.first, spot: r.length > 1 ? _bare(r[1]) : '', text: r.length > 2 ? _bare(r[2]) : '',
+                            style: style, direction: direction),
+                      ),
+                  ])
+                : SaraDrawing(kind: kind, title: title, rows: rows, style: style, direction: direction),
           ));
         case SaraTable(:final head, :final rows):
           children.add(Padding(

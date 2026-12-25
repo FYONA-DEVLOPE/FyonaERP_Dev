@@ -42,6 +42,16 @@ android {
         }
     }
 
+    // Owner 25-12: the file carries two engines (new 64-bit and old 32-bit
+    // phones). Compressed, the download is about half; nothing is removed.
+    // x86_64 holds only leftovers of two plugins: no phone uses it.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            excludes += "lib/x86_64/**"
+        }
+    }
+
     buildTypes {
         release {
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")

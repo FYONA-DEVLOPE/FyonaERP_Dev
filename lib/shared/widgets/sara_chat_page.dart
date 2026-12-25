@@ -65,6 +65,7 @@ import '../../features/ai/domain/agent/chat_persistence.dart';
 import '../../features/ai/domain/agent/sara_display.dart';
 import '../../features/ai/presentation/widgets/sara_premium.dart';
 import '../../features/ai/presentation/widgets/sara_rich_text.dart';
+import '../../features/ai/presentation/widgets/sara_shots.dart';
 import '../../features/ai/presentation/widgets/sara_sounds.dart';
 import '../../features/ai/presentation/widgets/sara_ambient_controller.dart';
 import '../../features/ai/presentation/widgets/sara_ambient_scene.dart';
@@ -3378,7 +3379,7 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
           time: msg.time, isGrouped: isGrouped,
         );
       case MessageRole.assistant:
-        return _AssistantBubble(
+        return _AssistantReply(
           key: ValueKey(msg.id),
           anchorKey: msg.id == _ambientReplyId ? _ambientReplyKey : null,
           text: saraDisplayText(msg.text, arabic: !_isEn()), time: msg.time, isGrouped: isGrouped,
@@ -4716,6 +4717,71 @@ class _ConfirmationCard extends ConsumerWidget {
 // ═══════════════════════════════════════════════════════════════
 //  ASSISTANT BUBBLE — Left-aligned, Dark Gray, with Avatar
 // ═══════════════════════════════════════════════════════════════
+
+/// One reply of Sara. When she shows the app's screens it comes as several
+/// messages, one after the other: her words, then each picture with its own
+/// line (owner 25-12b), so nothing is crammed into one bubble.
+class _AssistantReply extends StatefulWidget {
+  final String text;
+  final DateTime time;
+  final bool isGrouped;
+  final VoidCallback onCopy;
+  final String? routeLink;
+  final List<SaraAction> actions;
+  final void Function(SaraAction) onAction;
+  final bool animate;
+  final GlobalKey? anchorKey;
+  final VoidCallback? onRevealStart, onRevealProgress, onRevealComplete;
+  const _AssistantReply({super.key, required this.text, required this.time, required this.onCopy, this.isGrouped = false, this.routeLink, this.actions = const [], required this.onAction,
+    this.animate = false, this.onRevealStart, this.onRevealProgress, this.onRevealComplete, this.anchorKey});
+
+  @override
+  State<_AssistantReply> createState() => _AssistantReplyState();
+}
+
+class _AssistantReplyState extends State<_AssistantReply> {
+  late List<String> _parts = saraMessageParts(widget.text);
+  late int _shown = widget.animate ? 1 : _parts.length;
+
+  @override
+  void didUpdateWidget(_AssistantReply old) {
+    super.didUpdateWidget(old);
+    if (old.text != widget.text) {
+      _parts = saraMessageParts(widget.text);
+      _shown = widget.animate ? _shown.clamp(1, _parts.length) : _parts.length;
+    }
+  }
+
+  void _done(int i) {
+    if (mounted && i < _parts.length - 1) {
+      if (_shown < i + 2) setState(() => _shown = i + 2);
+    } else {
+      widget.onRevealComplete?.call();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final w = widget;
+    Widget bubble(int i) {
+      final last = i == _parts.length - 1;
+      return _AssistantBubble(
+        key: ValueKey('part-$i'),
+        anchorKey: i == 0 ? w.anchorKey : null,
+        text: _parts[i], time: w.time, onCopy: w.onCopy, isGrouped: w.isGrouped || i > 0,
+        routeLink: last ? w.routeLink : null, actions: last ? w.actions : const [], onAction: w.onAction,
+        animate: w.animate,
+        onRevealStart: i == 0 ? w.onRevealStart : null,
+        onRevealProgress: w.onRevealProgress,
+        onRevealComplete: () => _done(i),
+      );
+    }
+
+    if (_parts.length == 1) return bubble(0);
+    return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [for (var i = 0; i < _shown; i++) bubble(i)]);
+  }
+}
 
 class _AssistantBubble extends StatelessWidget {
   final String text;

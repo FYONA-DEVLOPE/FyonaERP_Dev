@@ -1,7 +1,7 @@
 name: fyona_partners
 description: "FYONA Partners — the marketers' app of the FYONA accounting system."
 publish_to: 'none'
-version: 1.0.19+21
+version: 1.0.20+22
 
 environment:
   sdk: ^3.12.2
@@ -49,6 +49,7 @@ flutter:
     - assets/images/
     - assets/images/banks/
     - assets/sounds/
+    - assets/sara_shots/
   fonts:
     - family: FyonaFlags
       fonts:
