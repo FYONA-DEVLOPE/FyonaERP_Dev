@@ -725,7 +725,8 @@ Future<({_ReportAmounts income, _ReportAmounts expenses})> _overviewFlow(
       expenses = _ReportAmounts(currency, fx);
   final rows = await db.rawQuery(
     '''
-    SELECT l.currency, l.kind, l.legacy, l.created_us, l.delta_minor AS amount
+    SELECT l.currency, l.kind, l.legacy, l.created_us, l.delta_minor AS amount,
+      l.description
     FROM ${BusinessLedger._legs} l
     WHERE l.branch_id = ? AND $_visibleBankLeg
       AND (l.kind = 'deposit' OR (l.kind = 'withdrawal' AND l.expense_category IS NOT NULL))
@@ -737,6 +738,12 @@ Future<({_ReportAmounts income, _ReportAmounts expenses})> _overviewFlow(
     if (row['legacy'] == 1) {
       // An imported deposit with no type might be an invoice payment.
       if (row['kind'] == 'deposit') income.unclassified = true;
+      continue;
+    }
+    // The owner's capital, a partner's investment or a loan is money put
+    // into the business, not earned by it: never income, never profit.
+    if (row['kind'] == 'deposit' &&
+        isFundingDeposit(row['description'] as String?)) {
       continue;
     }
     (row['kind'] == 'deposit' ? income : expenses).add(

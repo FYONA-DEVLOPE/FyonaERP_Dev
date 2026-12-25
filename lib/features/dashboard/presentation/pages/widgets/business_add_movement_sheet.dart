@@ -19,6 +19,7 @@ import '../../../../../core/responsive/r_api.dart';
 import '../../../../../core/theme/app_colors.dart';
 import '../../../../../core/utils/amount_input_formatter.dart';
 import '../../../../../core/utils/currency_formatter.dart';
+import '../../../../core_business/domain/funding_deposit.dart';
 import '../../../../../shared/widgets/account_type_bar.dart';
 import '../../../../../shared/widgets/two_tone_icon.dart';
 import '../../../../../shared/widgets/two_tone_icons.dart';
@@ -250,8 +251,12 @@ class _BusinessAddMovementSheetState
     final category = _selCategory == _otherOption
         ? _otherCtrl.text.trim()
         : _selCategory!;
+    // Capital, investment and financing keep their source in front of a
+    // typed note: the reports must know such a deposit is not income.
     final description = _descCtrl.text.trim().isEmpty
         ? '$category — ${l10n.translate(_isIncome ? 'txKindIncome' : 'txKindExpense')}'
+        : _isIncome
+        ? fundingDepositNote(category, _descCtrl.text)!
         : _descCtrl.text.trim();
 
     setState(() => _saving = true);
