@@ -161,7 +161,7 @@ class _TutorialReelsScreenState extends State<TutorialReelsScreen> {
             child: Reel(
               key: _wideReel,
               // a new lesson is a new player
-              reelKey: ValueKey('wide-${v['id'] ?? _i}'),
+              reelKey: ValueKey(v['id'] ?? _i),
               video: v,
               lang: widget.lang,
               engine: widget.engine,

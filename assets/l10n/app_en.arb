@@ -3934,6 +3934,8 @@
   "plansBestSeller": "Best seller",
   "plansPaidUsersCount": "Paid plans subscribers now: {count} users",
   "plansPaidUsersSub": "users on paid plans",
+  "plansTutorialsButton": "App tutorials",
+  "deskPlanTutorials": "Tutorials",
   "plansUseAnother": "Want to use another account?",
   "plansYearly": "Yearly",
   "prefGroupFailed": "Failed to load group preferences: {error}",

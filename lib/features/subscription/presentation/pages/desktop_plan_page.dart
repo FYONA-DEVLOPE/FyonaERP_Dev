@@ -16,6 +16,7 @@ import '../../../employees/presentation/pages/job_requests_page.dart';
 import '../../../employees/presentation/providers/employee_providers.dart';
 import '../providers/subscription_providers.dart';
 import 'desktop_subscribe_page.dart';
+import '../../../tutorials/tutorials_page.dart';
 
 /// The computer's subscription page (owner 11-12): one plan only, the
 /// «Merchant subscription», priced by the administration; the separate
@@ -143,6 +144,22 @@ class _DesktopPlanPageState extends ConsumerState<DesktopPlanPage> {
                             onEnter: () => context.go('/account-entry'),
                             trial: status?['is_trial'] == true,
                           );
+                          // Owner 25-12: the computer's own tutorials (the
+                          // business ones made for it), one click from the plan.
+                          final lessons = GlassButton(
+                            key: const ValueKey('desk-plan-tutorials'),
+                            label: l10n.translate('deskPlanTutorials'),
+                            icon: Icons.smart_display_rounded,
+                            height: 50,
+                            onTap: () => Navigator.of(context).push<void>(
+                              MaterialPageRoute(builder: (_) => const TutorialsPage(section: 'business')),
+                            ),
+                          );
+                          final main = Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [card, const SizedBox(height: 16), lessons],
+                          );
                           final side = Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
@@ -173,12 +190,12 @@ class _DesktopPlanPageState extends ConsumerState<DesktopPlanPage> {
                                     ? Row(
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
-                                          Expanded(flex: 10, child: card),
+                                          Expanded(flex: 10, child: main),
                                           const SizedBox(width: 20),
                                           Expanded(flex: 9, child: side),
                                         ],
                                       )
-                                    : Column(children: [card, const SizedBox(height: 22), side]),
+                                    : Column(children: [main, const SizedBox(height: 22), side]),
                               ),
                             ),
                           );

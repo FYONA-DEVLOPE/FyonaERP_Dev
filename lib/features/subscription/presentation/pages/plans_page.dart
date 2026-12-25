@@ -32,6 +32,7 @@ import '../../../../core/services/connectivity_service.dart';
 import '../../../../core/utils/subscription_identity.dart';
 import 'package:fyona_flutter/shared/widgets/fyona_text_field.dart';
 import 'package:fyona_flutter/shared/widgets/fyona_refresh.dart';
+import '../../../tutorials/tutorials_page.dart';
 
 IconData _iconFromName(String? name) => switch (name) {
   'business' => Icons.business,
@@ -255,6 +256,37 @@ class _PlansPageState extends ConsumerState<PlansPage> with WidgetsBindingObserv
           ),
           SizedBox(height: 20),
           _buildSubscriberCounterBar(),
+          // Owner 25-12: the app's tutorials, under the last plan — or right
+          // under the paid-users counter when it shows. Personal and
+          // business apart, the same lessons the administration uploads.
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 52,
+            child: FilledButton.icon(
+              key: const ValueKey('plans-tutorials'),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.primary.withValues(alpha: .10),
+                foregroundColor: AppColors.primary,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: BorderSide(color: AppColors.primary.withValues(alpha: .35)),
+                ),
+              ),
+              icon: const Icon(Icons.smart_display_rounded, size: 22),
+              label: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  l10n.translate('plansTutorialsButton'),
+                  maxLines: 1,
+                  style: TextStyle(fontFamily: 'Cairo', fontWeight: FontWeight.w800, fontSize: R.fontSize(context, 15)),
+                ),
+              ),
+              onPressed: () => Navigator.of(context, rootNavigator: true).push(
+                MaterialPageRoute<void>(builder: (_) => const TutorialsPage()),
+              ),
+            ),
+          ),
           SizedBox(height: 20),
           Divider(height: 1, color: AppColors.border),
           SizedBox(height: 16),

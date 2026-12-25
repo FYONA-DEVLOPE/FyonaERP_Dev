@@ -215,6 +215,37 @@ const List<HelpEntry> kHelpSettings = [
     ar: 'الفيديو يحمّل. فرقع الدوائر لين يبدأ.',
     en: 'The video is loading. Pop the circles meanwhile.',
   ),
+  // The tutorials shown like reels (owner 25-12).
+  HelpEntry(
+    id: 's.tutorials.back',
+    texts: ['رجوع إلى الشروحات', 'Back to the tutorials'],
+    icon: Icons.arrow_back_rounded,
+    ar: 'ترجع لقائمة الشروحات.',
+    en: 'Go back to the tutorials list.',
+  ),
+  HelpEntry(
+    id: 's.tutorials.options',
+    texts: ['خيارات العرض', 'Viewing options'],
+    icon: Icons.more_vert_rounded,
+    ar: 'الترجمة بأي لغة أو إيقافها، سرعة الشرح، جودة الفيديو، والتقدم والرجوع.',
+    en: 'Captions in any language or off, speed, video quality, and stepping forward or back.',
+  ),
+  HelpEntry(
+    id: 's.tutorials.lessons',
+    texts: ['الدرس السابق', 'Previous lesson', 'الدرس التالي', 'Next lesson'],
+    icon: Icons.swap_vert_rounded,
+    ar: 'ينقلك للدرس السابق أو التالي. على الجوال اسحب للأعلى أو للأسفل.',
+    en: 'Moves to the previous or next lesson. On a phone, swipe up or down.',
+  ),
+  HelpEntry(
+    id: 's.tutorials.caption',
+    texts: ['… المزيد', '… more'],
+    icon: Icons.notes_rounded,
+    arTitle: 'وصف الدرس',
+    enTitle: 'The lesson\'s text',
+    ar: 'اضغط الوصف يظهر كاملاً والشرح يتوقف، واضغط مرة ثانية يكمل.',
+    en: 'Tap the text to read it all while the lesson waits; tap again to go on.',
+  ),
   HelpEntry(
     id: 's.drawer.feedback',
     keys: ['appFeedbackSuggestions'],
@@ -817,6 +848,13 @@ const List<HelpEntry> kHelpSettings = [
     icon: Icons.privacy_tip_rounded,
     ar: 'إذن سارة: يظهر عند دخول سارة. «السماح» مرة واحدة فقط؛ «عدم السماح» يوقف سارة ويُسأل مرة ثانية في الدخول التالي.',
     en: "Sara's permission: shown when you open Sara. «Allow» is asked once; «Don't Allow» pauses Sara and asks again next time.",
+  ),
+  HelpEntry(
+    id: 's.plans.tutorials',
+    keys: ['plansTutorialsButton', 'deskPlanTutorials'],
+    icon: Icons.smart_display_rounded,
+    ar: 'يفتح الشروحات بالفيديو: على الجوال القسم الشخصي وقسم الأعمال كل في تبويبه، وعلى الكمبيوتر شروحات الأعمال الخاصة به.',
+    en: 'Opens the video tutorials: personal and business tabs on a phone, the computer\'s own business ones on a computer.',
   ),
   HelpEntry(
     id: 's.profile.ai_consent_switch',

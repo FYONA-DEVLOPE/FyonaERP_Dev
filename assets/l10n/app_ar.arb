@@ -4014,6 +4014,8 @@
   "plansBestSeller": "الأكثر مبيعاً",
   "plansPaidUsersCount": "مشترك حالياً في الباقات المدفوعة: {count} مستخدم",
   "plansPaidUsersSub": "مستخدم في الباقات المدفوعة",
+  "plansTutorialsButton": "الشروحات التعليمية للتطبيق",
+  "deskPlanTutorials": "الشروحات التعليمية",
   "plansUseAnother": "تريد استخدام حساب آخر؟",
   "plansYearly": "سنوياً",
   "prefGroupFailed": "فشل تحميل تفضيلات المجموعة: {error}",
