@@ -279,8 +279,8 @@ class MsgPlusProvider:
                        error_title=title, permanent=True)
 
     async def fetch_status(self, message_id: str) -> Optional[tuple[str, Optional[str]]]:
-        """``done`` + failed only → failed; ``done`` + a success → sent (MsgPlus
-        does not say «handset delivered»); anything else → still pending."""
+        """``done`` + failed only → failed; a number marked delivered → delivered;
+        ``done`` + a success only → sent; anything else → still pending."""
         if not message_id.startswith(MSGPLUS) or not self.configured():
             return None
         try:
@@ -301,6 +301,13 @@ class MsgPlusProvider:
         except (TypeError, ValueError):
             return None
         delivered = body.get("delivered_count")
+        # The handset's own receipt is per number, in ``details`` (seen on
+        # production 25-12: «delivered» + delivered_at, which was ignored).
+        rows = body.get("details")
+        if isinstance(rows, list) and any(
+                isinstance(r, dict) and str(r.get("status") or "").lower() == "delivered"
+                for r in rows):
+            return "delivered", None
         if status in ("done", "completed", "finished"):
             if delivered not in (None, "") and str(delivered).isdigit() and int(delivered) > 0:
                 return "delivered", None

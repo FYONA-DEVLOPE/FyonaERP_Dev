@@ -119,7 +119,9 @@ async def _verify(env, cid, code, purposes=("signup",)):
 
 
 class TestWhatsAppFirst:
-    async def test_whatsapp_delivered_means_no_sms(self, env, wa):
+    async def test_whatsapp_delivered_means_no_sms(self, env, wa, monkeypatch):
+        # The automatic SMS after «delivered» (24-12b) has its own tests.
+        monkeypatch.setenv("FYONA_OTP_AUTO_SMS_AFTER_DELIVERED", "0")
         wa.default = ("delivered", None)
         cid = await _start(env)
         await drain(env)
@@ -270,7 +272,7 @@ def _paid_posts(net):
 class TestCountrySms:
     @pytest.mark.parametrize("phone,sms_host,provider", [
         (YE, "supabase.co", "quickconnect"), (SA, "tawked.com", "tawked_verify"),
-        (SY, "sms.msgplus.tech", "msgplus"), (UK, "api.sms.to", "smsto")])
+        (UK, "api.sms.to", "smsto")])
     async def test_whatsapp_fails_twice_then_the_country_sms(self, env, net, phone, sms_host,
                                                              provider):
         cid = await _start(env, phone=phone)
@@ -292,6 +294,51 @@ class TestCountrySms:
             code = decrypt((await _ch(env, cid)).code_enc)
             assert code in posts[2].content.decode()
         _assert_sequential(rows)
+
+    async def test_syria_sms_at_once_and_one_repeat_after_30s(self, env, net):
+        """Owner 25-12: business WhatsApp never reaches Syria."""
+        cid = await _start(env, phone=SY, country="SY")
+        await drain(env)
+        assert [r.url.host for r in _paid_posts(net)] == ["sms.msgplus.tech"], "at second 0"
+        code = decrypt((await _ch(env, cid)).code_enc)
+        await _tick(env, engine.SMS_ONLY_FIRST_DEADLINE_SECONDS - 1)
+        assert len(_paid_posts(net)) == 1
+        await _tick(env, 2)
+        posts = _paid_posts(net)
+        assert [r.url.host for r in posts] == ["sms.msgplus.tech"] * 2
+        assert all(code in r.content.decode() for r in posts), "the same code"
+        await _tick(env, 120)
+        assert len(_paid_posts(net)) == 2, "two at most by itself"
+        rows = await _rows(env, cid)
+        assert [(r.channel, r.provider, r.result) for r in rows] == [
+            ("sms", "msgplus", "sent_no_receipt")] * 2
+        _assert_sequential(rows)
+        assert not any(r.url.host == "verifyapi.sms.to" for r in net.seen)
+        assert not await _events(env, cid, "wa_setup_error")
+        assert await _verify(env, cid, code) == "ok", "a late SMS still works"
+
+    async def test_syria_used_up_sms_share_says_wait(self, env, net, monkeypatch):
+        monkeypatch.setattr(settings, "AUTH_OTP_SMS_CAP_PHONE", "3,6")
+        for n in range(3):
+            async with env.factory() as db:
+                try:
+                    await engine.start(db, purpose="signup", phone_e164=SY, channel="whatsapp",
+                                       ip="203.0.113.5", device_id="dev-cycle-000001",
+                                       country="SY")
+                    await db.commit()
+                    said = "ok"
+                except OtpError as exc:
+                    await db.rollback()
+                    said = (exc.code, exc.retry_after is not None)
+            await _tick(env, 320, step=5.0)
+        assert said == ("otp_rate_limited", True)
+        assert len(_paid_posts(net)) == 3
+
+    def test_syria_dry_run(self, net):
+        for purpose in ("signup", "partner_signup", "new_device"):
+            plan = engine.plan_preview(SY, purpose)
+            assert [(s["provider"], s["deadline_s"]) for s in plan if s["action"] == "send"] == [
+                ("msgplus", 30), ("msgplus", 60)]
 
     async def test_tawked_not_configured_whatsapp_cycle_continues(self, env, net, alerts,
                                                                    monkeypatch):
@@ -409,7 +456,8 @@ class TestInvariants:
         ch = await _ch(env, cid)
         assert ch.status in ("failed", "expired")
 
-    async def test_nothing_after_a_late_delivery(self, env, wa):
+    async def test_nothing_after_a_late_delivery(self, env, wa, monkeypatch):
+        monkeypatch.setenv("FYONA_OTP_AUTO_SMS_AFTER_DELIVERED", "0")
         cid = await _start(env)
         await drain(env)
         await _tick(env, WA_DEADLINE)  # WA 1 no receipt → WA 2 in flight

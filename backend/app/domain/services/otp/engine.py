@@ -100,6 +100,14 @@ PLAN_CYCLE = (WA, WA, SMS)
 # Real sends per code (skipped steps do not count).
 MAX_SENDS = 6
 SMS_DEADLINE_SECONDS = 60
+# Syria (owner 25-12): Meta does not deliver business WhatsApp messages to
+# Syrian numbers (6 of 6 rejected on production), so WhatsApp only cost the
+# person 33 s. The SMS goes at once; no handset receipt in 30 s → one more
+# SMS with the SAME code. The provider stays MsgPlus.
+PLAN_SMS_ONLY = (SMS, SMS)
+SMS_ONLY_FIRST_DEADLINE_SECONDS = 30
+SMS_ONLY_FIRST_POLL_AT = (8, 16, 24)
+WA_COUNTRY_BLOCKED = "wa_country_blocked"
 DEVICE_WAIT_SECONDS = 60
 # Reasons a cycle stopped (status "failed"): the user is offered "resend".
 CYCLE_STOP_REASONS = frozenset({"all_steps_failed", "max_sends", "rate_limited",
@@ -266,10 +274,16 @@ def _alert(key: str, title: str, detail: str) -> None:
 
 
 # ── Plan ──
-def plan_channel(purpose: str, pos: int) -> Optional[str]:
+def whatsapp_country_blocked(phone: Optional[str]) -> bool:
+    return bool(phone) and _sms_route(phone) == providers.SYRIA
+
+
+def plan_channel(purpose: str, pos: int, phone: Optional[str] = None) -> Optional[str]:
     """Channel of plan position [pos] (1-based) or None when the plan ends."""
     if pos < 1:
         return None
+    if whatsapp_country_blocked(phone):
+        return PLAN_SMS_ONLY[pos - 1] if pos <= len(PLAN_SMS_ONLY) else None
     if purpose == "new_device":
         return PLAN_CYCLE[(pos - 1) % len(PLAN_CYCLE)]
     return PLAN_FIXED[pos - 1] if pos <= len(PLAN_FIXED) else None
@@ -307,7 +321,7 @@ def plan_preview(phone_e164: str, purpose: str = "signup", *,
     pos = 0
     while len(out) < max_steps:
         pos += 1
-        chan = plan_channel(purpose, pos)
+        chan = plan_channel(purpose, pos, phone_e164)
         if chan is None:
             out.append({"pos": pos, "action": "stop", "reason": "all_steps_failed"})
             break
@@ -331,7 +345,7 @@ def plan_preview(phone_e164: str, purpose: str = "signup", *,
         out.append({"pos": pos, "channel": chan, "provider": getattr(prov, "name", None),
                     "action": "send", "send_no": sends,
                     "deadline_s": settings.AUTH_OTP_DELIVERY_DEADLINE_SECONDS
-                    if chan == WA else SMS_DEADLINE_SECONDS})
+                    if chan == WA else _sms_deadline(getattr(prov, "name", None), pos)})
     return out
 
 
@@ -416,6 +430,15 @@ def _new_delivery(ch: OtpChallenge, channel: str, phone: Optional[str] = None,
     return d
 
 
+def _quick_first_sms(provider: Optional[str], cycle_step: Optional[int]) -> bool:
+    return provider == "msgplus" and cycle_step == 1
+
+
+def _sms_deadline(provider: Optional[str], cycle_step: Optional[int]) -> int:
+    return (SMS_ONLY_FIRST_DEADLINE_SECONDS if _quick_first_sms(provider, cycle_step)
+            else SMS_DEADLINE_SECONDS)
+
+
 def _add_step_row(db: AsyncSession, ch: OtpChallenge, pos: int, channel: str,
                   phone: Optional[str], now: datetime) -> OtpDelivery:
     """The next step's row (caller holds the claim on ch.step_no)."""
@@ -440,7 +463,7 @@ def _first_position(ch: OtpChallenge, phone: Optional[str], *, wa_ok: bool,
     pos = 0
     for _ in range(len(PLAN_FIXED) + 1):
         pos += 1
-        chan = plan_channel(ch.purpose, pos)
+        chan = plan_channel(ch.purpose, pos, phone)
         if chan is None:
             return None
         if (chan == WA and wa_ok) or (chan == SMS and sms_ok):
@@ -454,11 +477,24 @@ async def _wa_usable(db: AsyncSession, phone: Optional[str], country: Optional[s
     p = _concrete(WA, phone)
     if p is None or not phone:
         return False, "not_configured"
+    if whatsapp_country_blocked(phone):
+        return False, WA_COUNTRY_BLOCKED
     if not p.configured():
         return False, getattr(p, "unconfigured_code", "not_configured")
     if not await _budget_ok(db, WA, country, getattr(p, "name", None), now):
         return False, "budget_exceeded"
     return True, None
+
+
+async def _nothing_to_send(db: AsyncSession, who: limits.Who, phone: Optional[str],
+                           now: datetime) -> OtpError:
+    """Why no step can go. Where SMS is the only way, a used-up SMS share is
+    «wait a little», not «the service is unavailable»."""
+    if whatsapp_country_blocked(phone) and _ready(SMS, phone):
+        hit = await limits.paid_room(db, who, now, sms_only=True)
+        if hit is not None:
+            return OtpError("otp_rate_limited", 429, retry_after=hit.retry_after)
+    return OtpError("otp_unavailable", 503)
 
 
 def _note_sms_not_configured(phone: Optional[str]) -> None:
@@ -581,7 +617,7 @@ async def start(
         sms_ok = await _sms_usable(db, who, phone_e164, country, now)
         first = _first_position(_Plan(purpose), phone_e164, wa_ok=wa_ok, sms_ok=sms_ok)
         if first is None:
-            raise OtpError("otp_unavailable", 503)
+            raise await _nothing_to_send(db, who, phone_e164, now)
     await _supersede_older(db, purpose=purpose, phone_h=ph, user_id=user_id,
                            device_id=device_id, now=now)
     ch_id = uuid4()
@@ -609,7 +645,7 @@ async def start(
     else:
         _add_step_row(db, ch, first[0], first[1], phone_e164, now)
     await _event(db, ch.id, "created", channel, purpose)
-    if wa_err:
+    if wa_err and wa_err != WA_COUNTRY_BLOCKED:
         await _event(db, ch.id, "wa_setup_error", WA, wa_err)
     try:
         await db.flush()
@@ -839,7 +875,7 @@ async def resend(db: AsyncSession, ch: OtpChallenge, channel: Optional[str] = No
         first = _first_position(ch, phone, wa_ok=wa_ok,
                                 sms_ok=await _sms_usable(db, _who(ch), phone, ch.country, now))
         if first is None:
-            raise OtpError("otp_unavailable", 503)
+            raise await _nothing_to_send(db, _who(ch), phone, now)
     await _supersede_current(db, ch, now)
     # Fresh code: the previous one dies (single use) and the cycle restarts.
     code = new_code()
@@ -864,7 +900,7 @@ async def resend(db: AsyncSession, ch: OtpChallenge, channel: Optional[str] = No
             raise OtpError("otp_cooldown", 429, retry_after=1)
         _add_step_row(db, ch, first[0], first[1], phone, now)
     await _event(db, ch.id, "resend", channel)
-    if wa_err:
+    if wa_err and wa_err != WA_COUNTRY_BLOCKED:
         await _event(db, ch.id, "wa_setup_error", WA, wa_err)
     await db.flush()
     return ch
@@ -907,7 +943,7 @@ async def _begin_phone_cycle(db: AsyncSession, ch: OtpChallenge, now: datetime,
     ch.context = ctx
     _add_step_row(db, ch, first[0], first[1], phone, now)
     await _event(db, ch.id, reason, WA)
-    if wa_err:
+    if wa_err and wa_err != WA_COUNTRY_BLOCKED:
         await _event(db, ch.id, "wa_setup_error", WA, wa_err)
     return True
 
@@ -1223,7 +1259,7 @@ async def _advance(db: AsyncSession, ch: OtpChallenge, now: datetime) -> bool:
     chan: Optional[str] = None
     while True:
         pos += 1
-        chan = SMS if forced_sms else plan_channel(ch.purpose, pos)
+        chan = SMS if forced_sms else plan_channel(ch.purpose, pos, phone)
         if chan is None:
             _stop(ch, "all_steps_failed")
             break
@@ -1315,7 +1351,7 @@ async def _send_step(db: AsyncSession, ch: OtpChallenge, d: OtpDelivery) -> None
     now = utcnow()
     channel = d.channel
     deadline_s = (settings.AUTH_OTP_DELIVERY_DEADLINE_SECONDS if channel == WA
-                  else SMS_DEADLINE_SECONDS)
+                  else _sms_deadline(d.provider, d.cycle_step))
     claimed = await db.execute(
         update(OtpDelivery).where(OtpDelivery.id == d.id, OtpDelivery.status == "queued")
         .values(status="sending", updated_at=now)
@@ -1453,7 +1489,8 @@ def _next_check(ch: OtpChallenge, d: OtpDelivery, now: datetime) -> Optional[dat
         schedule = WA_EARLY_AT
     else:
         polls = _sms_polls(providers.get(SMS), d.provider_message_id)
-        schedule = SMS_POLL_AT
+        schedule = (SMS_ONLY_FIRST_POLL_AT if _quick_first_sms(d.provider, d.cycle_step)
+                    else SMS_POLL_AT)
     if polls and d.provider_message_id:
         for t in schedule:
             at = sent + timedelta(seconds=t)
@@ -1483,7 +1520,7 @@ async def _read_status(ch: OtpChallenge, d: OtpDelivery) -> Optional[tuple]:
 def _step_deadline(d: OtpDelivery, now: datetime) -> datetime:
     """A step's own deadline from its row (never "already over" by default)."""
     seconds = (settings.AUTH_OTP_DELIVERY_DEADLINE_SECONDS if d.channel == WA
-               else SMS_DEADLINE_SECONDS)
+               else _sms_deadline(d.provider, d.cycle_step))
     return (_aw(d.created_at) or now) + timedelta(seconds=seconds)
 
 

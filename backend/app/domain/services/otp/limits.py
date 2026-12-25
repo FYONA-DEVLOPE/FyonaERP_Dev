@@ -6,7 +6,7 @@ attempts:
 * **Requests**: what the user asks for (a new code, a resend, "send me an
   SMS"). Counted per number, account, device and IP from ``otp_events``
   (``created`` / ``resend`` / ``sms_requested``). The automatic steps of a
-  cycle (WhatsApp → WhatsApp → SMS → WhatsApp) are NOT requests.
+  cycle (WhatsApp → WhatsApp → SMS → WhatsApp; Syria: SMS → SMS) are NOT requests.
 * **Paid messages**: every real provider send (WhatsApp or SMS; skipped
   steps and the free device channel are not counted). Counted from
   ``otp_deliveries``. SMS has its own, lower limits: when only SMS is over,

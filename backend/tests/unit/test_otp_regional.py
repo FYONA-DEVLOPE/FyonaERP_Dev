@@ -206,7 +206,7 @@ class TestCountryFlow:
     fails → the right country's SMS, one code, one paid SMS at most."""
 
     @pytest.mark.parametrize("phone,sms_host", [
-        (SA, "tawked.com"), (SY, "sms.msgplus.tech"), (UK, "api.sms.to")])
+        (SA, "tawked.com"), (UK, "api.sms.to")])
     async def test_whatsapp_failed_goes_to_the_country_sms(self, env, net, phone, sms_host):
         cid = await _start(env, phone=phone)
         await drain(env)
@@ -457,9 +457,9 @@ class TestProviderCodes:
         # A second session (another number) never borrows the first one's code.
         cid1 = await self._wa_sent(env, net=net)
         async with env.factory() as db:
-            ch2 = await engine.start(db, purpose="password_reset", phone_e164=SY,
+            ch2 = await engine.start(db, purpose="password_reset", phone_e164=YE,
                                      ip="203.0.113.10", device_id="dev-regional-2",
-                                     country="SY")
+                                     country="YE")
             await db.commit()
             cid2 = ch2.id
         await drain(env)
@@ -490,7 +490,7 @@ class TestSmsToVerifyWebhook:
                 if r.url.host != "verifyapi.sms.to" and r.method == "POST"]
 
     async def test_failed_whatsapp_sends_the_country_sms_once(self, env, net):
-        cid = await _start(env, phone=SY)
+        cid = await _start(env, phone=UK)
         await drain(env)
         body = {"trackingId": "t1", "status": "FAILED", "channel": "whatsapp"}
         for _ in range(3):  # SMS.to retries: one WhatsApp retry, never three
@@ -503,7 +503,7 @@ class TestSmsToVerifyWebhook:
         await drain(env)
         ch = await _ch(env, cid)
         assert ch.wa_status == "failed" and ch.sms_sent
-        assert [x.url.host for x in self._sms(net)] == ["sms.msgplus.tech"]
+        assert [x.url.host for x in self._sms(net)] == ["api.sms.to"]
         await _two_wa_deadlines(env)
         assert len(self._sms(net)) == 1, "the deadline adds nothing either"
 
@@ -703,6 +703,18 @@ class TestMsgPlus:
         assert await p.fetch_status("mp:77") == ("failed", "msgplus_failed")
         assert str(http.seen[0].url) == "https://sms.msgplus.tech/api/v1/sms/77/status"
 
+    async def test_the_handset_receipt_is_read(self, keys, http):
+        """Production 25-12: the receipt is per number, inside ``details``."""
+        def body(status):
+            return {"success": True, "data": {
+                "status": "done", "success_count": 1, "failed_count": 0,
+                "details": [{"mobile": "963933123456", "status": status}]}}
+        answers = iter([body("sent"), body("delivered")])
+        http.box["handler"] = lambda req: httpx.Response(200, json=next(answers))
+        p = regional.MsgPlusProvider()
+        assert await p.fetch_status("mp:77") == ("sent", None)
+        assert await p.fetch_status("mp:77") == ("delivered", None)
+
 
 # ── Engine: the real fallback / truth rules with these providers ──
 class PollingWhatsApp(FakeProvider):
@@ -864,7 +876,7 @@ class TestEngine:
         assert sms.checked == []
 
     @pytest.mark.parametrize("answer,status,sms_status,result", [
-        (("failed", "msgplus_failed"), "sent", "failed", "failed"),   # → next WhatsApp step
+        (("failed", "msgplus_failed"), "fallback_sms", "accepted", "failed"),  # → the repeat
         (("sent", None), "fallback_sms", "sent", None),               # waits for its deadline
         (("delivered", None), "delivered", "delivered", "delivered"),
     ])
@@ -873,38 +885,40 @@ class TestEngine:
         from app.domain.entities.auth2_entities import OtpDelivery
         sms = PolledSms()
         providers.register(sms)
-        env.wa.results = [SendResult(ok=False, error_code="131026", permanent=True)] * 2
         cid = await _start(env, phone=SY)
         await drain(env)
         ch = await _ch(env, cid)
+        assert env.wa.sent == [], "WhatsApp never reaches a Syrian number"
         assert ch.sms_message_id == "mp:5" and ch.next_action_at is not None
         sms_row = ch.current_delivery_id
-        env.clock.advance(engine.SMS_POLL_SECONDS + 1)
+        first, second = engine.SMS_ONLY_FIRST_POLL_AT[:2]
+        env.clock.advance(first + 1)
         await drain(env)
         assert (await _ch(env, cid)).sms_status == "accepted"  # still pending
         sms.answer = answer
-        env.clock.advance(engine.SMS_POLL_AT[1] - engine.SMS_POLL_AT[0])  # next read (backoff)
+        env.clock.advance(second - first)  # next read
         await drain(env)
         ch = await _ch(env, cid)
         assert (ch.status, ch.sms_status) == (status, sms_status)
         async with env.factory() as db:
             assert (await db.get(OtpDelivery, sms_row)).result == result
-        assert len(sms.sent) == 1
+        # Failed → the one repeat goes at once; otherwise nothing more yet.
+        assert len(sms.sent) == (2 if result == "failed" else 1)
 
     async def test_polling_stops_at_the_sms_deadline(self, env, no_meta_receipts):
         sms = PolledSms()
         providers.register(sms)
-        env.wa.results = [SendResult(ok=False, error_code="131026", permanent=True)] * 3
         cid = await _start(env, phone=SY)
         await drain(env)
         sms_row = (await _ch(env, cid)).current_delivery_id
-        for _ in range(10):
-            env.clock.advance(engine.SMS_POLL_SECONDS + 1)
+        for _ in range(140):
+            env.clock.advance(1)
             await drain(env)
         ch = await _ch(env, cid)
         assert ch.sms_status == "accepted" and ch.next_action_at is None
-        # Backoff: a handful of reads per message (10 s, 30 s, deadline), never one per tick.
-        assert sms.reads == len(engine.SMS_POLL_AT) + 1
+        # A handful of reads per message, never one per tick.
+        assert sms.reads == (len(engine.SMS_ONLY_FIRST_POLL_AT) + 1) + (len(engine.SMS_POLL_AT) + 1)
+        assert len(sms.sent) == 2 and env.wa.sent == []
         async with env.factory() as db:
             from app.domain.entities.auth2_entities import OtpDelivery
             d = await db.get(OtpDelivery, sms_row)
@@ -1088,9 +1102,9 @@ class TestDeliveryFollowUp:
         await drain(env)
         await _two_wa_deadlines(env)
         ch = await _ch(env, cid)
-        assert ch.sms_status == "failed" and ch.channel == "whatsapp"  # last WA step
+        assert ch.sms_status == "failed" and ch.channel == "sms"
         hosts = {x.url.host for x in net.http.seen if x.method == "POST"}
-        assert hosts <= {"verifyapi.sms.to", "sms.msgplus.tech"}
+        assert hosts == {"sms.msgplus.tech"}
 
 
 class TestEarlyWhatsAppFailure:
