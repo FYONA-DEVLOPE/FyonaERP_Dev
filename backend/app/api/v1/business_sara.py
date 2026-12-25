@@ -22,6 +22,8 @@ from app.domain.entities.auth_entities import User
 from app.domain.entities.merchant_entities import SharedAuditLog
 from app.domain.models.m5_models import AIQuery
 from app.domain.services.branch_service import decode_scope_token
+from app.domain.services import hijri, sara_forms, system_now
+from app.domain.services.sara_analytics import load_user_timezone_name
 from app.domain.services.sara_model import client, options
 from app.domain.services.sara_subscriptions import load_context, subscription_reply, cross_section_reply, policy
 from app.domain.services.sara_presentation import currency_catalog, currency_name, present, conversation_policy, preview_fields, mark_rich
@@ -274,11 +276,12 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
                'حركة منتج /inventory/product/movements?id=<id>، تصنيف /inventory/category?id=<id>. '
                'تعديل بيانات المنتج نفسها (الاسم، السعر، الحد الأدنى min_stock، الباركود، التصنيف...) '
                'متاح عبر PUT /products/{product_id} بعد قراءة المنتج؛ والباركود والوحدات والأسعار لها مساراتها.')
+    prompt += '\n' + system_now.MOVE_DATA_RULE[language if language in ('ar', 'en') else 'ar']
     prompt += '\n' + conversation_policy(language)
     prompt += policy(subscription_context)
-    from app.domain.services import system_now, sara_forms
     prompt += await system_now.user_maintenance_rule(db, 'business', language)
     prompt += sara_forms.prompt('business', language)
+    prompt += hijri.today_line(await load_user_timezone_name(db, UUID(identity['uid'])), 'en' if language == 'en' else 'ar')
     prompt += '\nالعملات الكاملة المتاحة للتخصيص: ' + ', '.join(currency_catalog())
     prompt += ('\nأدوات أساسية: get_currency_catalog لقراءة الكتالوج والتفعيل، get_exchange_rate لجلب السعر تلقائيًا. '
         'لتخصيص العملات استخدمي PUT /business/project-settings مع enabled_currencies دون تغيير غير المطلوب. '

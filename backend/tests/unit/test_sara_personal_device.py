@@ -75,7 +75,7 @@ def _model(monkeypatch, *replies):
         return SimpleNamespace(choices=[SimpleNamespace(message=message)])
     monkeypatch.setattr(sara_model, 'client', lambda: SimpleNamespace(
         chat=SimpleNamespace(completions=SimpleNamespace(create=create))))
-    monkeypatch.setattr(sara_model, 'options', lambda q: {})
+    monkeypatch.setattr(sara_model, 'options', lambda q, messages=None: {})
     monkeypatch.setattr(settings, 'DEEPSEEK_API_KEY', 'test-key', raising=False)
     return seen
 

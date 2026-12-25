@@ -2844,6 +2844,11 @@ class SaraAgentService:
             system_prompt += policy(subscription_context)
             from app.domain.services import system_now
             system_prompt += await system_now.user_maintenance_rule(self._db, 'personal', 'en' if is_en else 'ar')
+            from app.domain.services import hijri
+            from app.domain.services.sara_analytics import load_user_timezone_name as _tz_of
+            system_prompt += hijri.today_line(await _tz_of(self._db, self._user_id), 'en' if is_en else 'ar')
+            system_prompt += ('\nExporting personal data as a file: the Backup page, button "Export data". Personal has no import.'
+                              if is_en else '\nتصدير بيانات القسم الشخصي في ملف: صفحة «النسخ الاحتياطي» ثم زر «تصدير البيانات». لا يوجد استيراد في القسم الشخصي.')
             from app.domain.services import sara_forms
             system_prompt += sara_forms.prompt('personal', 'en' if is_en else 'ar')
             system_prompt += '\nأنت في القسم الشخصي فقط. ارفضي بيانات الأعمال أو المخزون أو الفروع واطلبي الانتقال لقسم الأعمال. لا تقولي تم التنفيذ إلا بعد نتيجة تنفيذ ناجحة. ردود قصيرة مفيدة بفقرات متباعدة ولهجة سهلة.'

@@ -202,7 +202,7 @@ def test_an_answer_to_her_question_is_read_with_thought():
              {'role': 'assistant', 'content': 'ما اسم البنك؟'}, {'role': 'user', 'content': 'جيب'}]
     assert sara_model.options('جيب', asked)['extra_body']['thinking']['type'] == 'enabled'
     # a later round of the same turn (her tool call has no text) keeps thinking
-    later = asked + [{'role': 'assistant', 'content': None, 'tool_calls': [{}]}, {'role': 'tool', 'content': '{}'}]
+    later = asked + [{'role': 'assistant', 'content': None, 'reasoning_content': 'r', 'tool_calls': [{}]}, {'role': 'tool', 'content': '{}'}]
     assert sara_model.options('جيب', later)['extra_body']['thinking']['type'] == 'enabled'
     assert sara_model.options('رصيد 20000', [])['extra_body']['thinking']['type'] == 'enabled'
     assert sara_model.options('مرحبا', [{'role': 'user', 'content': 'مرحبا'}])['extra_body']['thinking']['type'] == 'disabled'

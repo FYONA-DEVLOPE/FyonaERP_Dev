@@ -127,10 +127,70 @@ def test_the_reminder_goes_by_his_own_clock():
     assert sara.due_slot(p, at(5, 0)) is None and sara.due_slot(p, at(7, 3)) == ("2026-12-23:8", 8)
     p.tz_offset_min = 5000                                             # nonsense is ignored
     assert sara.offset_of(p) == 180
-    t, b = sara.rush_text(p, 8, 3, 2)
-    assert "أحمد" in t + b and "«طلبات التفعيل»" in b and "2" in b
-    assert all("{" not in x for pool in (sara.MORNING, sara.AFTERNOON) for i in range(len(pool))
-               for x in sara.rush_text(p, 8 if pool is sara.MORNING else 14, i, 0))
+
+
+def _facts(**over):
+    f = {"name": "أحمد علي", "days_since_approval": 40, "has_location": True, "can_request_payout": False,
+         "rates": {"mobile": "10", "desktop": "20"}, "areas": ["التحرير", "حدة"], "region": "صنعاء",
+         "operations": {"approved": 4, "pending_review": 1, "rejected": 0, "refunded": 0, "approved_mobile": 4,
+                        "approved_desktop": 0, "last_7_days": 1, "days_since_last": 5},
+         "leads": {"new": 0, "in_progress": 0, "done": 1, "failed": 0, "passed_to_others": 0},
+         "team": {"size": 2, "to_next": 3, "next_level": 5}}
+    for k, v in over.items():
+        f[k] = {**f[k], **v} if isinstance(v, dict) else v
+    return f
+
+
+def test_the_reminders_are_many_and_his_own():
+    from datetime import date, timedelta
+    from app.domain.services.partners import rush
+    day, seen, titles = date(2027, 1, 3), [], set()
+    for i in range(365):                                               # one marketer, a whole year
+        d = day + timedelta(days=i)
+        for hour in (8, 14):
+            t, b = rush.compose(_facts(), "me", hour, d, frozenset(seen[-80:]))
+            assert "{" not in t + b and len(b) <= 260 and len(t) <= 48, b
+            assert rush.is_eid(d) or b not in seen[-80:]
+            seen.append(b)
+            titles.add(t)
+    assert len(set(seen)) >= 500 and len(titles) >= 20
+    assert sum("أصحاب" in b or "صديق" in b or "أهلك" in b or "معارف" in b for b in seen) >= 25     # not only shops
+    assert sum("«حدة»" in b or "«التحرير»" in b for b in seen) >= 25                                  # his own areas
+    assert rush.count_words("لك 5 يوم و1 عملية و2 طلب و12 أيام") == "لك 5 أيام وعملية واحدة وطلبين و12 يوم"
+    # What waits for him comes before anything else.
+    for i in range(10):
+        assert "طلب" in rush.compose(_facts(leads={"new": 2}), "me", 8, day + timedelta(days=i))[1]
+    # Two marketers on one day read different words.
+    assert len({rush.compose(_facts(), f"p{i}", 14, date(2027, 1, 5))[1] for i in range(40)}) >= 25
+
+
+def test_the_days_and_the_feasts():
+    from datetime import date
+    from app.domain.services import hijri
+    from app.domain.services.partners import rush
+    assert hijri.of(date(2026, 12, 25)) == (1448, 7, 16) and hijri.of(date(2027, 2, 8)) == (1448, 9, 1)
+    assert hijri.of(date(2026, 6, 15)) is None
+    assert hijri.occasion(date(2027, 3, 9)) == "eid" == hijri.occasion(date(2027, 5, 16))
+    assert "رجب" in hijri.describe(date(2026, 12, 25)) and "الجمعة" in hijri.describe(date(2026, 12, 25))
+    assert "عيد" in rush.compose(_facts(), "x", 8, date(2027, 3, 9))[0] or "العايدين" in rush.compose(_facts(), "x", 8, date(2027, 3, 9))[0]
+    assert "مع" in rush.compose(_facts(), "x", 8, date(2027, 1, 8))[1] and rush.day_key(date(2027, 1, 8)) == "friday"
+    named = {hijri.occasion(date.fromordinal(o)) for o in range(date(2026, 7, 1).toordinal(), date(2042, 1, 1).toordinal())}
+    assert named - {None, "eid"} <= set(rush.DAY)
+
+
+def test_what_the_model_writes_is_checked():
+    from datetime import date
+    from app.domain.services.partners import rush
+    mine = json.dumps(rush.brief(_facts(), 14, date(2027, 1, 5)), ensure_ascii=False)
+    assert "أحمد" not in mine                                             # never his name
+    w = lambda body, title="فكرة لليوم": rush.checked(json.dumps({"title": title, "body": body}), mine, frozenset())  # noqa: E731
+    good = "لك 5 أيام بدون عملية. كلّم اليوم صاحبك اللي فتح محل جديد وخذ منه موعد."
+    assert w(good) == ("فكرة لليوم", good)
+    assert w("بتكسب 900 دولار هالأسبوع لو زرت محلات كثيرة اليوم.") is None      # a figure of its own
+    assert w("ادخل على https://x.y وشوف الشرح الكامل هناك يا بطل") is None
+    assert w("Go and visit five shops today my friend, good luck") is None
+    assert w("قصير") is None and rush.checked("مو JSON", mine, frozenset()) is None
+    assert rush.checked(json.dumps({"title": "فكرة لليوم", "body": good}), mine, frozenset({good})) is None
 
 
 async def test_sara_reads_only_her_own_marketer(pg):  # noqa: F811
@@ -194,15 +254,29 @@ async def test_the_two_reminders_are_sent_once_each(pg):  # noqa: F811
         waiting = await _partner(s, approved=False)
         await s.flush()
         morning = datetime(2026, 12, 23, 5, 2, tzinfo=timezone.utc)
-        assert await sara.rush_tick(s, morning) == 1
-        assert await sara.rush_tick(s, morning.replace(minute=9)) == 0
-        assert await sara.rush_tick(s, datetime(2026, 12, 23, 8, 0, tzinfo=timezone.utc)) == 0
-        assert await sara.rush_tick(s, datetime(2026, 12, 23, 11, 1, tzinfo=timezone.utc)) == 1
-        assert await sara.rush_tick(s, datetime(2026, 12, 24, 5, 1, tzinfo=timezone.utc)) == 1
+        told = []
+
+        async def write(f, hour, day, seen, last):
+            told.append((hour, day.isoformat(), len(last)))
+            return "من سارة", "هذي رسالة كتبتها لك على وضعك اليوم."
+        assert await sara.rush_tick(s, morning, write=write) == 1
+        assert await sara.rush_tick(s, morning.replace(minute=9), write=write) == 0
+        assert await sara.rush_tick(s, datetime(2026, 12, 23, 8, 0, tzinfo=timezone.utc), write=write) == 0
+        assert await sara.rush_tick(s, datetime(2026, 12, 23, 11, 1, tzinfo=timezone.utc), write=write) == 1
+        assert await sara.rush_tick(s, datetime(2026, 12, 24, 5, 1, tzinfo=timezone.utc), write=write) == 1
         rows = (await s.execute(select(PartnerNotification).where(
             PartnerNotification.kind == "sara_rush").order_by(PartnerNotification.created_at))).scalars().all()
         assert [r.partner_id for r in rows] == [p.id] * 3                 # never the one still waiting
         assert waiting.rush_sent is None
+        # The model writes the afternoon only; the morning is composed from his facts.
+        assert told == [(14, "2026-12-23", 1)] and rows[1].title == "من سارة"
+        assert len({r.body for r in rows}) == 3
+        # Friday afternoon is left to him; a model that fails or hangs never stops the reminder.
+        assert await sara.rush_tick(s, datetime(2026, 12, 25, 11, 1, tzinfo=timezone.utc), write=write) == 0
+
+        async def broken(*_):
+            raise RuntimeError("down")
+        assert await sara.rush_tick(s, datetime(2026, 12, 26, 11, 1, tzinfo=timezone.utc), write=broken) == 1
         assert json.loads(rows[0].data)["open"] == "sara" and json.loads(rows[1].data)["slot"] == "14"
 
 

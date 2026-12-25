@@ -6,6 +6,7 @@ import '../../../../core/localization/app_localizations.dart';
 import '../../../../core/services/currency/currency_engine.dart';
 import '../../../../core/utils/currency_formatter.dart';
 import '../../../../shared/providers/current_user_provider.dart';
+import '../../../auth/di/auth_providers.dart';
 import '../../../../shared/services/notification_service.dart';
 import '../../presentation/providers/personal_providers.dart';
 import 'sara_daily_planner.dart';
@@ -14,6 +15,7 @@ import 'sara_insight_engine.dart';
 import 'sara_notice_composer.dart';
 import 'sara_smart_scheduler.dart';
 import 'sara_smart_settings.dart';
+import 'sara_voice.dart';
 
 // ─────────────────────────────────────────────────────────────
 // SaraSmartCoordinator — silent background glue (never a screen).
@@ -118,6 +120,15 @@ class SaraSmartCoordinator {
   String _tr(String key, [Map<String, dynamic>? params]) =>
       AppLocalizations.t(key, params);
 
+  /// Her words for this user; the first name is used now and then.
+  SaraVoice _voice(String uid) {
+    var name = '';
+    try {
+      name = (_ref.read(authProvider).user?.fullName ?? '').trim().split(RegExp(r'\s+')).first;
+    } catch (_) {/* no session yet: she speaks without a name */}
+    return SaraVoice(lang: AppLocalizations.currentLanguage, uid: uid, name: name.length <= 14 ? name : '');
+  }
+
   String _money(double amount, String currency) =>
       formatAmountProse(amount, currency);
 
@@ -194,6 +205,7 @@ class SaraSmartCoordinator {
       lastFiredAtMs: lastFiredAt,
       timeChangedAtMs: settings.timeChangedAtMs,
       tr: _tr,
+      voice: _voice(_seenUid ?? ''),
     );
     await SaraSmartScheduler.apply(slots, keepPlanned: !force);
   }
@@ -248,6 +260,7 @@ class SaraSmartCoordinator {
       cooldown: cooldown,
       tr: _tr,
       money: _money,
+      voice: _voice(uid),
     );
     await SaraSmartScheduler.apply(slots);
     cooldown = SaraDailyPlanner.reserve(cooldown, slots,
@@ -351,7 +364,7 @@ class SaraSmartCoordinator {
     final notice = SaraNoticeComposer.instant(
       alert,
       baseCurrency: input.baseCurrency,
-      tr: _tr,
+      tr: _voice(_seenUid ?? '').speak(now, _tr),
       money: _money,
     );
     final shown = await SaraSmartScheduler.showNow(notice, alert.key);

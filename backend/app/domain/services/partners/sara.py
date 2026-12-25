@@ -10,6 +10,7 @@ each marketer's own clock.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from datetime import datetime, timedelta, timezone
@@ -20,9 +21,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_logger
-from app.domain.entities.partner_entities import Partner, PartnerLead, PartnerLeadEvent, PartnerReferral
-from app.domain.services.partners import config, core, notify
-from app.domain.services import system_now, tutorials
+from app.domain.entities.partner_entities import (Partner, PartnerArea, PartnerLead, PartnerLeadEvent,
+                                                   PartnerNotification, PartnerReferral)
+from app.domain.services.partners import config, core, notify, rush
+from app.domain.services import hijri, system_now, tutorials
 
 logger = get_logger("partners_sara")
 
@@ -301,6 +303,7 @@ async def facts(db: AsyncSession, p: Partner) -> dict:
         "min_payout_usd": str(bal.get("min_payout_usd") or cfg["min_payout_usd"]),
         "can_request_payout": bool(bal.get("can_request_payout")),
         "has_location": bool(p.geo_country),
+        "today": hijri.describe((now + timedelta(minutes=offset_of(p))).date()),
         # «الشروحات التعليمية» shows in his app only once there is something to watch.
         "has_tutorials": await tutorials.any_for(db, "partners"),
         # The system as it is this minute: plans, prices, discounts, the
@@ -420,13 +423,16 @@ STYLE = STYLE.replace("@@SCREENS@@", "، ".join(f"{k} ({v['title']})" for k, v i
 
 
 def system_prompt(f: dict, knowledge: str) -> str:
-    mine = json.dumps({k: v for k, v in f.items() if k not in ("notes", "has_tutorials", "system")}, ensure_ascii=False)
+    today = f.get("today")
+    mine = json.dumps({k: v for k, v in f.items() if k not in ("notes", "has_tutorials", "system", "today")}, ensure_ascii=False)
     labels = LABELS if f.get("has_tutorials") else LABELS.replace("«الشروحات التعليمية»، ", "")
     parts = [STYLE, SYSTEM, system_now.catalog_text()]
     live = f.get("system")
     if live:
         parts += [system_now.plans_text(live), system_now.maintenance_text(live)]
     parts += [RULES, labels, "بيانات هذا المسوق فقط (JSON):\n" + mine]
+    if today:
+        parts.append("اليوم عند المسوق: " + today + ". ابني نصيحتك على اليوم والموسم والمناسبة إذا كان ذلك يفيده.")
     if f.get("notes"):
         parts.append("ملاحظات الإدارة (حقائق معتمدة؛ وإن ذُكر فيها سعر يخالف «الباقات والأسعار الآن» فالصحيح هو «الباقات والأسعار الآن»):\n" + f["notes"])
     if knowledge:
@@ -511,26 +517,6 @@ COUNTRY_OFFSET = {"YE": 180, "SA": 180, "SY": 180, "IQ": 180, "KW": 180, "QA": 1
                   "PS": 120, "LB": 120, "EG": 120, "LY": 120, "SD": 120, "AE": 240, "OM": 240,
                   "TN": 60, "DZ": 60, "MA": 60, "TR": 180}
 
-MORNING = (
-    ("صباح الرزق يا {name} ☀️", "الساعة ٨ والمحلات تفتح دحين — انطلق وابدأ بأول تاجر."),
-    ("يلا يا {name} وقت التسويق", "التاجر الصبح رايق ويسمعك. زور ٥ محلات قبل الظهر."),
-    ("قم يا بطل، الرزق يشتي حركة", "أول زيارة أصعب وحدة، وبعدها تمشي لحالها. توكل على الله."),
-    ("صباح الهمة يا {name}", "خذ جوالك وكودك وانزل السوق، اليوم يومك."),
-    ("السوق فتح يا {name}", "كل تاجر تزوره اليوم ممكن يكون عمولة بكرة. لا تأجّل."),
-    ("ابدأ يومك صح", "حدّد ٣ محلات قريبة منك وامشِ عليها وحدة وحدة."),
-    ("يا {name} الصباح للشطّار", "اللي ينزل بدري يلقى التاجر فاضي. يلا تحرّك."),
-)
-AFTERNOON = (
-    ("الساعة ٢ يا {name} — الجولة الثانية", "بعد الظهر التاجر مرتاح، ارجع للي قال لك «بفكر» وخلّص معه."),
-    ("وقت الذروة الثاني دحين", "لا تخلّي اليوم يروح، باقي معك وقت لتاجرين على الأقل."),
-    ("يلا يا {name} كمّل شغلك", "اللي زرتهم الصبح وما اشتركوا، مرّ عليهم مرة ثانية."),
-    ("العصر وقت الصفقات", "التاجر دحين يحسب مبيعاته — وقت مناسب تريه كيف النظام يرتب له حسابه."),
-    ("لا توقف يا بطل", "زيارة وحدة زيادة اليوم تفرق في رصيدك آخر الشهر."),
-    ("الجولة الثانية يا {name}", "ابدأ بأقرب محل لك دحين، وخلّي كودك جاهز."),
-    ("باقي في اليوم رزق", "انزل ساعتين بعد الظهر وشوف الفرق بنفسك."),
-)
-
-
 def offset_of(p: Partner) -> int:
     v = getattr(p, "tz_offset_min", None)
     if v is not None and -720 <= int(v) <= 840:
@@ -548,28 +534,53 @@ def due_slot(p: Partner, now_utc: datetime) -> Optional[tuple[str, int]]:
     return None
 
 
-def rush_text(p: Partner, hour: int, day: int, new_leads: int) -> tuple[str, str]:
-    pool = MORNING if hour == 8 else AFTERNOON
-    title, body = pool[day % len(pool)]
-    first = (p.full_name or "").split()[0] if (p.full_name or "").strip() else "بطل"
-    if new_leads:
-        body = f"معك {new_leads} طلب تفعيل جديد ينتظرك في «طلبات التفعيل» — ابدأ به. " + body
-    return title.format(name=first), body.format(name=first)
+async def rush_facts(db: AsyncSession, p: Partner) -> dict:
+    """His own facts and where and when he works, for the reminder."""
+    f = await facts(db, p)
+    f["areas"] = list((await db.execute(select(PartnerArea.name_ar).where(
+        PartnerArea.partner_id == p.id).order_by(PartnerArea.name_ar).limit(12))).scalars().all())
+    f["region"] = p.geo_region_ar
+    # The part of the day most of his operations come in (five at least).
+    hours = [(t + timedelta(minutes=offset_of(p))).hour for t in (await db.execute(select(PartnerReferral.created_at).where(
+        PartnerReferral.partner_id == p.id).order_by(PartnerReferral.created_at.desc()).limit(40))).scalars().all()]
+    if len(hours) >= 5:
+        early = sum(5 <= h < 13 for h in hours) / len(hours)
+        f["best_time"] = "morning_man" if early >= .65 else "evening_man" if early <= .35 else None
+    return f
 
 
-async def rush_tick(db: AsyncSession, now_utc: Optional[datetime] = None) -> int:
+# The model writes the afternoon's message for this many marketers a minute;
+# the call that carries the reminders is never held longer than this.
+MODEL_AT_ONCE = 12
+MODEL_SECONDS = 12
+
+
+async def rush_tick(db: AsyncSession, now_utc: Optional[datetime] = None, *, write=rush.written) -> int:
     """Send the reminders that became due. Called every minute; each one goes once."""
     now_utc = now_utc or datetime.now(timezone.utc)
     rows = (await db.execute(select(Partner).where(Partner.status == "approved"))).scalars().all()
     due = [(p, d) for p in rows if (d := due_slot(p, now_utc))]
     if not due:
         return 0
-    new = dict((await db.execute(select(PartnerLead.partner_id, func.count()).where(
-        PartnerLead.status == "new", PartnerLead.partner_id.in_([p.id for p, _ in due]))
-        .group_by(PartnerLead.partner_id))).all())
+    ready = []
     for p, (stamp, hour) in due:
         p.rush_sent = stamp
-        local = now_utc + timedelta(minutes=offset_of(p))
-        title, body = rush_text(p, hour, local.toordinal(), int(new.get(p.id, 0)))
-        await notify.add(db, p, "sara_rush", ar=(title, body), data={"open": "sara", "slot": str(hour)})
-    return len(due)
+        day = (now_utc + timedelta(minutes=offset_of(p))).date()
+        if hour != 8 and (rush.is_eid(day) or day.weekday() == 4):
+            continue                                   # Eid and Friday afternoons are his own
+        last = list((await db.execute(select(PartnerNotification.body).where(
+            PartnerNotification.partner_id == p.id, PartnerNotification.kind == "sara_rush")
+            .order_by(PartnerNotification.created_at.desc()).limit(80))).scalars().all())
+        ready.append((p, hour, day, await rush_facts(db, p), last))
+    texts: dict = {}
+    asked = [r for r in ready if r[1] != 8 and not r[3]["leads"]["new"]][:MODEL_AT_ONCE]
+    if asked:
+        jobs = {asyncio.ensure_future(write(f, hour, day, frozenset(last), last)): p.id for p, hour, day, f, last in asked}
+        done, late = await asyncio.wait(jobs, timeout=MODEL_SECONDS)
+        for t in late:
+            t.cancel()
+        texts = {jobs[t]: t.result() for t in done if not t.exception()}
+    for p, hour, day, f, last in ready:
+        text = texts.get(p.id) or rush.compose(f, str(p.id), hour, day, frozenset(last))
+        await notify.add(db, p, "sara_rush", ar=text, data={"open": "sara", "slot": str(hour)})
+    return len(ready)

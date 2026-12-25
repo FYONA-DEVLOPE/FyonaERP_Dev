@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 
+import 'sara_habits.dart';
 import 'sara_insight_engine.dart';
 import 'sara_notice_composer.dart';
+import 'sara_voice.dart';
 
 // ─────────────────────────────────────────────────────────────
 // SaraDailyPlanner — pure scheduling decisions for the daily digest.
@@ -84,6 +86,8 @@ class SaraDailyPlanner {
     if (key.startsWith('debt:late')) return 7;
     if (key.startsWith('goal:due')) return 5;
     if (key.startsWith('enc:')) return 5;
+    if (key.startsWith('occ:')) return 40;
+    if (key.startsWith('hab:')) return SaraHabits.cooldown(key);
     return cooldownDays;
   }
 
@@ -108,7 +112,11 @@ class SaraDailyPlanner {
     int days = daysAhead,
     int? lastFiredAtMs,
     int? timeChangedAtMs,
+    SaraVoice? voice,
   }) {
+    // What the days planned before this one already say, so a week planned
+    // ahead never repeats itself.
+    final said = <String>{};
     return _slots(
       now: now,
       minutesOfDay: minutesOfDay,
@@ -118,21 +126,46 @@ class SaraDailyPlanner {
       days: days,
       notice: (fireAt, key, first) {
         try {
-          final analysis = SaraInsightEngine.analyze(input.atTime(fireAt));
-          return SaraNoticeComposer.digest(
-                analysis,
-                firstSlot: first,
-                allowed: (k) => cooldownAllows(cooldown, k, key),
-                tr: tr,
-                money: money,
-              ) ??
-              checkIn(tr);
+          final at = input.atTime(fireAt);
+          final analysis = SaraInsightEngine.analyze(at);
+          bool allowed(String k) => !said.contains(k) && cooldownAllows(cooldown, k, key);
+          final spoken = voice?.speak(fireAt, tr) ?? tr;
+          SaraNotice? n = SaraNoticeComposer.digest(
+            analysis,
+            firstSlot: first,
+            allowed: allowed,
+            tr: spoken,
+            money: money,
+          );
+          if (voice != null) n = _friend(n, voice, at, allowed, money, first) ?? n;
+          n ??= checkIn(spoken);
+          if (n.cooldownKey != null) said.add(n.cooldownKey!);
+          return n;
         } catch (_) {
           // Unexpected data must never cost the user their notification.
           return checkIn(tr);
         }
       },
     );
+  }
+
+  /// Money that needs him now always speaks first; a feast or a season comes
+  /// before the everyday plan; what she noticed and the day itself take the
+  /// place of the same «write your day» reminder, which keeps one day in
+  /// three (owner 25-12b).
+  static const _urgent = {'bill', 'debt', 'budget', 'projection', 'goalDue', 'spendHigh', 'payday', 'collect'};
+  static SaraNotice? _friend(SaraNotice? n, SaraVoice voice, SaraInsightInput at, bool Function(String) allowed,
+      SaraMoney money, bool first) {
+    if (n != null && _urgent.contains(n.kind)) return null;
+    final occasion = voice.occasion(at.now, allowed);
+    if (occasion != null) return occasion;
+    // A habit is read from fresh data only: days planned ahead may be stale.
+    final habit = first ? voice.habit(at, allowed, money) : null;
+    if (habit != null) return habit;
+    // The saving plan every other day, so it stays worth reading.
+    if (n != null && n.kind != 'log' && !(n.kind == 'plan' && at.now.day.isOdd)) return null;
+    if (n?.kind == 'plan') return voice.ordinary(at.now);
+    return (at.now.day + at.now.month) % 3 == 0 && n != null ? null : voice.ordinary(at.now);
   }
 
   /// The chosen time with a calm check-in each day — used when the
@@ -146,6 +179,7 @@ class SaraDailyPlanner {
     int days = daysAhead,
     int? lastFiredAtMs,
     int? timeChangedAtMs,
+    SaraVoice? voice,
   }) =>
       _slots(
         now: now,
@@ -154,7 +188,7 @@ class SaraDailyPlanner {
         lastFiredAtMs: lastFiredAtMs,
         timeChangedAtMs: timeChangedAtMs,
         days: days,
-        notice: (_, _, _) => checkIn(tr),
+        notice: (at, _, _) => voice == null ? checkIn(tr) : (voice.occasion(at, (_) => true) ?? voice.ordinary(at)),
       );
 
   static List<SaraSlot> _slots({

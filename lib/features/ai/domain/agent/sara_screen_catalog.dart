@@ -183,12 +183,12 @@ class SaraScreenCatalog {
     {
       'route': '/business/backup',
       'title': 'النسخ الاحتياطي للأعمال',
-      'summary': 'نسخة احتياطية مشفرة لبيانات الفرع.',
+      'summary': 'نسخة احتياطية مشفرة لبيانات الفرع، وفيها زر «تصدير البيانات» لإخراج البيانات من النظام في ملف.',
     },
     {
       'route': '/data-import/smart-import',
       'title': 'الاستيراد الذكي',
-      'summary': 'إدخال العملاء والموردين والمنتجات وأرصدتهم من ملف، مع مراجعة كل صف قبل الحفظ.',
+      'summary': 'إدخال البيانات إلى النظام من ملف (ليس للتصدير): العملاء والموردون والمنتجات وأرصدتهم، مع مراجعة كل صف قبل الحفظ.',
     },
     {
       'route': '/personal/debts?debtId=',
@@ -337,12 +337,12 @@ class SaraScreenCatalog {
     {
       'route': '/business/backup',
       'title': 'Business backup',
-      'summary': 'An encrypted backup of the branch data.',
+      'summary': 'An encrypted backup of the branch data, and the “Export data” button that takes data out as a file.',
     },
     {
       'route': '/data-import/smart-import',
       'title': 'Smart import',
-      'summary': 'Bring customers, suppliers, products and their balances in from a file, reviewing every row first.',
+      'summary': 'Brings data INTO the system from a file (never an export): customers, suppliers, products and balances, reviewing every row first.',
     },
     {
       'route': '/personal/debts?debtId=',
