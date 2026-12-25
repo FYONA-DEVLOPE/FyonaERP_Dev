@@ -1,6 +1,13 @@
 import '../../../gold/gold_feature.dart';
 import '../../../workspace/domain/workspace_features.dart';
 import '../../../../core/help/help_content.dart';
+import '../../../../core/router/route_names.dart';
+
+/// Where today's app keeps what the first app gave a page of its own.
+const saraCurrenciesRoute = '${RouteNames.profile}?open=currencies';
+const saraRecurringRoute = '${RouteNames.personalTransactions}?tab=recurring';
+const saraTransferRoute = '${RouteNames.personalBanks}?transfer=1';
+const saraCategoriesRoute = '${RouteNames.personalReportsView}?kind=categories';
 
 /// Live screen catalog streamed to Sara with every query: every route the
 /// installed app ships, with a bilingual title + summary. This is what lets
@@ -9,31 +16,46 @@ import '../../../../core/help/help_content.dart';
 class SaraScreenCatalog {
   SaraScreenCatalog._();
 
-  static List<Map<String, String>> entries({required bool arabic}) {
+  static List<Map<String, String>> entries({required bool arabic, bool business = false}) {
     final out = <Map<String, String>>[];
     final seen = <String>{};
-    for (final entry in HelpContent.catalog(arabic: arabic)) {
-      final route = entry['route'] ?? '';
-      // A help topic for a screen this app no longer has is never offered
-      // as a button: it opens its replacement, or is left out.
-      if (_removed.contains(route)) continue;
-      final live = _replaced[route] ?? route;
+    void add(Map<String, String> entry, String route) {
+      final live = liveRoute(route, business: business);
       // A feature the merchant hid is never offered (owner, 01-12).
-      if (WorkspaceVisibility.hiddenFeatureOf(live) != null) continue;
+      if (WorkspaceVisibility.hiddenFeatureOf(live) != null) return;
       if (seen.add(live)) out.add({...entry, 'route': live});
     }
+
+    final help = HelpContent.catalog(arabic: arabic);
+    // Only today's screens, under their own names: an old name's text explains
+    // the old page. Naming one still finds its replacement (routeForTitle).
+    for (final entry in help) {
+      final route = entry['route'] ?? '';
+      if (!isRetired(route) && !_replaced.containsKey(route)) add(entry, route);
+    }
     for (final extra in (arabic ? _extrasAr : _extrasEn)) {
-      if (WorkspaceVisibility.hiddenFeatureOf(extra['route']!) != null) continue;
-      if (seen.add(extra['route']!)) out.add(extra);
+      add(extra, extra['route']!);
     }
     return out;
   }
 
-  /// The live screen for a route Sara may still name from an older catalog.
-  static String liveRoute(String route) {
+  /// The live screen for a route Sara may still name from an older catalog
+  /// or an old conversation. Every section has its own profile page.
+  static String liveRoute(String route, {bool business = false}) {
     final path = route.split('?').first;
-    final live = _replaced[path];
-    return live == null ? route : live;
+    var live = _replaced[path] ??
+        (path.startsWith('/personal/account-detail/') ? RouteNames.personalTransactions : route);
+    if (business && live.split('?').first == RouteNames.profile) {
+      live = live.replaceFirst(RouteNames.profile, RouteNames.businessProfile);
+    }
+    return live;
+  }
+
+  /// A page the user cannot reach in today's app (or an entry page): Sara
+  /// never offers it and never opens it (owner 25-12).
+  static bool isRetired(String route) {
+    final path = route.split('?').first;
+    return _removed.contains(path) || _entryPages.contains(path) || (!kGoldFeatureEnabled && path == RouteNames.personalGold);
   }
 
   /// Old screens and the screen that does their job now.
@@ -61,32 +83,69 @@ class SaraScreenCatalog {
     // sara_action_dispatcher.dart — the new Personal reports page).
     '/personal/reports-center': '/personal/reports',
     '/import': '/data-import/smart-import',
+    // The first «الإعدادات» tree: its pages were never removed from the
+    // router, but no button of the app leads to them; the profile page took
+    // over (owner 25-12: «العملات» opened an empty page from the first app).
+    '/settings': RouteNames.profile,
+    '/settings/currencies': saraCurrenciesRoute,
+    '/settings/customization': RouteNames.profile,
+    '/settings/company': RouteNames.invoicesDesign,
+    '/design-studio': RouteNames.invoicesDesign,
+    '/design/invoice': RouteNames.invoicesDesign,
+    '/design/report': RouteNames.invoicesDesign,
+    '/design/brand': RouteNames.invoicesDesign,
+    '/design/print': RouteNames.invoicesDesign,
+    '/sales': RouteNames.invoices,
+    '/ai-suggestions': RouteNames.suggestions,
+    '/reminders': RouteNames.notifications,
+    // First Personal pages, replaced by the tree, the reports, the banks
+    // page (statement, exchange), the transactions page (recurring tab) and
+    // the report of spending by category.
+    '/personal/account-tree': RouteNames.financialTree,
+    '/personal/executive': RouteNames.personalReports,
+    '/personal/finance-overview': RouteNames.personalReports,
+    '/personal/all-banks-report': RouteNames.personalReports,
+    '/personal/analytics': RouteNames.personalReports,
+    '/personal/bank-statement': RouteNames.personalBanks,
+    '/personal/transfer': saraTransferRoute,
+    '/personal/recurring': saraRecurringRoute,
+    '/personal/categories': saraCategoriesRoute,
+    '/personal/categories/add': saraCategoriesRoute,
+    '/personal/categories/edit': saraCategoriesRoute,
   };
 
   /// Screens with no equivalent in this app.
   static const Set<String> _removed = {
     '/accounts', '/admin/subscription-requests', '/attendance',
     '/balance-sheet', '/cheques', '/contracts', '/crm-dashboard',
-    '/design-studio', '/fiscal-years',
+    '/email/compose', '/email/settings', '/fiscal-years',
     '/fixed-assets', '/hr-reports', '/journal', '/leaves',
     '/ledger', '/projects', '/projects-dashboard', '/recurring-invoices',
-    '/trial-balance',
+    '/settings/custom-fields', '/settings/email-logs', '/settings/email-templates',
+    '/settings/files', '/settings/taxes', '/trial-balance',
+  };
+
+  /// Pages of the way in: never a button inside a signed-in conversation.
+  static const Set<String> _entryPages = {
+    '/choose-usage', '/forgot-password', '/login', '/maintenance', '/mfa/setup',
+    '/mfa/verify', '/onboarding', '/reentry', '/register', '/splash',
+    '/subscription/phone-entry', '/verify-email',
   };
 
   /// Resolves a mentioned screen title to its route — the fallback used when
   /// an assistant action names a screen without an explicit route.
   /// Case-insensitive; exact matches prefer the personal section when the
   /// same title exists in both modes (e.g. البنوك).
-  static String? routeForTitle(String title, {required bool arabic}) {
+  static String? routeForTitle(String title, {required bool arabic, bool business = false}) {
     final t = title.trim().toLowerCase();
     if (t.isEmpty) return null;
-    final all = entries(arabic: arabic);
+    final all = entries(arabic: arabic, business: business);
     final exact = all
         .where((e) => (e['title'] ?? '').trim().toLowerCase() == t)
         .toList();
     if (exact.isNotEmpty) {
       final personal = exact.firstWhere(
-        (e) => (e['route'] ?? '').startsWith('/personal'),
+        (e) => (e['route'] ?? '').startsWith('/personal') != business,
         orElse: () => exact.first,
       );
       return personal['route'];
@@ -98,10 +157,42 @@ class SaraScreenCatalog {
         return e['route'];
       }
     }
+    // The old name of a screen («التصنيفات», «المنتجات»): what does its job.
+    for (final e in HelpContent.catalog(arabic: arabic)) {
+      final route = e['route'] ?? '';
+      if ((e['title'] ?? '').trim().toLowerCase() != t || !_replaced.containsKey(route)) continue;
+      final live = liveRoute(route, business: business);
+      if (WorkspaceVisibility.hiddenFeatureOf(live) == null) return live;
+    }
     return null;
   }
 
   static const List<Map<String, String>> _extrasAr = [
+    {
+      'route': saraRecurringRoute,
+      'title': 'المعاملات المتكررة',
+      'summary': 'تبويب المتكررة في صفحة المعاملات: الإيجار والراتب والاشتراكات التي تتكرر، تضيفها وتعدلها وتوقفها.',
+    },
+    {
+      'route': saraTransferRoute,
+      'title': 'المصارفة بين الحسابات',
+      'summary': 'نقل مبلغ بين حساباتك من صفحة البنوك، مع سعر الصرف إذا اختلفت العملة.',
+    },
+    {
+      'route': saraCategoriesRoute,
+      'title': 'المصروفات حسب التصنيف',
+      'summary': 'تقرير يوضح كم صرفت في كل تصنيف خلال الفترة التي تختارها.',
+    },
+    {
+      'route': saraCurrenciesRoute,
+      'title': 'تخصيص العملات',
+      'summary': 'نافذة العملات في الملف الشخصي (التفضيلات): تختار العملات التي تتعامل بها في هذا القسم وتحفظ.',
+    },
+    {
+      'route': RouteNames.invoicesDesign,
+      'title': 'تصميم الفواتير',
+      'summary': 'شعارك وبيانات نشاطك وشكل الفواتير والمستندات المطبوعة (قسم الأعمال).',
+    },
     if (kGoldFeatureEnabled)
     {
       'route': '/personal/gold',
@@ -216,11 +307,6 @@ class SaraScreenCatalog {
       'summary': 'بنك واحد بعملاته وحركاته. /personal/bank-detail/<اسم البنك>?currency=<رمز العملة>.',
     },
     {
-      'route': '/personal/account-detail/',
-      'title': 'تفاصيل حساب شخصي',
-      'summary': 'حساب واحد وحركاته. /personal/account-detail/<account id>.',
-    },
-    {
       'route': '/inventory/product',
       'title': 'تفاصيل منتج',
       'summary': 'بطاقة منتج واحد: الكمية والأسعار والدفعات والإحصاءات. أضيفي ?id=<معرف المنتج>.',
@@ -240,24 +326,34 @@ class SaraScreenCatalog {
       'title': 'تفاصيل تصنيف',
       'summary': 'منتجات تصنيف واحد وصورته. أضيفي ?id=<معرف التصنيف>.',
     },
-    {
-      'route': '/reentry',
-      'title': 'إعادة الدخول',
-      'summary': 'تأكيد الهوية قبل استئناف الجلسة.',
-    },
-    {
-      'route': '/mfa/setup',
-      'title': 'تفعيل التحقق بخطوتين',
-      'summary': 'حماية الحساب بخطوة تحقق إضافية.',
-    },
-    {
-      'route': '/mfa/verify',
-      'title': 'رمز التحقق',
-      'summary': 'إدخال رمز التحقق لإتمام الدخول.',
-    },
   ];
 
   static const List<Map<String, String>> _extrasEn = [
+    {
+      'route': saraRecurringRoute,
+      'title': 'Recurring entries',
+      'summary': 'The recurring tab of Transactions: rent, salary and subscriptions that repeat; add, edit or pause them.',
+    },
+    {
+      'route': saraTransferRoute,
+      'title': 'Move between accounts',
+      'summary': 'Move money between your accounts from the Banks page, with the exchange rate when currencies differ.',
+    },
+    {
+      'route': saraCategoriesRoute,
+      'title': 'Spending by category',
+      'summary': 'A report of how much you spent in each category in the period you choose.',
+    },
+    {
+      'route': saraCurrenciesRoute,
+      'title': 'Customize currencies',
+      'summary': 'The currencies window of the profile (preferences): choose the currencies this section works with and save.',
+    },
+    {
+      'route': RouteNames.invoicesDesign,
+      'title': 'Invoice design',
+      'summary': 'Your logo, business details and the look of printed invoices and documents (Business).',
+    },
     if (kGoldFeatureEnabled)
     {
       'route': '/personal/gold',
@@ -370,11 +466,6 @@ class SaraScreenCatalog {
       'summary': 'One bank with its currencies and movements: /personal/bank-detail/<bank name>?currency=<code>.',
     },
     {
-      'route': '/personal/account-detail/',
-      'title': 'Personal account details',
-      'summary': 'One account and its movements: /personal/account-detail/<account id>.',
-    },
-    {
       'route': '/inventory/product',
       'title': 'Product details',
       'summary': 'One product: stock, prices, batches and stats. Add ?id=<product id>.',
@@ -393,21 +484,6 @@ class SaraScreenCatalog {
       'route': '/inventory/category',
       'title': 'Category details',
       'summary': 'The products and photo of one category. Add ?id=<category id>.',
-    },
-    {
-      'route': '/reentry',
-      'title': 'Re-entry',
-      'summary': 'Confirm your identity before resuming the session.',
-    },
-    {
-      'route': '/mfa/setup',
-      'title': 'Set up 2FA',
-      'summary': 'Protect your account with an extra verification step.',
-    },
-    {
-      'route': '/mfa/verify',
-      'title': 'Verification code',
-      'summary': 'Enter the verification code to finish signing in.',
     },
   ];
 }

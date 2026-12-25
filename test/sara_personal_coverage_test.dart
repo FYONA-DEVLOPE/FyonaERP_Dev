@@ -41,7 +41,7 @@ void main() {
       expect(saraEntityRoute({'entity_type': 'goal', 'id': 'g1'}), '/personal/savings-detail/g1');
       expect(saraEntityRoute({'entity_type': 'budget', 'entity_id': 'b1'}), '${RouteNames.personalBudgetDetail}?id=b1');
       expect(saraEntityRoute({'entity_type': 'recurring', 'entity_id': 'r1'}), '${RouteNames.personalRecurringDetail}?id=r1');
-      expect(saraEntityRoute({'entity_type': 'recurring'}), RouteNames.personalRecurring);
+      expect(saraEntityRoute({'entity_type': 'recurring'}), saraRecurringRoute);
       expect(saraEntityRoute({'entity_type': 'bank', 'name': 'الراجحي', 'currency': 'sar'}),
           '/personal/bank-detail/${Uri.encodeComponent('الراجحي')}?currency=SAR');
       expect(SaraActionDispatcher.resolveRouteFromActions([
@@ -55,8 +55,8 @@ void main() {
         expect(SaraActionDispatcher.resolveRoute(screen), isNotNull, reason: screen);
       }
       expect(SaraActionDispatcher.resolveRoute('savings'), RouteNames.personalSavings);
-      expect(SaraActionDispatcher.resolveRoute('categories'), RouteNames.personalCategories);
-      expect(SaraActionDispatcher.resolveRoute('recurring'), RouteNames.personalRecurring);
+      expect(SaraActionDispatcher.resolveRoute('categories'), saraCategoriesRoute);
+      expect(SaraActionDispatcher.resolveRoute('recurring'), saraRecurringRoute);
     });
 
     test('«التقارير» goes to the one Personal reports entry point', () {

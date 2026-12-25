@@ -27,7 +27,9 @@ void main() {
       'افتح المطابقة': '/reconciliation',
       'افتح الموظفين': '/employees',
       'افتح الفروع': '/branches',
-      'افتح الإعدادات': '/settings',
+      'افتح الإعدادات': '/business/profile',
+      'افتح تخصيص العملات': '/business/profile?open=currencies',
+      'افتح المبيعات': '/invoices',
       'افتح المصروفات': '/business/income-expense',
     };
     cases.forEach((q, r) => expect(route(q), r, reason: q));
@@ -37,7 +39,7 @@ void main() {
   });
 
   test('the button reads as Arabic does', () {
-    for (final (asked, label) in [('افتح الموردين', 'فتح الموردين'), ('افتح الموظفين', 'فتح الموظفين'), ('افتح المخزون', 'فتح المنتجات')]) {
+    for (final (asked, label) in [('افتح الموردين', 'فتح الموردين'), ('افتح الموظفين', 'فتح الموظفين'), ('افتح المخزون', 'فتح المخزون')]) {
       final out = saraEnsureScreenAction(
           userQuery: asked, reply: 'تفضل، اضغط الزر', actions: const [], arabic: true, business: true);
       expect(out.first.label, label);
@@ -72,10 +74,10 @@ void main() {
   });
 
   test('every Business screen Sara may open is in the live catalog with a title', () {
-    final ar = {for (final e in SaraScreenCatalog.entries(arabic: true)) e['route']: e['title']};
-    final en = {for (final e in SaraScreenCatalog.entries(arabic: false)) e['route']: e['title']};
+    final ar = {for (final e in SaraScreenCatalog.entries(arabic: true, business: true)) e['route']: e['title']};
+    final en = {for (final e in SaraScreenCatalog.entries(arabic: false, business: true)) e['route']: e['title']};
     for (final r in ['/banks', '/debts', '/customers', '/suppliers', '/inventory', '/invoices',
-        '/reports', '/reconciliation', '/employees', '/branches', '/settings',
+        '/reports', '/reconciliation', '/employees', '/branches', '/business/profile', '/business/profile?open=currencies',
         '/business/income-expense', '/inventory/categories', '/branches/transfers']) {
       expect(ar[r], isNotNull, reason: r);
       expect(en[r], isNotNull, reason: r);

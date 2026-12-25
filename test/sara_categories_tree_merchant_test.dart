@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fyona_flutter/features/ai/domain/agent/sara_screen_catalog.dart';
 import 'package:fyona_flutter/core/database/repositories/personal_cache_repository.dart';
 import 'package:fyona_flutter/core/network/api_client.dart';
 import 'package:fyona_flutter/core/router/route_names.dart';
@@ -180,7 +181,7 @@ void main() {
     });
 
     test('reply buttons open the right screens', () {
-      expect(saraEntityRoute({'entity_type': 'category', 'id': 'x'}), RouteNames.personalCategories);
+      expect(saraEntityRoute({'entity_type': 'category', 'id': 'x'}), saraCategoriesRoute);
       expect(saraEntityRoute({'entity_type': 'financial_tree', 'id': 'x'}), RouteNames.financialTree);
       expect(saraEntityRoute({'entity_type': 'merchant', 'id': 'x'}), RouteNames.personalMerchantAccounts);
     });

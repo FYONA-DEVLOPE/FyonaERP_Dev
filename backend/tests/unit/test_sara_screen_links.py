@@ -39,7 +39,7 @@ def test_dialect_words_are_not_misread():
     # «وديني» contains «دين» — must still be the reports screen.
     assert screen_from_text("وديني للتقارير")[2] == "/personal/reports"
     assert screen_from_text("افتح البنوك")[2] == "/personal/banks"
-    assert screen_from_text("ابي الاشتراكات المتكررة")[2] == "/personal/recurring"
+    assert screen_from_text("ابي الاشتراكات المتكررة")[2] == "/personal/transactions?tab=recurring"
     assert screen_from_text("زر الميزانيات")[2] == "/personal/budget"
     assert screen_from_text("open my goals")[2] == "/personal/savings"
 

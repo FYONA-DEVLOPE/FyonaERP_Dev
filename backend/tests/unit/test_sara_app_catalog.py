@@ -18,8 +18,8 @@ def test_catalog_covers_the_whole_app():
 
     screens = all_screens()
     routes = all_routes()
-    assert len(screens) >= 80
-    assert len(routes) >= 80
+    assert len(screens) >= 40
+    assert len(routes) >= 40
     assert all(r.startswith("/") for r in routes)
     # No duplicated routes — one canonical entry per screen.
     assert len(routes) == len([s for s in screens if s.get("route")])
@@ -31,12 +31,13 @@ def test_catalog_includes_key_sections_in_both_languages():
     by_route = {s["route"]: s for s in all_screens()}
     for route in (
         "/personal/banks",
-        "/personal/recurring",
+        "/personal/transactions?tab=recurring",
         "/customers",
-        "/pos",
-        "/projects",
+        "/sales/add",
+        "/invoices",
         "/reports",
-        "/settings",
+        "/profile",
+        "/profile?open=currencies",
         "/subscription",
     ):
         assert route in by_route, f"missing route {route}"
@@ -61,17 +62,17 @@ def test_knowledge_lookup_answers_extra_screens():
     from app.domain.services.knowledge_base import get_knowledge, search_knowledge
 
     pos = get_knowledge("نقطة البيع")
-    assert pos.get("deep_link") == "/pos"
+    assert pos.get("deep_link") == "/sales/add"
     results = search_knowledge("كيف أستخدم نقطة البيع؟", account_type="business")
-    assert any(r.get("deep_link") == "/pos" for r in results)
+    assert any(r.get("deep_link") == "/sales/add" for r in results)
 
 
 def test_agent_knows_all_screens_and_routes():
     from app.domain.services import sara_agent_service as svc
 
-    assert "نقطة البيع" in svc.KNOWN_SCREENS
-    assert "المشاريع" in svc.KNOWN_SCREENS
-    assert "/pos" in svc.KNOWN_ROUTES
+    assert "الفروع" in svc.KNOWN_SCREENS
+    assert "المشاريع" not in svc.KNOWN_SCREENS
+    assert "/sales/add" in svc.KNOWN_ROUTES
     assert "/personal/banks" in svc.KNOWN_ROUTES
 
     tool = next(

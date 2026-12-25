@@ -1516,7 +1516,7 @@ void main() {
       tester.view.physicalSize = desk && id == 'home' ? const Size(1280, 1060) : page;
       AppColors.setLightMode(true);
       if (steps.isNotEmpty || id == 'home') {   // the page opens fresh, not where the last picture left it
-        router.go(personal ? '/personal/categories' : '/business/workspace');
+        router.go(personal ? '/personal/backup' : '/business/workspace');
         await settle(5);
       }
       router.go(route);
@@ -1734,12 +1734,11 @@ const _personalPages = <(String, String, String, String, List<String>)>[
   ('p_income', '/personal', 'إضافة دخل', 'Add income', ['l:homeServiceAddIncome']),
   ('p_expense', '/personal', 'سحب مصروف', 'Record an expense', ['l:homeServiceAddExpense']),
   ('p_transactions', '/personal/transactions', 'المعاملات', 'Transactions', []),
-  ('p_recurring', '/personal/recurring', 'المعاملات المتكررة', 'Recurring entries', []),
+  ('p_recurring', '/personal/transactions?tab=recurring', 'المعاملات المتكررة', 'Recurring entries', []),
   ('p_recurring_add', '/personal/recurring/add', 'معاملة متكررة جديدة', 'A new recurring entry', []),
   ('p_banks', '/personal/banks', 'البنوك', 'Banks', []),
   ('p_bank_add', '/personal/banks', 'إضافة بنك', 'Add a bank', ['l:addBank']),
-  ('p_exchange', '/personal/transfer', 'المصارفة بين الحسابات', 'Move between accounts', []),
-  ('p_statement', '/personal/bank-statement', 'كشف الحساب', 'Account statement', []),
+  ('p_exchange', '/personal/banks?transfer=1', 'المصارفة بين الحسابات', 'Move between accounts', []),
   ('p_debts', '/personal/debts', 'الديون', 'Debts', []),
   ('p_debt_add', '/personal/debts', 'إضافة دين جديد', 'Add a debt', ['l:addNewDebt']),
   ('p_goals', '/personal/savings', 'الأهداف', 'Goals', []),
@@ -1749,7 +1748,6 @@ const _personalPages = <(String, String, String, String, List<String>)>[
   ('p_budget_new', '/personal/budget/add', 'إنشاء ميزانية جديدة', 'Create a budget', []),
   ('p_reports', '/personal/reports', 'التقارير', 'Reports', []),
   ('p_report', '/personal/reports/view?kind=overview', 'التقرير الشامل', 'The full report', []),
-  ('p_categories', '/personal/categories', 'التصنيفات', 'Categories', []),
   ('p_merchants', '/personal/merchant-accounts', 'حساباتي مع التجار', 'My accounts with merchants', []),
   ('p_receipts', '/personal/receipt-design', 'تخصيص التقارير والفواتير', 'Reports and receipts design', []),
   ('p_backup', '/personal/backup', 'النسخ الاحتياطي', 'Backup', []),

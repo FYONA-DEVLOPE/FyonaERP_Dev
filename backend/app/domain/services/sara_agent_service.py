@@ -24,6 +24,9 @@ from app.domain.models.agent_models import (
     AgentContext, AgentResponse, AgentAction, IntentClassification,
 )
 from app.domain.services.agent_analytics import AgentAnalytics
+from app.domain.services.sara_live_screens import (
+    CATEGORIES, RECURRING, SHARED, TRANSFER, live_catalog, live_route,
+)
 from app.domain.services.sara_screen_links import missing_open_action
 from app.domain.services.sara_tool_contract import (
     PENDING_MUTATION_TOOLS,
@@ -36,6 +39,7 @@ from app.domain.services.knowledge_base import (
     format_relationships_for_prompt,
     format_app_catalog_for_prompt,
     all_routes,
+    all_screens,
     APP_KNOWLEDGE,
     EXTRA_SCREENS,
 )
@@ -142,6 +146,16 @@ KNOWN_SCREENS = (
     | {e[1] for e in EXTRA_SCREENS}
 )
 KNOWN_ROUTES = all_routes()
+# The Personal screens by name, in both languages, for a call without a route.
+SCREEN_ROUTES = {name: s["route"] for s in all_screens() if s.get("route") and not s["business_only"]
+                 for name in (s["name_ar"], s["name_en"])}
+SCREEN_ROUTES |= {
+    "Banks": "/personal/banks", "Wallet": "/personal/transactions", "Transactions": "/personal/transactions",
+    "Budget": "/personal/budget", "Goals": "/personal/savings", "Debts": "/personal/debts",
+    "Settings": "/profile", "Profile": "/profile", "Recurring": RECURRING, "Categories": CATEGORIES,
+    "Transfer": TRANSFER, "Dashboard": "/personal", "Home": "/personal", "Subscription": "/subscription",
+}
+SCREEN_ROUTES |= {k.lower(): v for k, v in SCREEN_ROUTES.items()}
 KNOWN_ENTITY_TYPES = {"bank", "goal", "customer", "invoice", "product", "transaction", "expense", "recurring"}
 
 # English aliases accepted by the Flutter dispatcher (mirrors the bilingual
@@ -3050,12 +3064,12 @@ class SaraAgentService:
                     if fn_name == "open_app_screen":
                         tool_calls_made += 1
                         screen = fn_args.get("screen", "")
-                        route = (fn_args.get("route") or "").strip()
-                        live_routes = {
-                            str(e.get("route") or "").strip()
-                            for e in (ctx.screen_catalog or [])
-                            if isinstance(e, dict)
-                        }
+                        # Old pages become today's ones, whatever app asks; a
+                        # name alone gets its route here, because an older app
+                        # would look it up in its own old table.
+                        asked = (fn_args.get("route") or "").strip() or SCREEN_ROUTES.get(screen, "")
+                        route = live_route(asked) or ""
+                        live_routes = {e["route"].strip() for e in live_catalog(ctx.screen_catalog)}
                         screen_ok = (screen in KNOWN_SCREENS
                                      or screen in KNOWN_SCREENS_EN)
                         # A record's screen keeps its id in the route
@@ -3067,8 +3081,11 @@ class SaraAgentService:
                             or route_base in KNOWN_ROUTES or route_base in live_routes
                             or any(r.endswith('/') and r.startswith('/personal/') and route_base.startswith(r)
                                    and len(route_base) > len(r) for r in live_routes))
-                        if route and not route.startswith('/personal/'):
+                        route_ok = route_ok or route_base in SHARED
+                        if asked and not route_ok:
                             screen_ok = False
+                        elif route:
+                            fn_args = {**fn_args, "route": route}
                         if not screen_ok and not route_ok:
                             # Hallucination guard: never navigate to a page that
                             # does not exist. Feed the error back so the model can

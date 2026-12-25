@@ -4,10 +4,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:fyona_flutter/core/localization/app_localizations.dart';
 import 'package:fyona_flutter/core/router/route_names.dart';
 import 'package:fyona_flutter/features/ai/domain/agent/sara_screen_catalog.dart';
 import 'package:fyona_flutter/features/core_business/presentation/providers/local_commerce_navigation.dart';
 import 'package:fyona_flutter/features/workspace/presentation/workspace_sara_apply.dart';
+import 'package:fyona_flutter/shared/providers/current_user_provider.dart';
+import 'package:fyona_flutter/shared/widgets/confirm_dialog.dart' show showSnackbar;
 
 /// Supported action types that Sara can execute.
 enum SaraActionType {
@@ -78,32 +81,33 @@ const _routeMap = <String, String>{
   'الأهداف': RouteNames.personalSavings, 'Goals': RouteNames.personalSavings, 'goal': RouteNames.personalSavings,
   'التقارير': saraPersonalReportsRoute, 'Reports': saraPersonalReportsRoute, 'report': saraPersonalReportsRoute,
   'reports': saraPersonalReportsRoute, 'مركز التقارير': saraPersonalReportsRoute,
-  'الإعدادات': RouteNames.settings, 'Settings': RouteNames.settings, 'setting': RouteNames.settings,
+  'الإعدادات': RouteNames.profile, 'Settings': RouteNames.profile, 'setting': RouteNames.profile,
+  'العملات': saraCurrenciesRoute, 'تخصيص العملات': saraCurrenciesRoute, 'Currencies': saraCurrenciesRoute, 'currencies': saraCurrenciesRoute,
   'الرئيسية': RouteNames.personalDashboard, 'Dashboard': RouteNames.personalDashboard, 'home': RouteNames.personalDashboard,
   // NOTE: analytics intentionally has no entry — financial questions are
   // answered from live data (get_financial_analytics), never via navigation.
   'الديون': RouteNames.personalDebts, 'Debts': RouteNames.personalDebts, 'debt': RouteNames.personalDebts,
   'المعاملات': RouteNames.personalTransactions,
-  'المتكررة': RouteNames.personalRecurring, 'Recurring': RouteNames.personalRecurring, 'recurring': RouteNames.personalRecurring,
-  'التصنيفات': RouteNames.personalCategories, 'Categories': RouteNames.personalCategories, 'category': RouteNames.personalCategories,
-  'التحويلات': RouteNames.personalTransfer, 'Transfer': RouteNames.personalTransfer, 'transfer': RouteNames.personalTransfer,
+  'المتكررة': saraRecurringRoute, 'Recurring': saraRecurringRoute, 'recurring': saraRecurringRoute,
+  'التصنيفات': saraCategoriesRoute, 'Categories': saraCategoriesRoute, 'category': saraCategoriesRoute,
+  'التحويلات': saraTransferRoute, 'Transfer': saraTransferRoute, 'transfer': saraTransferRoute,
   'سارة': RouteNames.personalAi, 'Sara': RouteNames.personalAi, 'sara': RouteNames.personalAi,
   'الملف الشخصي': RouteNames.profile, 'Profile': RouteNames.profile, 'profile': RouteNames.profile,
   'الاشتراك': RouteNames.subscription, 'Subscription': RouteNames.subscription, 'subscription': RouteNames.subscription,
   'الإشعارات': RouteNames.notifications, 'Notifications': RouteNames.notifications, 'notification': RouteNames.notifications,
   // Enum names of open_screen (tool_registry) resolve exactly too, so the
   // reply always carries a tappable link to the right Personal screen.
-  'personal': RouteNames.personalDashboard, 'dashboard': RouteNames.personalDashboard, 'settings': RouteNames.settings,
+  'personal': RouteNames.personalDashboard, 'dashboard': RouteNames.personalDashboard, 'settings': RouteNames.profile,
   'banks': RouteNames.personalBanks, 'transactions': RouteNames.personalTransactions,
   'wallet': RouteNames.personalTransactions, 'savings': RouteNames.personalSavings,
   'goals': RouteNames.personalSavings, 'الادخار': RouteNames.personalSavings,
   'debts': RouteNames.personalDebts, 'budgets': RouteNames.personalBudget,
-  'categories': RouteNames.personalCategories, 'transfers': RouteNames.personalTransfer,
+  'categories': saraCategoriesRoute, 'transfers': saraTransferRoute,
   'backup': RouteNames.personalBackup, 'النسخ الاحتياطي': RouteNames.personalBackup,
   'financial_tree': RouteNames.financialTree, 'الشجرة المالية': RouteNames.financialTree,
   'merchants': RouteNames.personalMerchantAccounts, 'حسابات التجار': RouteNames.personalMerchantAccounts,
-  'all_banks_report': RouteNames.personalAllBanksReport, 'executive': RouteNames.personalExecutive,
-  'bank_statement': RouteNames.personalBankStatement, 'كشف حساب': RouteNames.personalBankStatement,
+  'all_banks_report': saraPersonalReportsRoute, 'executive': saraPersonalReportsRoute,
+  'bank_statement': RouteNames.personalBanks, 'كشف حساب': RouteNames.personalBanks,
 };
 
 /// The exact Personal screen of one record (open_entity). Accepts the
@@ -126,14 +130,15 @@ String? saraEntityRoute(Map<String, dynamic> params) {
     case 'debt':
       return id.isNotEmpty ? '${RouteNames.personalDebts}?debtId=${q(id)}' : RouteNames.personalDebts;
     case 'account':
+      return RouteNames.personalBanks;
     case 'transaction':
-      return id.isNotEmpty ? RouteNames.personalAccountDetail.replaceFirst(':id', Uri.encodeComponent(id)) : RouteNames.personalTransactions;
+      return RouteNames.personalTransactions;
     case 'budget':
       return id.isNotEmpty ? '${RouteNames.personalBudgetDetail}?id=${q(id)}' : RouteNames.personalBudget;
     case 'recurring':
-      return id.isNotEmpty ? '${RouteNames.personalRecurringDetail}?id=${q(id)}' : RouteNames.personalRecurring;
+      return id.isNotEmpty ? '${RouteNames.personalRecurringDetail}?id=${q(id)}' : saraRecurringRoute;
     case 'category':
-      return RouteNames.personalCategories;
+      return saraCategoriesRoute;
     case 'financial_tree':
       return RouteNames.financialTree;
     case 'merchant':
@@ -150,7 +155,7 @@ String? saraEntityRoute(Map<String, dynamic> params) {
       return RouteNames.suppliers;
     case 'invoice':
     case 'sale':
-      return RouteNames.sales;
+      return RouteNames.invoices;
     case 'product':
       return RouteNames.inventory;
     case 'expense':
@@ -201,13 +206,20 @@ String saraPersonalReportExportRoute(Map<String, dynamic> params) {
 /// device target the app's own lists use; a bare link would be refused by the
 /// router and land on the home screen.
 void openSaraRoute(BuildContext context, String link) {
-  var live = SaraScreenCatalog.liveRoute(link.trim());
+  // The profile page of the section the person is in: its preferences and
+  // currencies are kept apart from the other section's.
+  final business = ProviderScope.containerOf(context, listen: false).read(currentBusinessTypeProvider) == 'business';
+  var live = SaraScreenCatalog.liveRoute(link.trim(), business: business);
+  if (SaraScreenCatalog.isRetired(live)) {
+    // An old conversation's button for a page today's app no longer has.
+    showSnackbar(context, message: AppLocalizations.of(context).translate('saraScreenGone'));
+    return;
+  }
   // A detail template without its record (e.g. «/personal/savings-detail/»
   // or «?debtId=») opens the screen that lists those records instead.
   const bareDetail = {
     '/personal/savings-detail/': RouteNames.personalSavings,
     '/personal/bank-detail/': RouteNames.personalBanks,
-    '/personal/account-detail/': RouteNames.personalTransactions,
   };
   final bare = Uri.tryParse(live);
   if (bare != null) {
@@ -215,7 +227,7 @@ void openSaraRoute(BuildContext context, String link) {
       live = bareDetail[bare.path]!;
     } else if (bare.hasQuery && bare.queryParameters.values.every((v) => v.trim().isEmpty)) {
       live = bare.path == RouteNames.personalBudgetDetail ? RouteNames.personalBudget
-          : bare.path == RouteNames.personalRecurringDetail ? RouteNames.personalRecurring : bare.path;
+          : bare.path == RouteNames.personalRecurringDetail ? saraRecurringRoute : bare.path;
     }
   }
   final uri = Uri.tryParse(live);
@@ -274,7 +286,7 @@ class SaraActionDispatcher {
   /// Deep navigation — open a specific entity (bank, goal, debt, budget...).
   void _openEntity(Map<String, dynamic> params) {
     final route = saraEntityRoute(params);
-    if (route != null && context.mounted) context.push(route);
+    if (route != null && context.mounted) openSaraRoute(context, route);
   }
 
   void _openScreen(Map<String, dynamic> params) {
@@ -292,18 +304,18 @@ class SaraActionDispatcher {
     // Exact name first (enum values like 'savings', 'reports').
     final exact = resolveRoute(screen);
     if (exact != null) {
-      if (context.mounted) context.push(exact);
+      if (context.mounted) openSaraRoute(context, exact);
       return;
     }
     if (screen.contains('متكرر')) {
-      if (context.mounted) context.push(RouteNames.personalRecurring);
+      if (context.mounted) openSaraRoute(context, saraRecurringRoute);
       return;
     }
 
     // Find route in map
     for (final entry in _routeMap.entries) {
       if (screen.contains(entry.key) || entry.key.contains(screen)) {
-        if (context.mounted) context.push(entry.value);
+        if (context.mounted) openSaraRoute(context, entry.value);
         return;
       }
     }
@@ -312,12 +324,12 @@ class SaraActionDispatcher {
     final catalogRoute = SaraScreenCatalog.routeForTitle(screen,
         arabic: Localizations.localeOf(context).languageCode != 'en');
     if (catalogRoute != null && context.mounted) {
-      context.push(catalogRoute);
+      openSaraRoute(context, catalogRoute);
       return;
     }
 
     if (directRoute.isNotEmpty && context.mounted) {
-      context.push(directRoute);
+      openSaraRoute(context, directRoute);
     }
   }
 

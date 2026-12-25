@@ -104,7 +104,7 @@ class _PersonalTransactionsPageState extends ConsumerState<PersonalTransactionsP
   }
 
   List<PersonalTransaction> _filtered(List<PersonalTransaction> all) {
-    var list = all;
+    var list = [...all]; // sorted below; the given list may be fixed
     if (_filter == 'income') list = list.where((t) => t.type == 'income').toList();
     if (_filter == 'expense') list = list.where((t) => t.type == 'expense').toList();
     if (_dateFrom != null) {

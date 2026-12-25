@@ -15,11 +15,13 @@ The Flutter chat applies the same rule as a second safety net
 import re
 from typing import Optional
 
+from app.domain.services.sara_live_screens import CATEGORIES, CURRENCIES, RECURRING, TRANSFER
+
 # Phrase/word → (Arabic screen name, English screen name, route). Earlier
 # entries win on the same word (اشتراكات → المتكررة, not الاشتراك).
 _KEYWORDS = [
-    ("كشف حساب", ("كشف الحساب", "Bank Statement", "/personal/bank-statement")),
-    ("bank statement", ("كشف الحساب", "Bank Statement", "/personal/bank-statement")),
+    ("كشف حساب", ("كشف الحساب", "Bank Statement", "/personal/banks")),
+    ("bank statement", ("كشف الحساب", "Bank Statement", "/personal/banks")),
     ("الشجره الماليه", ("الشجرة المالية", "Financial Tree", "/personal/financial-tree")),
     ("شجره", ("الشجرة المالية", "Financial Tree", "/personal/financial-tree")),
     ("financial tree", ("الشجرة المالية", "Financial Tree", "/personal/financial-tree")),
@@ -32,9 +34,9 @@ _KEYWORDS = [
     ("تقرير", ("التقارير", "Reports", "/personal/reports")),
     ("تقارير", ("التقارير", "Reports", "/personal/reports")),
     ("report", ("التقارير", "Reports", "/personal/reports")),
-    ("متكرر", ("المتكررة", "Recurring", "/personal/recurring")),
-    ("اشتراكات", ("المتكررة", "Recurring", "/personal/recurring")),
-    ("recurring", ("المتكررة", "Recurring", "/personal/recurring")),
+    ("متكرر", ("المتكررة", "Recurring", RECURRING)),
+    ("اشتراكات", ("المتكررة", "Recurring", RECURRING)),
+    ("recurring", ("المتكررة", "Recurring", RECURRING)),
     ("ميزاني", ("الميزانية", "Budget", "/personal/budget")),
     ("budget", ("الميزانية", "Budget", "/personal/budget")),
     ("اهداف", ("الأهداف", "Goals", "/personal/savings")),
@@ -46,10 +48,10 @@ _KEYWORDS = [
     ("ديون", ("الديون", "Debts", "/personal/debts")),
     ("دين", ("الديون", "Debts", "/personal/debts")),
     ("debt", ("الديون", "Debts", "/personal/debts")),
-    ("تصنيف", ("التصنيفات", "Categories", "/personal/categories")),
-    ("categor", ("التصنيفات", "Categories", "/personal/categories")),
-    ("تحويل", ("التحويل", "Transfer", "/personal/transfer")),
-    ("transfer", ("التحويل", "Transfer", "/personal/transfer")),
+    ("تصنيف", ("التصنيفات", "Categories", CATEGORIES)),
+    ("categor", ("التصنيفات", "Categories", CATEGORIES)),
+    ("تحويل", ("التحويل", "Transfer", TRANSFER)),
+    ("transfer", ("التحويل", "Transfer", TRANSFER)),
     ("بنوك", ("البنوك", "Banks", "/personal/banks")),
     ("بنك", ("البنوك", "Banks", "/personal/banks")),
     ("بنكي", ("البنوك", "Banks", "/personal/banks")),
@@ -59,6 +61,10 @@ _KEYWORDS = [
     ("عمليات", ("المحفظة", "Wallet", "/personal/transactions")),
     ("wallet", ("المحفظة", "Wallet", "/personal/transactions")),
     ("transaction", ("المحفظة", "Wallet", "/personal/transactions")),
+    ("عملات", ("تخصيص العملات", "Customize currencies", CURRENCIES)),
+    ("currenc", ("تخصيص العملات", "Customize currencies", CURRENCIES)),
+    ("اعدادات", ("الإعدادات", "Settings", "/profile")),
+    ("settings", ("الإعدادات", "Settings", "/profile")),
 ]
 
 def _b(ar, en, route):
@@ -98,7 +104,7 @@ _BUSINESS_KEYWORDS = [
     ("نسخه احتياطيه", _b("النسخ الاحتياطي", "Backup", "/business/backup")),
     ("backup", _b("النسخ الاحتياطي", "Backup", "/business/backup")),
     ("لوحه التحكم", _DASHBOARD),
-    ("الملف الشخصي", _b("الملف الشخصي", "Profile", "/profile")),
+    ("الملف الشخصي", _b("الملف الشخصي", "Profile", "/business/profile")),
     ("مطابقه", _RECON), ("مطابقات", _RECON), ("reconcil", _RECON),
     ("جرد", _RECON_INV),
     ("فروع", _BRANCHES), ("فرع", _BRANCHES), ("branch", _BRANCHES),
@@ -109,7 +115,7 @@ _BUSINESS_KEYWORDS = [
     ("فواتير", _INVOICES), ("فاتوره", _INVOICES), ("invoice", _INVOICES),
     ("مرتجعات", _b("المرتجعات", "Returns", "/returns")), ("مرتجع", _b("المرتجعات", "Returns", "/returns")),
     ("returns", _b("المرتجعات", "Returns", "/returns")),
-    ("مبيعات", _b("المبيعات", "Sales", "/sales")), ("sale", _b("المبيعات", "Sales", "/sales")),
+    ("مبيعات", _b("المبيعات", "Sales", "/invoices")), ("sale", _b("المبيعات", "Sales", "/invoices")),
     ("تصنيفات", _CATEGORIES), ("تصنيف", _CATEGORIES), ("categor", _CATEGORIES),
     ("منتجات", _INVENTORY), ("منتج", _INVENTORY), ("بضاعه", _INVENTORY), ("بضائع", _INVENTORY),
     ("مخزون", _INVENTORY), ("مخزن", _INVENTORY), ("product", _INVENTORY), ("inventory", _INVENTORY),
@@ -123,17 +129,20 @@ _BUSINESS_KEYWORDS = [
     ("بنوك", _BANKS), ("بنك", _BANKS), ("بنكي", _BANKS), ("صندوق", _BANKS), ("خزينه", _BANKS),
     ("خزنه", _BANKS), ("كاش", _BANKS), ("نقد", _BANKS), ("نقدي", _BANKS), ("نقديه", _BANKS),
     ("bank", _BANKS), ("cash", _BANKS), ("treasury", _BANKS),
-    ("اعدادات", _b("الإعدادات", "Settings", "/settings")), ("settings", _b("الإعدادات", "Settings", "/settings")),
+    ("عملات", _b("تخصيص العملات", "Customize currencies", "/business" + CURRENCIES)),
+    ("currenc", _b("تخصيص العملات", "Customize currencies", "/business" + CURRENCIES)),
+    ("اعدادات", _b("الإعدادات", "Settings", "/business/profile")),
+    ("settings", _b("الإعدادات", "Settings", "/business/profile")),
     ("اشتراك", _b("الباقات", "Subscription", "/subscription")),
     ("subscription", _b("الباقات", "Subscription", "/subscription")),
     ("اشعارات", _b("الإشعارات", "Notifications", "/notifications")),
     ("notification", _b("الإشعارات", "Notifications", "/notifications")),
-    ("profile", _b("الملف الشخصي", "Profile", "/profile")),
+    ("profile", _b("الملف الشخصي", "Profile", "/business/profile")),
     ("رئيسيه", _DASHBOARD), ("dashboard", _DASHBOARD), ("home", _DASHBOARD),
 ]
 
 # Every route the Business fallback may attach (open_app_screen allows them).
-BUSINESS_FALLBACK_ROUTES = frozenset(target[2] for _, target in _BUSINESS_KEYWORDS)
+BUSINESS_FALLBACK_ROUTES = frozenset(target[2].partition("?")[0] for _, target in _BUSINESS_KEYWORDS)
 
 _ASK_CUES = (
     "افتح", "فتح", "وديني", "ودني", "خذني", "انتقل", "صفحه", "شاشه", "زر", "زرار",

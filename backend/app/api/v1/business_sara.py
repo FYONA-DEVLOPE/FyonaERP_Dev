@@ -27,6 +27,7 @@ from app.domain.services.sara_analytics import load_user_timezone_name
 from app.domain.services.sara_model import client, options
 from app.domain.services.sara_subscriptions import load_context, subscription_reply, cross_section_reply, policy
 from app.domain.services.sara_presentation import currency_catalog, currency_name, present, conversation_policy, preview_fields, mark_rich
+from app.domain.services.sara_live_screens import live_catalog, live_route
 from app.domain.services.sara_screen_links import BUSINESS_FALLBACK_ROUTES, missing_open_action
 
 router = APIRouter(prefix='/business-sara', tags=['Business Sara'], dependencies=[Depends(mark_rich)])
@@ -88,7 +89,7 @@ def catalog(app):
     return result
 
 
-_SCREEN_QUERY = re.compile(r'^(id|kind|type|source|invoice)=[A-Za-z0-9_-]{1,64}'
+_SCREEN_QUERY = re.compile(r'^open=currencies$|^(id|kind|type|source|invoice)=[A-Za-z0-9_-]{1,64}'
                            r'(&(id|kind|type|source|invoice)=[A-Za-z0-9_-]{1,64}){0,2}$')
 
 
@@ -259,8 +260,8 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
            f'أنت في الفرع {scope.branch_id} فقط. لا تغيري الفرع ولا تقرئي فرعًا آخر.')
         + '\nدليل API المتاح:\n' + '\n'.join(f'{key}: {spec.get("summary", "")}' for key, spec in endpoints.items())
     )
-    routes = {x.get('route') for x in data.screen_catalog or [] if isinstance(x, dict)
-              and str(x.get('route', '')).startswith('/') and not str(x.get('route')).startswith('/personal')}
+    routes = {live_route(x['route'], 'business') for x in live_catalog(data.screen_catalog, 'business')
+              if str(x['route']).startswith('/') and not str(x['route']).startswith('/personal')}
     # Core Business screens are always openable, even from an older app
     # build whose catalog does not list them yet.
     routes |= BUSINESS_FALLBACK_ROUTES
@@ -270,6 +271,7 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
             str(r).startswith(p) for f in hidden for p in WORKSPACE_ROUTES.get(f, ()))}
         prompt += workspace_rule(hidden, language)
     prompt += '\nشاشات التطبيق: ' + json.dumps(sorted(routes), ensure_ascii=False)
+    prompt += '\nتخصيص العملات يفتح من /business/profile?open=currencies.'
     prompt += BUSINESS_BUTTON_RULE[language]
     prompt += ('\nلفتح سجل بعينه أضيفي معرفه الحقيقي (بعد قراءته): منتج /inventory/product?id=<id>، '
                'تعديل منتج (الحد الأدنى، الباركود، السعر...) /inventory/product/edit?id=<id>، '
@@ -435,6 +437,7 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
                 elif name == 'app_read':
                     result = await call_api(request, 'GET', args['path'], args.get('params'))
                 elif name == 'open_app_screen':
+                    args['route'] = live_route(args['route'], 'business') or ''
                     if not screen_allowed(args['route'], routes):
                         raise HTTPException(422, detail='الشاشة غير متاحة')
                     actions.append({'action': 'open_screen', 'params': args, 'label': args['screen']})

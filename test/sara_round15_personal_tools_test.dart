@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fyona_flutter/features/ai/domain/agent/sara_screen_catalog.dart';
 import 'package:fyona_flutter/core/database/repositories/personal_cache_repository.dart';
 import 'package:fyona_flutter/core/network/api_client.dart';
 import 'package:fyona_flutter/core/router/route_names.dart';
@@ -96,7 +97,7 @@ void main() {
     test('dialect words resolve to the right Personal screen', () {
       expect(saraScreenRouteFromText('وديني للتقارير', arabic: true), saraPersonalReportsRoute);
       expect(saraScreenRouteFromText('افتح لي الديون', arabic: true), RouteNames.personalDebts);
-      expect(saraScreenRouteFromText('ابي الاشتراكات المتكررة', arabic: true), RouteNames.personalRecurring);
+      expect(saraScreenRouteFromText('ابي الاشتراكات المتكررة', arabic: true), saraRecurringRoute);
       expect(saraScreenRouteFromText('زر البنوك', arabic: true), RouteNames.personalBanks);
       expect(saraScreenRouteFromText('open my budget', arabic: false), RouteNames.personalBudget);
     });

@@ -1129,6 +1129,7 @@
   "saraEveningGreeting": "Good evening",
   "saraRecordingStatus": "Recording audio...",
   "saraVoiceMessage": "🎤 Voice message",
+  "saraScreenGone": "This page is no longer in the app. Ask Sara and she will open the current one.",
   "saraOpeningSection": "Done, opening the section...",
   "saraImageQuery": "(The user attached an image and asked to analyze it)",
   "saraImageQueryStandalone": "The user attached an image and asked for your help analyzing it",

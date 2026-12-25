@@ -1209,6 +1209,7 @@
   "saraEveningGreeting": "مساء الخير",
   "saraRecordingStatus": "جاري تسجيل الصوت...",
   "saraVoiceMessage": "🎤 رسالة صوتية",
+  "saraScreenGone": "هذه الصفحة لم تعد موجودة في التطبيق. اسأل سارة وستفتح لك الصفحة الحالية.",
   "saraOpeningSection": "تم، جارِ افتتاح القسم...",
   "saraImageQuery": "(المستخدم أرفق صورة وطلب تحليلها)",
   "saraImageQueryStandalone": "المستخدم أرفق صورة وطلب مساعدتك في تحليلها",

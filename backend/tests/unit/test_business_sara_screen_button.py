@@ -33,7 +33,8 @@ from app.main import app
     ('افتح المطابقة', '/reconciliation'),
     ('افتح الموظفين', '/employees'),
     ('افتح الفروع', '/branches'),
-    ('open settings', '/settings'),
+    ('open settings', '/business/profile'),
+    ('افتح المبيعات', '/invoices'),
     ('افتح المصروفات', '/business/income-expense'),
     ('وديني للتقارير', '/reports'),
 ])

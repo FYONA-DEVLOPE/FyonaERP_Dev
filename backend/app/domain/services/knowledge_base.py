@@ -7,6 +7,8 @@ Each entry may have:
 - business_only: True for features that belong to the business account only
 """
 
+from app.domain.services.sara_live_screens import live_catalog
+
 APP_KNOWLEDGE: dict = {
     # ═══════════════ PERSONAL FINANCE ═══════════════
     "الرئيسية": {
@@ -25,7 +27,7 @@ APP_KNOWLEDGE: dict = {
     "المحفظة": {
         "description": "إدارة المحفظة المالية الشخصية، عرض الرصيد والإيرادات والمصروفات",
         "usage": """
-1. افتح المحفظة من الشريط السفلي في القسم الشخصي
+1. افتح المعاملات من القائمة في القسم الشخصي
 2. يعرض الرصيد الكلي لكل العملات
 3. يمكنك تصفية المعاملات حسب الشهر
 4. زر (+) لإضافة معاملة جديدة (إيراد أو مصروف)
@@ -122,44 +124,41 @@ APP_KNOWLEDGE: dict = {
         "common_errors": []
     },
     "المعاملات المتكررة": {
-        "description": "إدارة المعاملات المتكررة (رواتب، إيجار، اشتراكات) التي تتكرر كل شهر",
+        "description": "العمليات التي تتكرر (راتب، إيجار، اشتراكات) في تبويب المتكررة داخل صفحة المعاملات",
         "usage": """
-1. افتح المعاملات المتكررة من القائمة في القسم الشخصي
-2. يعرض جميع المعاملات المتكررة (مثال: إيجار، اشتراكات، فواتير شهرية)
-3. زر (+) لإضافة معاملة متكررة جديدة (المبلغ، التكرار)
-4. يمكن تفعيل أو إيقاف أي معاملة متكررة
-5. تُضاف تلقائياً في كل فترة
+1. افتح المعاملات ثم تبويب المتكررة
+2. تظهر العمليات المتكررة النشطة والمتوقفة
+3. أضف عملية متكررة جديدة بالمبلغ والتكرار
+4. يمكن إيقاف أي عملية أو تفعيلها أو تعديلها
 """,
         "actions": ["عرض المعاملات المتكررة", "إضافة معاملة متكررة", "إيقاف معاملة"],
-        "deep_link": "/personal/recurring",
+        "deep_link": "/personal/transactions?tab=recurring",
         "keywords": ["متكرر", "متكررة", "دوري", "دورية", "شهري", "اشتراك", "إيجار", "أقساط"],
         "common_errors": []
     },
     "التصنيفات": {
-        "description": "إدارة تصنيفات المعاملات (طعام، مواصلات، تسوق...) لتنظيم المعاملات",
+        "description": "تصنيفات المعاملات (طعام، مواصلات، تسوق...): تختار التصنيف عند تسجيل العملية، وتقرير التصنيفات يوضح كم صرفت في كل واحد",
         "usage": """
-1. افتح التصنيفات من القائمة في القسم الشخصي
-2. يعرض جميع التصنيفات (طعام، مواصلات، تسوق، إيجار...)
-3. زر (+) لإضافة تصنيف جديد
-4. يمكن تعديل أو حذف تصنيف
-5. تُستخدم التصنيفات في التحليلات والتقارير
+1. عند إضافة دخل أو مصروف اختر التصنيف من النموذج نفسه
+2. لرؤية المصروفات حسب التصنيف افتح التقارير ثم تقرير التصنيفات
+3. تقدر سارة تضيف تصنيفاً أو تعدله أو تحذفه إذا طلبت منها
 """,
-        "actions": ["عرض التصنيفات", "إضافة تصنيف", "تعديل تصنيف"],
-        "deep_link": "/personal/categories",
+        "actions": ["عرض المصروفات حسب التصنيف", "إضافة تصنيف", "تعديل تصنيف"],
+        "deep_link": "/personal/reports/view?kind=categories",
         "keywords": ["تصنيف", "تصنيفات", "فئة", "فئات", "أقسام", "صنف"],
         "common_errors": []
     },
     "التحويلات": {
-        "description": "تحويل الأموال بين الحسابات البنكية والمحافظ الخاصة بك",
+        "description": "المصارفة: نقل مبلغ بين حساباتك البنكية والكاش من صفحة البنوك",
         "usage": """
-1. افتح التحويلات من القائمة في القسم الشخصي
+1. افتح البنوك ثم المصارفة
 2. اختر الحساب المحول منه والحساب المحول إليه
-3. أدخل المبلغ واضغط تحويل
-4. تظهر المعاملة في الحسابين مباشرة
+3. أدخل المبلغ وسعر الصرف إذا اختلفت العملة ثم اضغط تحويل
+4. يتغير رصيد الحسابين مباشرة
 """,
-        "actions": ["تحويل بين حسابات", "عرض التحويلات"],
-        "deep_link": "/personal/transfer",
-        "keywords": ["تحويل", "تحويلات", "نقل", "حوالة", "بين الحسابات", "حوّل"],
+        "actions": ["تحويل بين حسابات"],
+        "deep_link": "/personal/banks?transfer=1",
+        "keywords": ["تحويل", "تحويلات", "مصارفة", "نقل", "حوالة", "بين الحسابات", "حوّل"],
         "common_errors": []
     },
     "سارة": {
@@ -177,15 +176,15 @@ APP_KNOWLEDGE: dict = {
         "common_errors": []
     },
     "الإعدادات": {
-        "description": "إعدادات التطبيق، تغيير اللغة، السمة، وإدارة الملف الشخصي",
+        "description": "الإعدادات كلها في الملف الشخصي: التفضيلات (اللغة والمظهر والعملات)، الأمان والخصوصية، والنسخ الاحتياطي",
         "usage": """
-1. افتح الإعدادات من القائمة الجانبية
-2. يمكن تغيير اللغة والسمة (فاتحة/داكنة)
-3. إدارة الملف الشخصي والبيانات
-4. ضبط العملة والضرائب وإدارة الملفات
+1. افتح الملف الشخصي من صورتك أعلى الشاشة
+2. التفضيلات: اللغة والمظهر وتخصيص العملات
+3. الأمان والخصوصية: الأجهزة وكلمة المرور
+4. النسخ الاحتياطي: نسخ بياناتك واستعادتها
 """,
-        "actions": ["فتح الإعدادات", "تغيير اللغة", "إدارة الملف الشخصي", "السمة"],
-        "deep_link": "/settings",
+        "actions": ["فتح الإعدادات", "تغيير اللغة", "تغيير المظهر", "تخصيص العملات"],
+        "deep_link": "/profile",
         "keywords": ["إعدادات", "ضبط", "خيارات", "لغة", "سمة", "مظهر"],
         "common_errors": []
     },
@@ -233,28 +232,27 @@ APP_KNOWLEDGE: dict = {
         "business_only": True
     },
     "المبيعات": {
-        "description": "إدارة المبيعات وأوامر البيع (لحساب الأعمال)",
+        "description": "فواتير البيع والشراء (لحساب الأعمال)",
         "usage": """
-1. افتح المبيعات من القائمة (متاح فقط في حساب الأعمال)
-2. يعرض قائمة أوامر البيع
-3. زر (+) لإنشاء أمر بيع جديد
-4. يمكن عرض تفاصيل كل أمر
+1. افتح الفواتير من القائمة (متاح فقط في حساب الأعمال)
+2. تعرض فواتير البيع والشراء مع البحث والتصفية
+3. اضغط على فاتورة لعرض تفاصيلها
+4. لإصدار فاتورة جديدة اضغط فاتورة بيع من الرئيسية
 """,
-        "actions": ["عرض المبيعات", "إنشاء أمر بيع"],
-        "deep_link": "/sales",
+        "actions": ["عرض الفواتير", "إصدار فاتورة بيع"],
+        "deep_link": "/invoices",
         "keywords": ["مبيعات", "بيع", "أمر بيع", "فواتير", "فاتورة", "إيراد المبيعات"],
         "common_errors": [],
         "business_only": True
     },
     "المشتريات": {
-        "description": "إدارة المشتريات وأوامر الشراء (لحساب الأعمال)",
+        "description": "فواتير الشراء من الموردين (لحساب الأعمال)، تظهر في صفحة الفواتير",
         "usage": """
-1. افتح المشتريات من القائمة (متاح فقط في حساب الأعمال)
-2. يعرض قائمة أوامر الشراء
-3. زر (+) لإنشاء أمر شراء جديد
+1. افتح الفواتير واختر المشتريات
+2. لتسجيل شراء جديد اضغط فاتورة شراء من الرئيسية واختر المورد والمنتجات
 """,
-        "actions": ["عرض المشتريات", "إنشاء أمر شراء"],
-        "deep_link": "/purchases",
+        "actions": ["عرض المشتريات", "إنشاء فاتورة شراء"],
+        "deep_link": "/purchases/add",
         "keywords": ["مشتريات", "شراء", "أمر شراء", "مورد", "موردين"],
         "common_errors": [],
         "business_only": True
@@ -288,16 +286,15 @@ APP_KNOWLEDGE: dict = {
         "business_only": True
     },
     "المحاسبة": {
-        "description": "المحاسبة المالية للشركة: القيود، ميزان المراجعة، الميزانية العمومية، قائمة الدخل (لحساب الأعمال)",
+        "description": "الأرباح والمصروفات وحركة الأموال والمخزون والديون في تقارير الأعمال (لحساب الأعمال)",
         "usage": """
-1. متاح فقط في حساب الأعمال
-2. يشمل: دليل الحسابات، القيود اليومية، ميزان المراجعة
-3. الميزانية العمومية وقائمة الأرباح والخسائر
-4. التقارير المحاسبية والتدفقات النقدية
+1. افتح التقارير من القائمة (متاح فقط في حساب الأعمال)
+2. اختر تقرير المبيعات أو الأموال أو المخزون أو الديون
+3. حدد الفترة، ويمكن تصدير التقرير PDF
 """,
-        "actions": ["القيود اليومية", "ميزان المراجعة", "قائمة الدخل", "الميزانية العمومية"],
-        "deep_link": "/accounts",
-        "keywords": ["محاسبة", "قيود", "ميزان", "مراجعة", "عمومية", "أرباح", "خسائر", "دخل", "تدفق نقدي"],
+        "actions": ["تقرير المبيعات", "تقرير الأموال", "تقرير المخزون", "تقرير الديون"],
+        "deep_link": "/reports",
+        "keywords": ["محاسبة", "أرباح", "خسائر", "دخل", "تدفق نقدي"],
         "common_errors": [],
         "business_only": True
     },
@@ -558,76 +555,35 @@ def format_relationships_for_prompt(feature: str) -> str:
 #  update.
 # ═══════════════════════════════════════════════════════════════════
 EXTRA_SCREENS: list = [
+    ("تخصيص العملات", "Customize currencies", "/profile?open=currencies", "نافذة العملات في الملف الشخصي: تختار العملات التي تتعامل بها في القسم وتحفظ", "The currencies window of the profile: choose the currencies the section works with and save", ["عملات", "العملات", "تخصيص العملات", "currency", "currencies"], False),
+    ("حسابات التجار", "Merchant Accounts", "/personal/merchant-accounts", "حساباتك مع التجار المرتبطين بك وديونك عندهم", "Your accounts with the merchants linked to you and what you owe them", ["تاجر", "تجار", "ربط"], False),
+    ("الإشعارات", "Notifications", "/notifications", "كل تنبيهاتك في مكان واحد", "All your alerts in one place", ["إشعار", "إشعارات", "تنبيهات", "تذكير"], False),
+    ("تغيير رقم الهاتف", "Change the phone number", "/security/change-phone", "تغيير رقم الهاتف المرتبط بحسابك", "Change the phone number of your account", ["تغيير الرقم", "رقم الهاتف", "رقم الجوال"], False),
+    ("نقطة البيع (فاتورة بيع)", "Point of sale (sale invoice)", "/sales/add", "إصدار فاتورة بيع: تضيف المنتجات وتختار العميل وطريقة الدفع", "Issue a sale invoice: add products, choose the customer and the payment method", ["نقطة البيع", "كاشير", "فاتورة بيع", "pos"], True),
+    ("المصروف والمدخول", "Income & Expenses", "/business/income-expense", "تسجيل دخل ومصروف النشاط ومتابعتهما", "Record and follow the business income and expenses", ["مصروفات", "مصاريف", "إيرادات"], True),
+    ("ديون الأعمال", "Business Debts", "/debts", "ديون العملاء والموردين والتحصيل والسداد", "Customers' and suppliers' debts, collections and payments", ["ديون العملاء", "ديون الموردين", "تحصيل"], True),
+    ("بنوك الأعمال", "Business Banks", "/banks", "حسابات النشاط البنكية والكاش وكشوفها والمصارفة بينها", "The business bank and cash accounts, their statements and moves between them", ["بنوك الشركة", "خزينة", "صندوق"], True),
+    ("المرتجعات", "Returns", "/returns", "إرجاع المنتجات من العملاء وإلى الموردين", "Products returned by customers and to suppliers", ["مرتجع", "مرتجعات"], True),
+    ("المطابقة", "Reconciliation", "/reconciliation", "مطابقة البنوك والكاش والمخزون مع الواقع", "Match banks, cash and stock with reality", ["مطابقة", "جرد"], True),
+    ("الفروع", "Branches", "/branches", "إدارة الفروع والتحويل بينها", "Manage the branches and move between them", ["فرع", "فروع"], True),
+    ("دعوات الفروع", "Branch Invitations", "/branches/invitations", "دعوة أعضاء للعمل في الفروع", "Invite people to work in the branches", ["دعوة", "دعوات"], True),
+    ("تصميم الفواتير", "Invoice Design", "/invoices/design", "شعارك وبيانات نشاطك وشكل الفواتير والمستندات", "Your logo, business details and the look of invoices and documents", ["تصميم", "شعار", "بيانات الشركة", "قالب"], True),
     ("الرئيسية الشخصية", "Personal Home", "/personal", "ملخص أموالك: الرصيد والدخل والمصروف والأهداف", "Money summary: balance, income, expenses and goals", ["الرئيسية", "الشخصية", "البداية"], False),
     ("لوحة التحكم", "Dashboard", "/dashboard", "ملخص مبيعاتك ومصروفاتك وأهم مؤشرات عملك", "Overview of sales, expenses and key business indicators", ["لوحة", "داشبورد", "الرئيسية"], True),
-    ("لوحة العملاء", "Customers Board", "/crm-dashboard", "نظرة على العملاء والفرص والمهام", "A view of customers, opportunities and tasks", ["لوحة العملاء", "العملاء"], True),
-    ("لوحة المشاريع", "Projects Board", "/projects-dashboard", "نظرة على المشاريع وتقدمها ومواعيدها", "A view of projects, progress and deadlines", ["لوحة المشاريع", "المشاريع"], True),
-    ("التحويل", "Transfer", "/personal/transfer", "حوّل بين حساباتك مع احتساب سعر الصرف تلقائياً", "Move money between accounts with automatic FX conversion", ["تحويل", "حوالة", "نقل"], False),
     ("التقارير", "Reports", "/personal/reports", "تقاريرك المالية برسوم واضحة: الدخل والمصروف والتصنيفات والميزانيات والأهداف والديون والبنوك، بأي عملة مع تصدير PDF", "Your financial reports with clear charts: income, spending, categories, budgets, goals, debts and banks, in any currency with PDF export", ["التقارير", "مركز التقارير", "تحليلات", "رسوم", "إحصاء"], False),
-    ("شجرة الحسابات", "Account Tree", "/personal/account-tree", "عرض هرمي لحساباتك وأرصدتها", "A hierarchical view of your accounts and balances", ["شجرة", "شجرة الحسابات"], False),
     ("الشجرة المالية", "Financial Tree", "/personal/financial-tree", "خريطة شاملة لأصولك وخصومك", "A full map of your assets and liabilities", ["الشجرة المالية", "أصول", "خصوم"], False),
-    ("الملخص التنفيذي", "Executive Summary", "/personal/executive", "أهم مؤشراتك المالية في صفحة واحدة", "Your key financial indicators on one page", ["تنفيذي", "ملخص"], False),
-    ("كشف الحساب", "Bank Statement", "/personal/bank-statement", "كشف بكل حركات الحساب خلال فترة", "All account movements for a chosen period", ["كشف", "كشف حساب", "بيان"], False),
-    ("تقرير جميع البنوك", "All Banks Report", "/personal/all-banks-report", "مقارنة أرصدة وحركات جميع حساباتك", "Compare balances and movements across all accounts", ["جميع البنوك", "تقرير البنوك"], False),
-    ("النظرة المالية", "Finance Overview", "/personal/finance-overview", "ملخص شامل لوضعك المالي", "A complete summary of your financial position", ["نظرة", "نظرة مالية"], False),
     ("النسخ الاحتياطي", "Backup", "/personal/backup", "أنشئ نسخة من بياناتك أو استعد نسخة سابقة", "Create a backup of your data or restore a previous one", ["نسخة", "احتياطي", "استعادة", "باك اب"], False),
     ("تصميم الإيصال", "Receipt Design", "/personal/receipt-design", "خصّص شكل الفواتير والإيصالات", "Customise the look of invoices and receipts", ["تصميم", "إيصال", "فاتورة"], False),
     ("الموردون", "Suppliers", "/suppliers", "بيانات الموردين ومشترياتك ومستحقاتهم", "Supplier records, your purchases and their dues", ["مورد", "موردين", "موردون"], True),
-    ("المنتجات", "Products", "/products", "كتالوج المنتجات بالأسعار والكميات والباركود", "Product catalogue with prices, quantities and barcodes", ["منتج", "منتجات", "صنف", "أسعار"], True),
-    ("المدفوعات", "Payments", "/payments", "دفعات مسجلة على الفواتير والمستندات", "Payments recorded against invoices and documents", ["دفع", "مدفوعات", "سداد"], True),
-    ("المصروفات", "Expenses", "/expenses", "تسجيل ومتابعة مصروفات النشاط", "Record and track business expenses", ["مصروف", "مصروفات", "نفقات"], True),
-    ("دليل الحسابات", "Chart of Accounts", "/accounts", "دليل الحسابات المحاسبية المستخدم في القيود", "The chart of accounts used in journal entries", ["دليل الحسابات", "حسابات"], True),
-    ("اليومية", "Journal", "/journal", "قيود اليومية (مدين ودائن) لكل العمليات", "Daily journal entries (debit and credit)", ["يومية", "قيود", "قيد"], True),
-    ("دفتر الأستاذ", "Ledger", "/ledger", "حركات كل حساب مرتبة زمنياً مع رصيده", "All movements of each account in order with its balance", ["أستاذ", "دفتر"], True),
-    ("ميزان المراجعة", "Trial Balance", "/trial-balance", "أرصدة الحسابات المدينة والدائنة", "Debit and credit balances to verify they balance", ["ميزان", "مراجعة"], True),
-    ("الأرباح والخسائر", "Profit & Loss", "/profit-loss", "الإيرادات مقابل المصروفات وصافي الربح", "Revenues versus expenses and net profit", ["أرباح", "خسائر", "دخل"], True),
-    ("الميزانية العمومية", "Balance Sheet", "/balance-sheet", "الأصول والخصوم وحق الملكية", "Assets, liabilities and equity", ["عمومية", "ميزانية عمومية"], True),
-    ("التدفقات النقدية", "Cash Flow", "/cashflow", "حركة النقد الداخل والخارج خلال فترة", "Cash in and out during a period", ["تدفق", "نقدية", "كاش"], True),
-    ("السنوات المالية", "Fiscal Years", "/fiscal-years", "إدارة الفترات المحاسبية وإغلاقها", "Manage and close accounting periods", ["سنة مالية", "فترات"], True),
-    ("التحويل البنكي", "Bank Transfer", "/banks/transfer", "نقل مبلغ بين حسابين بنكيين", "Move an amount between two bank accounts", ["تحويل بنكي", "حوالة"], True),
-    ("الكشف البنكي", "Bank Statement", "/banks/statement", "كشف حركات الحساب البنكي", "Bank account movements for a period", ["كشف بنكي", "كشف"], True),
-    ("الشيكات", "Cheques", "/cheques", "تسجيل الشيكات الواردة والصادرة وتحصيلها", "Register incoming and outgoing cheques and track collection", ["شيك", "شيكات"], True),
-    ("الحضور", "Attendance", "/attendance", "تسجيل حضور وغياب الموظفين", "Daily employee attendance and absence", ["حضور", "غياب", "انصراف"], True),
-    ("الإجازات", "Leaves", "/leaves", "طلبات الإجازات وأرصدتها", "Leave requests and balances", ["إجازة", "إجازات"], True),
-    ("الرواتب", "Payroll", "/payroll", "مسيّرات الرواتب والبدلات والخصومات", "Payroll runs with allowances and deductions", ["راتب", "رواتب", "مرتب"], True),
-    ("العقود", "Contracts", "/contracts", "عقود الموظفين ومددها وتواريخ انتهائها", "Contracts with durations and end dates", ["عقد", "عقود"], True),
-    ("الأصول الثابتة", "Fixed Assets", "/fixed-assets", "الأصول طويلة الأجل واستهلاكها", "Long-term assets and their depreciation", ["أصول ثابتة", "استهلاك"], True),
-    ("تقرير المبيعات", "Sales Report", "/sales-report", "فواتير البيع والتحصيل حسب الفترة والعميل", "Sales invoices and collection by period and customer", ["تقرير المبيعات"], True),
     ("تقارير الأعمال", "Reports", "/reports", "مركز التقارير المالية والتشغيلية للأعمال", "Business financial and operational reports center", ["تقارير", "تقارير الأعمال"], True),
-    ("تقرير المشتريات", "Purchase Report", "/purchase-report", "فواتير الشراء والمدفوعات للموردين", "Purchase invoices and supplier payments", ["تقرير المشتريات"], True),
-    ("تقرير التدفقات", "Cash Flow Report", "/cashflow-report", "حركة النقد الداخل والخارج", "Cash in and out during a period", ["تقرير التدفق"], True),
-    ("أعمار الديون", "Debt Aging", "/debt-aging", "تصنيف الديون حسب مدة التأخر", "Debts classified by how long they are overdue", ["أعمار", "متأخرة"], True),
-    ("التقرير المقارن", "Comparative Report", "/comparative-report", "مقارنة الأداء بين فترتين", "Compare performance between two periods", ["مقارن", "مقارنة"], True),
-    ("تقرير مخصص", "Custom Report", "/custom-report", "أنشئ تقريراً بحقول وشروط تختارها", "Build a report with fields and conditions you choose", ["تقرير مخصص"], True),
-    ("كشف حساب طرف", "Statement", "/statement", "كشف حركات طرف أو حساب خلال فترة", "Movements of a party or account for a period", ["كشف حساب", "كشف"], True),
-    ("تقارير الموارد البشرية", "HR Reports", "/hr-reports", "تقارير الرواتب والحضور والعقود", "Payroll, attendance and contract reports", ["تقارير الموظفين", "موارد بشرية"], True),
-    ("بيانات الشركة", "Company Profile", "/settings/company", "اسم الشركة وشعارها وبيانات التواصل", "Company name, logo and contact details", ["بيانات الشركة", "شعار"], True),
-    ("الضرائب", "Taxes", "/settings/taxes", "إعدادات الضريبة المطبقة على مستنداتك", "Tax settings applied to your documents", ["ضريبة", "ضرائب"], True),
-    ("العملات", "Currencies", "/settings/currencies", "إدارة العملات وأسعار الصرف", "Manage currencies and exchange rates", ["عملة", "عملات", "صرف"], True),
-    ("المستخدمون", "Users", "/users", "إدارة مستخدمي النظام وأدوارهم وصلاحياتهم", "Manage system users, roles and permissions", ["مستخدم", "مستخدمين", "صلاحيات"], True),
-    ("الدعوات", "Invitations", "/invitations", "دعوة أعضاء جدد لفريقك", "Invite new members to join your team", ["دعوة", "دعوات", "فريق"], True),
     ("الجلسات", "Sessions", "/sessions", "الأجهزة المسجّلة في حسابك وإدارتها", "Devices signed into your account and their management", ["جلسات", "أجهزة"], False),
-    ("التخصيص", "Customisation", "/settings/customization", "تخصيص ألوان وشكل التطبيق", "Customise app colours and look", ["تخصيص", "ألوان"], False),
-    ("الاستيراد", "Import", "/import", "استيراد بياناتك من ملفات Excel أو CSV", "Import your data from Excel or CSV files", ["استيراد", "ملف"], True),
     ("الاستيراد الذكي", "Smart Import", "/data-import/smart-import", "إدخال بياناتك من ملف إلى النظام فقط (ليس للتصدير)، ويتعرّف على الأعمدة تلقائياً", "Brings your data INTO the system from a file (never an export); detects columns automatically", ["استيراد ذكي", "إدخال بيانات من ملف"], True),
     ("تصدير البيانات", "Export data", "/business/backup", "إخراج بياناتك من النظام في ملف: صفحة «النسخ الاحتياطي» ← «نقل البيانات» ← «تصدير البيانات»", "Takes your data OUT of the system as a file: Backup → Move data → Export data", ["تصدير", "تصدير البيانات", "إخراج البيانات", "export"], True),
     ("سارة", "Sara", "/ai", "مساعدك الذكي للمحادثة والتحليل والتسجيل السريع", "Your AI assistant for chat, analysis and quick recording", ["سارة", "المساعد", "ذكاء"], False),
-    ("اقتراحات سارة", "Sara Suggestions", "/ai-suggestions", "اقتراحات ذكية مبنية على بياناتك", "Smart suggestions based on your data", ["اقتراحات", "توصيات"], False),
     ("الاقتراحات", "Suggestions", "/suggestions", "أفكار وتوصيات لتحسين وضعك المالي", "Ideas and recommendations to improve your finances", ["اقتراح", "توصية"], False),
-    ("نقطة البيع", "Point of Sale", "/pos", "شاشة البيع السريع مع الطباعة والدفع", "Quick-sale screen with printing and payment", ["نقطة بيع", "كاشير", "POS"], True),
-    ("الفواتير المتكررة", "Recurring Invoices", "/recurring-invoices", "فواتير تُنشأ وتُرسل تلقائياً حسب جدول", "Invoices created and sent automatically on schedule", ["فواتير متكررة", "متكررة"], True),
-    ("المشاريع", "Projects", "/projects", "إدارة المشاريع والمهام والتقدم", "Manage projects, tasks and progress", ["مشروع", "مشاريع", "مهام"], True),
-    ("إعدادات البريد", "Email Settings", "/email/settings", "ضبط بريد الإرسال الخاص بالنظام", "Configure the system outgoing email", ["بريد", "إيميل"], True),
-    ("سجل البريد", "Email Logs", "/settings/email-logs", "سجل الرسائل المرسلة من النظام", "Log of messages sent by the system", ["سجل البريد"], True),
-    ("إنشاء رسالة", "Compose Email", "/email/compose", "كتابة وإرسال رسالة بريدية", "Write and send an email message", ["رسالة", "بريد"], True),
-    ("استوديو التصميم", "Design Studio", "/design-studio", "تصميم الفواتير والتقارير بهويتك", "Design invoices and reports with your branding", ["استوديو", "تصميم"], True),
     ("الباقات والاشتراك", "Plans & Subscription", "/subscription", "باقتك الحالية والباقات المتاحة وتجديدها", "Your current plan, available plans and renewal", ["اشتراك", "باقة", "تجديد", "ترقية"], False),
     ("فاتورة الاشتراك", "Subscription Invoice", "/subscription/invoice", "فاتورة اشتراكك مع التنزيل والمشاركة", "Your subscription invoice with download and share", ["فاتورة الاشتراك"], False),
     ("تحديث بطاقة التجديد", "Update Renewal Card", "/subscription/update-card", "تحديث بطاقة التجديد التلقائي", "Update the auto-renewal card", ["بطاقة", "تجديد"], False),
-    ("تسجيل الدخول", "Sign In", "/login", "الدخول إلى حسابك", "Sign into your account", ["دخول", "تسجيل"], False),
-    ("إنشاء حساب", "Register", "/register", "إنشاء حساب جديد", "Create a new account", ["تسجيل", "حساب جديد"], False),
-    ("تأكيد البريد", "Verify Email", "/verify-email", "تأكيد بريدك الإلكتروني", "Verify your email", ["تأكيد", "بريد"], False),
-    ("نسيت كلمة المرور", "Forgot Password", "/forgot-password", "استعادة كلمة المرور", "Recover your password", ["نسيت", "كلمة المرور"], False),
     ("تغيير كلمة المرور", "Change Password", "/change-password", "تعيين كلمة مرور جديدة", "Set a new password", ["تغيير كلمة المرور"], False),
 ]
 
@@ -714,7 +670,7 @@ def format_app_catalog_for_prompt(extra_screens: list | None = None) -> str:
             continue
         seen.add(route)
         lines.append(f"- {s['name_ar']} ({route}): {s['desc_ar']}")
-    for e in (extra_screens or []):
+    for e in live_catalog(extra_screens):
         try:
             route = str(e.get("route") or "").strip()
             name = str(e.get("title") or e.get("name") or "").strip()

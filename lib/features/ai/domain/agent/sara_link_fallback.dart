@@ -33,7 +33,7 @@ List<SaraAction> saraEnsureScreenAction({
   final route = saraScreenRouteFromText(userQuery, arabic: arabic, business: business) ??
       saraScreenRouteFromText(reply, arabic: arabic, business: business);
   if (route == null) return actions;
-  final title = _titleFor(route, arabic: arabic);
+  final title = _titleFor(route, arabic: arabic, business: business);
   return [
     SaraAction(
       type: SaraActionType.openScreen,
@@ -79,8 +79,8 @@ bool saraReplyPromisesButton(String text) {
 /// letters also matches its suffixed forms (تقارير → تقاريري). Earlier
 /// entries win on the same word (اشتراكات → المتكررة, not الاشتراك).
 const List<MapEntry<String, String>> _keywords = [
-  MapEntry('كشف حساب', RouteNames.personalBankStatement),
-  MapEntry('bank statement', RouteNames.personalBankStatement),
+  MapEntry('كشف حساب', RouteNames.personalBanks),
+  MapEntry('bank statement', RouteNames.personalBanks),
   MapEntry('الشجره الماليه', RouteNames.financialTree),
   MapEntry('شجره', RouteNames.financialTree),
   MapEntry('financial tree', RouteNames.financialTree),
@@ -93,9 +93,9 @@ const List<MapEntry<String, String>> _keywords = [
   MapEntry('تقرير', saraPersonalReportsRoute),
   MapEntry('تقارير', saraPersonalReportsRoute),
   MapEntry('report', saraPersonalReportsRoute),
-  MapEntry('متكرر', RouteNames.personalRecurring),
-  MapEntry('اشتراكات', RouteNames.personalRecurring),
-  MapEntry('recurring', RouteNames.personalRecurring),
+  MapEntry('متكرر', saraRecurringRoute),
+  MapEntry('اشتراكات', saraRecurringRoute),
+  MapEntry('recurring', saraRecurringRoute),
   MapEntry('ميزاني', RouteNames.personalBudget),
   MapEntry('budget', RouteNames.personalBudget),
   MapEntry('اهداف', RouteNames.personalSavings),
@@ -107,10 +107,10 @@ const List<MapEntry<String, String>> _keywords = [
   MapEntry('ديون', RouteNames.personalDebts),
   MapEntry('دين', RouteNames.personalDebts),
   MapEntry('debt', RouteNames.personalDebts),
-  MapEntry('تصنيف', RouteNames.personalCategories),
-  MapEntry('categor', RouteNames.personalCategories),
-  MapEntry('تحويل', RouteNames.personalTransfer),
-  MapEntry('transfer', RouteNames.personalTransfer),
+  MapEntry('تصنيف', saraCategoriesRoute),
+  MapEntry('categor', saraCategoriesRoute),
+  MapEntry('تحويل', saraTransferRoute),
+  MapEntry('transfer', saraTransferRoute),
   MapEntry('بنوك', RouteNames.personalBanks),
   MapEntry('بنك', RouteNames.personalBanks),
   MapEntry('بنكي', RouteNames.personalBanks),
@@ -120,8 +120,10 @@ const List<MapEntry<String, String>> _keywords = [
   MapEntry('عمليات', RouteNames.personalTransactions),
   MapEntry('wallet', RouteNames.personalTransactions),
   MapEntry('transaction', RouteNames.personalTransactions),
-  MapEntry('اعدادات', RouteNames.settings),
-  MapEntry('settings', RouteNames.settings),
+  MapEntry('عملات', saraCurrenciesRoute),
+  MapEntry('currenc', saraCurrenciesRoute),
+  MapEntry('اعدادات', RouteNames.profile),
+  MapEntry('settings', RouteNames.profile),
   MapEntry('اشتراك', RouteNames.subscription),
   MapEntry('subscription', RouteNames.subscription),
   MapEntry('اشعارات', RouteNames.notifications),
@@ -150,7 +152,7 @@ const List<MapEntry<String, String>> _businessKeywords = [
   MapEntry('نسخه احتياطيه', '/business/backup'),
   MapEntry('backup', '/business/backup'),
   MapEntry('لوحه التحكم', RouteNames.dashboard),
-  MapEntry('الملف الشخصي', RouteNames.profile),
+  MapEntry('الملف الشخصي', RouteNames.businessProfile),
   MapEntry('مطابقه', RouteNames.reconciliation),
   MapEntry('مطابقات', RouteNames.reconciliation),
   MapEntry('reconcil', RouteNames.reconciliation),
@@ -178,8 +180,8 @@ const List<MapEntry<String, String>> _businessKeywords = [
   MapEntry('مرتجعات', RouteNames.returns),
   MapEntry('مرتجع', RouteNames.returns),
   MapEntry('returns', RouteNames.returns),
-  MapEntry('مبيعات', RouteNames.sales),
-  MapEntry('sale', RouteNames.sales),
+  MapEntry('مبيعات', RouteNames.invoices),
+  MapEntry('sale', RouteNames.invoices),
   MapEntry('تصنيفات', RouteNames.inventoryCategories),
   MapEntry('تصنيف', RouteNames.inventoryCategories),
   MapEntry('categor', RouteNames.inventoryCategories),
@@ -223,13 +225,15 @@ const List<MapEntry<String, String>> _businessKeywords = [
   MapEntry('bank', RouteNames.banks),
   MapEntry('cash', RouteNames.banks),
   MapEntry('treasury', RouteNames.banks),
-  MapEntry('اعدادات', RouteNames.settings),
-  MapEntry('settings', RouteNames.settings),
+  MapEntry('عملات', '${RouteNames.businessProfile}?open=currencies'),
+  MapEntry('currenc', '${RouteNames.businessProfile}?open=currencies'),
+  MapEntry('اعدادات', RouteNames.businessProfile),
+  MapEntry('settings', RouteNames.businessProfile),
   MapEntry('اشتراك', RouteNames.subscription),
   MapEntry('subscription', RouteNames.subscription),
   MapEntry('اشعارات', RouteNames.notifications),
   MapEntry('notification', RouteNames.notifications),
-  MapEntry('profile', RouteNames.profile),
+  MapEntry('profile', RouteNames.businessProfile),
   MapEntry('رئيسيه', RouteNames.dashboard),
   MapEntry('dashboard', RouteNames.dashboard),
   MapEntry('home', RouteNames.dashboard),
@@ -271,7 +275,7 @@ String? saraScreenRouteFromText(String text, {required bool arabic, bool busines
   if (best != null) return best;
   String? catalogRoute;
   var longest = 0;
-  for (final entry in SaraScreenCatalog.entries(arabic: arabic)) {
+  for (final entry in SaraScreenCatalog.entries(arabic: arabic, business: business)) {
     final route = entry['route'] ?? '';
     final title = _norm((entry['title'] ?? '').trim());
     if (route.startsWith('/personal') != !business || route.contains('?') || route.endsWith('/')) continue;
@@ -300,8 +304,8 @@ Iterable<String> _wordForms(String w) sync* {
   }
 }
 
-String _titleFor(String route, {required bool arabic}) {
-  for (final entry in SaraScreenCatalog.entries(arabic: arabic)) {
+String _titleFor(String route, {required bool arabic, required bool business}) {
+  for (final entry in SaraScreenCatalog.entries(arabic: arabic, business: business)) {
     if (entry['route'] == route && (entry['title'] ?? '').trim().isNotEmpty) {
       return entry['title']!.trim();
     }
@@ -312,9 +316,9 @@ String _titleFor(String route, {required bool arabic}) {
     RouteNames.personalBudget: 'الميزانية',
     RouteNames.personalSavings: 'الأهداف',
     RouteNames.personalDebts: 'الديون',
-    RouteNames.personalRecurring: 'المتكررة',
-    RouteNames.personalCategories: 'التصنيفات',
-    RouteNames.personalTransfer: 'التحويلات',
+    saraRecurringRoute: 'المتكررة',
+    saraCategoriesRoute: 'التصنيفات',
+    saraTransferRoute: 'التحويلات',
     saraPersonalReportsRoute: 'التقارير',
   };
   const fallbackEn = {
@@ -323,9 +327,9 @@ String _titleFor(String route, {required bool arabic}) {
     RouteNames.personalBudget: 'Budget',
     RouteNames.personalSavings: 'Goals',
     RouteNames.personalDebts: 'Debts',
-    RouteNames.personalRecurring: 'Recurring',
-    RouteNames.personalCategories: 'Categories',
-    RouteNames.personalTransfer: 'Transfers',
+    saraRecurringRoute: 'Recurring',
+    saraCategoriesRoute: 'Categories',
+    saraTransferRoute: 'Transfers',
     saraPersonalReportsRoute: 'Reports',
   };
   return (arabic ? fallbackAr : fallbackEn)[route] ?? route;

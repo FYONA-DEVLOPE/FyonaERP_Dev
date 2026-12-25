@@ -142,10 +142,14 @@ TextStyle _saraStamp(BuildContext context, {bool onInk = false}) => TextStyle(fo
 
 /// «افتح: <screen>» for a Sara link, from the live screen catalog.
 String? saraRouteLinkLabel(String route, {required bool arabic}) {
-  final path = SaraScreenCatalog.liveRoute(route).split('?').first;
-  for (final entry in SaraScreenCatalog.entries(arabic: arabic)) {
-    if (entry['route'] == path && (entry['title'] ?? '').trim().isNotEmpty) {
-      return '${arabic ? 'افتح' : 'Open'}: ${entry['title']!.trim()}';
+  final live = SaraScreenCatalog.liveRoute(route);
+  final all = SaraScreenCatalog.entries(arabic: arabic, business: live.startsWith('/business/'));
+  // The exact place first (a window or a tab of a page has its own name).
+  for (final want in {live, live.split('?').first}) {
+    for (final entry in all) {
+      if (entry['route'] == want && (entry['title'] ?? '').trim().isNotEmpty) {
+        return '${arabic ? 'افتح' : 'Open'}: ${entry['title']!.trim()}';
+      }
     }
   }
   return null;
@@ -1388,7 +1392,7 @@ class _SaraChatPageState extends ConsumerState<SaraChatPage> with TickerProvider
     final image = _pendingImage?.path;
     final query = message;
     final language = _chatLang();
-    final catalog = SaraScreenCatalog.entries(arabic: language != 'en');
+    final catalog = SaraScreenCatalog.entries(arabic: language != 'en', business: true);
     setState(() {
       _busy = true;
       _assistantStatus = AssistantStatus.thinking;

@@ -9,7 +9,7 @@ import 'package:fyona_flutter/features/ai/domain/agent/sara_screen_catalog.dart'
 void main() {
   test('catalog covers the whole app with unique routes', () {
     final ar = SaraScreenCatalog.entries(arabic: true);
-    expect(ar.length, greaterThanOrEqualTo(70));
+    expect(ar.length, greaterThanOrEqualTo(55));
     final routes = ar.map((e) => e['route'] ?? '').toList();
     expect(routes.toSet().length, routes.length);
     expect(routes.every((r) => r.startsWith('/')), isTrue);

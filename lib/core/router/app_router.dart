@@ -1578,7 +1578,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
             pageBuilder: (_, state) {
               final extra = state.extra as Map<String, dynamic>?;
               return tabRootPage(state, PersonalBanksPage(
-                openTransfer: extra?['openTransfer'] == true,
+                openTransfer: extra?['openTransfer'] == true || state.uri.queryParameters['transfer'] == '1',
               ));
             },
           ),
@@ -1594,7 +1594,7 @@ final goRouterProvider = Provider<GoRouter>((ref) {
             path: RouteNames.personalTransactions,
             name: 'personalTransactions',
             builder: (_, state) {
-              final initialTab = state.extra as int? ?? 0;
+              final initialTab = state.extra as int? ?? (state.uri.queryParameters['tab'] == 'recurring' ? 1 : 0);
               return PersonalTransactionsPage(initialTab: initialTab);
             },
           ),

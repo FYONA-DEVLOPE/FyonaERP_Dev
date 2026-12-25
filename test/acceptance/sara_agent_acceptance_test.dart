@@ -8,6 +8,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:fyona_flutter/features/ai/domain/agent/sara_screen_catalog.dart';
 import 'package:fyona_flutter/core/network/api_endpoints.dart';
 import 'package:fyona_flutter/core/network/api_client.dart';
 import 'package:fyona_flutter/core/router/route_names.dart';
@@ -140,11 +141,11 @@ void main() {
     test('invoice -> the sales invoices list (the view needs the record)', () {
       expect(
         SaraActionDispatcher.resolveRouteFromActions([action('invoice', id: 'inv-7')]),
-        RouteNames.sales,
+        RouteNames.invoices,
       );
       expect(
         SaraActionDispatcher.resolveRouteFromActions([action('invoice')]),
-        RouteNames.sales,
+        RouteNames.invoices,
       );
     });
 
@@ -152,14 +153,14 @@ void main() {
       expect(SaraActionDispatcher.resolveRouteFromActions([action('product')]), RouteNames.inventory);
       expect(SaraActionDispatcher.resolveRouteFromActions([action('expense')]), RouteNames.businessIncomeExpense);
       // Recurring entities have their own page.
-      expect(SaraActionDispatcher.resolveRouteFromActions([action('recurring')]), RouteNames.personalRecurring);
+      expect(SaraActionDispatcher.resolveRouteFromActions([action('recurring')]), saraRecurringRoute);
       expect(SaraActionDispatcher.resolveRouteFromActions([action('budget')]), RouteNames.personalBudget);
     });
 
-    test('transaction with id -> account detail, without -> transactions', () {
+    test('a transaction opens the transactions page', () {
       expect(
         SaraActionDispatcher.resolveRouteFromActions([action('transaction', id: 'tx-2')]),
-        RouteNames.personalAccountDetail.replaceFirst(':id', 'tx-2'),
+        RouteNames.personalTransactions,
       );
       expect(
         SaraActionDispatcher.resolveRouteFromActions([action('transaction')]),
