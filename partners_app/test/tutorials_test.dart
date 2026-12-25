@@ -21,6 +21,7 @@ import 'package:fyona_partners/screens/sara.dart';
 import 'package:fyona_partners/screens/training.dart';
 import 'package:fyona_partners/widgets/switchers.dart';
 import 'package:fyona_partners/widgets/tutorial_player.dart';
+import 'package:fyona_partners/widgets/tutorial_reels.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const _sizes = [Size(320, 568), Size(360, 760), Size(430, 932)];
@@ -157,6 +158,42 @@ void main() {
         expect(find.text('4:30'), findsOneWidget);
         expect(t.takeException(), isNull);
         await _shot(t, 'tutorials-$tag');
+        // Owner 25-12: a lesson in the list is its name only, on one line; a
+        // tap opens it the reels way — upright, full screen, a swipe to the next.
+        expect(find.text('كل ما تحتاجه لتشرح الفواتير للتاجر في زيارة واحدة'), findsNothing);
+        final name = find.descendant(of: find.byKey(const ValueKey('video-v1')), matching: find.byType(FittedBox));
+        expect(t.widget<Text>(find.descendant(of: name, matching: find.byType(Text))).maxLines, 1);
+        expect(t.getRect(name).right, lessThanOrEqualTo(t.getRect(find.byKey(const ValueKey('video-v1'))).right));
+        final made = <_Engine>[];
+        tutorialEngine = (id, l) {
+          made.add(_Engine());
+          return made.last;
+        };
+        ReelPrefs.reset();
+        await t.tap(find.byKey(const ValueKey('video-v1')));
+        await _settle(t);
+        expect(find.byType(TutorialReelsScreen), findsOneWidget);
+        expect(t.getSize(find.byKey(const ValueKey('reel-touch'))), Size(s.width, 1000));
+        made.last.c.add({'t': 'ready', 'dur': 270});
+        made.last.c.add({'t': 'state', 's': 1, 'levels': ['hd720']});
+        await _settle(t);
+        expect(made.last.sent.any((x) => x.$1 == 'cc'), !ar, reason: 'English app: English captions; Arabic app: none');
+        await _shot(t, 'tutorials-reel-$tag');
+        await t.tap(find.byKey(const ValueKey('reel-more')));
+        await _settle(t);
+        expect(find.byKey(const ValueKey('cc-off')), findsOneWidget);
+        expect(find.byKey(const ValueKey('speed-1.5')), findsOneWidget);
+        expect(find.byKey(const ValueKey('quality-auto')), findsOneWidget);
+        expect(t.takeException(), isNull);
+        await t.tapAt(const Offset(10, 10));
+        await _settle(t);
+        final count = made.length;
+        await t.drag(find.byKey(const ValueKey('reels')), const Offset(0, -700));
+        await _settle(t);
+        expect(made.length, count + 1, reason: 'the next lesson of the section');
+        await t.tap(find.byKey(const ValueKey('reel-back')));
+        await _settle(t);
+        expect(find.byType(TutorialReelsScreen), findsNothing);
         // The computer has business only: no second row.
         await t.tap(find.byKey(const ValueKey('group-computer')));
         await _settle(t);

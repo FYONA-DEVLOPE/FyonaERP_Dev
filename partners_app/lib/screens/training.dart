@@ -8,6 +8,7 @@ import '../core/format.dart';
 import '../core/l10n.dart';
 import '../core/theme.dart';
 import '../widgets/tutorial_player.dart';
+import '../widgets/tutorial_reels.dart';
 import '../widgets/ui.dart';
 import 'sara.dart';
 
@@ -132,7 +133,13 @@ class _TrainingScreenState extends ConsumerState<TrainingScreen> {
                         key: ValueKey('video-${v['id']}'),
                         video: v,
                         lang: lang,
-                        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => TutorialPlayerScreen(video: v, lang: lang, more: maps(s['videos']), engine: tutorialEngine))),
+                        onTap: () {
+                          final all = maps(s['videos']);
+                          final at = all.indexWhere((x) => x['id'] == v['id']);
+                          Navigator.of(context, rootNavigator: true).push(MaterialPageRoute<void>(
+                            builder: (_) => TutorialReelsScreen(videos: all, index: at < 0 ? 0 : at, lang: lang, accent: Fy.primary, engine: tutorialEngine ?? (id, l) => WebTutorialEngine(id, lang: l)),
+                          ));
+                        },
                       ),
                     ),
                 ],

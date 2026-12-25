@@ -29,7 +29,7 @@ abstract class TutorialEngine {
 
 class WebTutorialEngine implements TutorialEngine {
   WebTutorialEngine(String youtubeId, {int start = 0, String lang = 'ar'}) {
-    final url = '${AppConfig.api}/tutorials/player?v=$youtubeId&s=$start&hl=$lang';
+    final url = '${AppConfig.api}/tutorials/player?v=$youtubeId&s=$start&hl=$lang&pv=2';
     final PlatformWebViewControllerCreationParams params = WebViewPlatform.instance is WebKitWebViewPlatform
         ? WebKitWebViewControllerCreationParams(allowsInlineMediaPlayback: true, mediaTypesRequiringUserAction: const <PlaybackMediaTypes>{})
         : const PlatformWebViewControllerCreationParams();
@@ -735,7 +735,6 @@ class TutorialTile extends StatelessWidget {
     final p = context.fy;
     final ar = lang != 'en';
     final title = str(video[ar ? 'title_ar' : 'title_en'], str(video['title_ar']));
-    final about = str(video[ar ? 'about_ar' : 'about_en']);
     final parts = video['chapters'] is List ? (video['chapters'] as List).length : 0;
     final dur = num0(video['duration_sec']);
     final w = compact ? 104.0 : 128.0;
@@ -783,8 +782,13 @@ class TutorialTile extends StatelessWidget {
             const SizedBox(width: 10),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(title, maxLines: 3, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w900, height: 1.4)),
-                if (about.isNotEmpty && !compact) Padding(padding: const EdgeInsets.only(top: 2), child: Text(about, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: p.text2, fontSize: 12, height: 1.5))),
+                // The name only, whole, on one line: a long one shrinks to fit
+                // (owner 25-12). The description shows inside the lesson.
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(title, key: const ValueKey('tile-title'), maxLines: 1, softWrap: false, style: const TextStyle(fontWeight: FontWeight.w900, height: 1.4)),
+                ),
                 if (parts > 0)
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
