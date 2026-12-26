@@ -323,3 +323,45 @@ def test_an_id_nobody_read_is_refused():
     read = [{'role': 'tool', 'content': '{"id": "%s"}' % x}]
     assert f.invented_id([x, None, 'SAR'], read) == ''
     assert x[:-1] in f.invented_id([x[:-1] + 'f'], read)
+
+
+def test_a_plain_delete_is_not_asked_twice_and_personal_is_named():
+    from app.domain.services import sara_forms as f
+    assert f.asks_before_deleting('احذفه', 'المنتج موجود.\n\nهل تحذفه الآن؟')
+    assert not f.asks_before_deleting('كيف أحذف منتج', 'هل تريد حذف منتج؟')
+    assert not f.asks_before_deleting('احذف محمد', 'أي محمد تقصد: محمد أحمد أم محمد سالم؟')
+    assert 'القسم الشخصي' in f.name_personal('كم وفرت في هدف السيارة', 'هذا غير متاح في قسم الأعمال.', 'ar')
+    assert f.name_personal('كم بعت', 'غير متاح', 'ar') == 'غير متاح'
+
+
+def test_a_call_written_as_text_never_reaches_him():
+    from app.domain.services import sara_forms as f
+    from app.domain.services.sara_presentation import present
+    leaked = 'تم.\n<invoke name="create_transaction">\n<parameter name="amount">300</parameter>'
+    assert f.call_as_text(leaked) and f.call_as_text('<｜DSML｜tool_calls>') and not f.call_as_text('الربح < 5 والمبيعات > 3')
+    assert present(leaked, 'ar', 'personal').strip() == 'تم.'
+    assert 'parameter' not in present('<parameter name="x">1', 'ar', 'business')
+
+
+def test_the_goal_is_known_with_or_without_its_article():
+    from app.domain.services import sara_forms as f
+    data = [{'role': 'system', 'content': '{"id": "g", "name": "لابتوب", "target_amount": 4000.0, "current_amount": 1500.0, "currency": "SAR"}'}]
+    assert f.stale_record('كم صار؟', 'هدف اللابتوب صار فيه **3,000 ريال سعودي** من أصل 4,000 ريال سعودي', data) == ['3,000']
+    assert f.stale_record('كم صار؟', 'هدف اللابتوب صار فيه 1,500 ريال سعودي', data) == []
+    assert '«لابتوب»: المجموع فيه 1500.0 من 4000.0' in f.standing(data)
+
+
+def test_a_question_never_moves_money():
+    from app.domain.services import sara_forms as f
+    for q in ('كم صار في الهدف', 'وكم الكاش', 'كم باقي عليه؟', 'how much is in it now?'):
+        assert f.only_asks(q), q
+    for q in ('حط 500 في الهدف', 'سدد الباقي', 'كم عليه؟ وسجل 50 مصروف', 'بيع 2 زيت'):
+        assert not f.only_asks(q), q
+    assert 'قسم الأعمال' in f.name_business('كم مبيعات محلي', 'ما عندي مبيعات في القسم الشخصي.', 'ar')
+
+
+def test_the_currency_of_a_named_account_is_known():
+    from app.domain.services import sara_forms as f
+    data = [{'role': 'system', 'content': '{"id": "a", "name": "الكاش", "currency": "SAR", "balance": 1}\n{"id": "b", "name": "جيب", "currency": "USD", "balance": 1}'}]
+    assert 'SAR' in f.known_currency('صرفت 25 قهوة كاش', 'بأي عملة؟', data)
+    assert f.known_currency('صرفت 25 قهوة', 'بأي عملة؟', data) == ''

@@ -30,8 +30,8 @@ def new():
 
 class Business:
     ROUTES = [x.strip() for x in """
-GET /customers|GET /customers/{id}|POST /customers|PUT /customers/{id}|GET /customers/{id}/balance
-GET /suppliers|GET /suppliers/{id}|POST /suppliers|PUT /suppliers/{id}|GET /suppliers/{id}/balance
+GET /customers|GET /customers/{id}|POST /customers|PUT /customers/{id}|GET /customers/{id}/balance|POST /customers/{id}/payments
+GET /suppliers|GET /suppliers/{id}|POST /suppliers|PUT /suppliers/{id}|GET /suppliers/{id}/balance|POST /suppliers/{id}/payments
 GET /invoices|GET /invoices/{id}|POST /invoices/issue-sale|POST /invoices/issue-purchase|POST /invoices/{id}/returns
 GET /returns|GET /returns/{kind}/{id}|GET /business/payment-options
 GET /products|GET /products/resolve-barcode|GET /products/{id}|POST /products|PUT /products/{id}|DELETE /products/{id}
@@ -81,7 +81,8 @@ GET /business/enabled-currencies""".replace("\n", "|").split("|") if x.strip()]
                           "total": 960.0, "paid": 0.0, "remaining": 960.0, "status": "unpaid", "date": "2026-12-20",
                           "items": [{"id": new(), "product_id": m["id"], "description": m["name"], "quantity": 200, "unit_price": 4.8}]}]
         self.expenses = [{"id": new(), "category": "إيجار", "amount": 1500.0, "currency": "SAR", "date": "2026-12-01", "description": "إيجار المحل"},
-                         {"id": new(), "category": "كهرباء", "amount": 420.0, "currency": "SAR", "date": "2026-12-15"}]
+                         {"id": new(), "category": "كهرباء", "amount": 420.0, "currency": "SAR", "date": "2026-12-15"},
+                         {"id": new(), "category": "نقل", "amount": 380.0, "currency": "SAR", "date": "2026-12-18"}]
         self.settings = {"enabled_currencies": self.enabled, "base_currency": "SAR"}
 
     def report(self):
@@ -175,6 +176,13 @@ GET /business/enabled-currencies""".replace("\n", "|").split("|") if x.strip()]
             rows = getattr(self, top)
             if verb == "POST" and not k:
                 need(b, "name"); rows.append({"id": new(), "name": b["name"], "phone": b.get("phone"), "balance": 0.0, "currency": "SAR"})
+            elif verb == "POST" and parts[-1] == "payments":
+                need(b, "bank_account_id"); m, party = f(b.get("amount")), self._by(rows, k)
+                if m <= 0 or m > party["balance"] + .01: raise Refused(f"{party['name']} owes {party['balance']}")
+                a = self._acc(b["bank_account_id"], m if top == "suppliers" else None)
+                if a["currency"] != "SAR": raise Refused("currency of the account")
+                a["balance"] += m if top == "customers" else -m
+                party["balance"] = round(party["balance"] - m, 2)
             elif verb == "PUT": self._by(rows, k).update({x: v for x, v in b.items() if x in ("name", "phone") and v})
             else: raise Refused(f"{verb} {path}")
         elif path == "/invoices/issue-sale" or path == "/invoices/issue-purchase":

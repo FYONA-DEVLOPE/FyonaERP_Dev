@@ -317,7 +317,16 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
                '«فاتورة نت / كهرباء / ماء / جوال 230 من الراجحي» = مصروف لا فاتورة بيع، ونوعه من كلامه (نت وجوال = اتصالات، كهرباء، ضيافة…) فلا تسألي عن النوع. الدرزن = 12 حبة ونصفه 6 والجوز = 2: حوليها إلى الحبة وجهزي، ولا تسألي. '
                '«فعلي اليورو / شغلي الدولار» = أمر تفعيل عملة: جهزيه مباشرة. «احذفه / عدله / بيع له» يعود على آخر شخص أو صنف ذُكر، ولا تسألي أيهم. '
                '«هل أشتري أكثر؟ / أعطني نصيحة أو خطوات»: اقرئي الكمية والمبيعات أولًا وأجيبي بأرقامه، ولا تسأليه عنها. '
+               '«الريان سدد 500 في الصندوق» = تحصيل: POST /customers/{id}/payments. «ادفع للنخبة 1000 من الراجحي / سدد له» = POST /suppliers/{id}/payments. '
+               'كلمة «دين» بعد السعر أو الكمية («بـ 2.7 دين») تعني بيعًا أو شراءً آجلًا بلا دفع (payments فارغة)، وليست الدينار أبدًا؛ ولا تسألي عن الدفع بعدها. '
+               'رقم الجوال لعميل أو مورد أو موظف اختياري: إن لم يذكره فجهزي بدونه فورًا ولا تسألي عنه. إذا ذكر الحساب («كاش، الصندوق») فلا تعيدي سؤاله للتأكيد. '
+               '«كم إيجار المحل / الكهرباء» = من /expenses. اسم لا تعرفينه («النخبة») ابحثي عنه أولًا في العملاء والموردين والموظفين والمنتجات. إن رجع البحث فارغًا فاقرئي القائمة كلها بلا search قبل أن تقولي غير موجود (ابو = أبو). '
+               'سؤال عن ميزانية البيت أو أهدافه أو ديونه الشخصية: قولي إن ذلك في «القسم الشخصي» وينتقل إليه من أعلى الشاشة. '
                'سؤال عن قائمة أو رقم جوابه القائمة أو الرقم نفسه، لا زر شاشة.')
+    if device and not scope.all_mode and 'POST /customers/{id}/payments' not in device_routes:
+        # An app older than 26-12 cannot settle from the chat: its page does.
+        prompt += ('\nتسديد دين عميل أو مورد غير متاح من المحادثة في نسخة تطبيقه: لا تحاولي تجهيزه، واذكري المتبقي وافتحي له شاشة العملاء أو الموردين '
+                   'ليضغط «تحصيل» أو «سداد» داخل صفحة الشخص.')
     if device and scope.all_mode:
         prompt += ALL_BRANCHES_DEVICE_RULE
     elif device:
@@ -353,6 +362,8 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
     figure_retry = False
     claim_retry = False
     advice_retry = False
+    call_retry = 0
+    delete_retry = False
     refused = set()
     forced_tool = None
     force_tool = False
@@ -361,6 +372,8 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
         response = await client().chat.completions.create(messages=messages,
             tools=TOOLS if not scope.all_mode else [t for t in TOOLS if t['function']['name'] not in ('prepare_operation', 'prepare_reconciliation')],
             **({'tool_choice': {'type': 'function', 'function': {'name': forced_tool}}} if forced_tool
+               # The last step answers with what was read, never «too many steps».
+               else {'tool_choice': 'none'} if step == steps - 1
                else {'tool_choice': 'required'} if force_tool and not scope.all_mode else {}),
             **options(asked, messages))
         force_tool = False
@@ -393,6 +406,12 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
             if wants_action and claims_ready and confirmation_retry:
                 return {'text': ('The operation has not been prepared yet. Please specify any missing details.' if language == 'en' else 'لم يتم تجهيز عملية قابلة للتنفيذ بعد. وضّح البيانات الناقصة لنراجعها.'),
                         'actions': actions, 'pending_tools': []}
+            if sara_forms.call_as_text(message.content) and call_retry < 2 and step + 1 < steps:
+                call_retry += 1
+                messages.append({'role': 'assistant', 'content': message.content,
+                    **({'reasoning_content': message.reasoning_content} if getattr(message, 'reasoning_content', None) else {})})
+                messages.append({'role': 'system', 'content': sara_forms.CALL_NOTE})
+                continue
             correction = None if form_retry else sara_forms.review(asked, message.content, 'business', ' '.join(str(m.get('content') or '') for m in messages if m.get('role') == 'user'), messages)
             if not correction and not form_retry and scope.all_mode \
                     and sara_forms.collects_in_all_branches(message.content):
@@ -409,6 +428,9 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
                 # «تم التنفيذ» with nothing prepared: the work was never done.
                 claim_retry = True
                 correction = sara_forms.CLAIM_NOTE
+            if not correction and not delete_retry and not scope.all_mode and sara_forms.asks_before_deleting(asked, message.content):
+                delete_retry = force_tool = True
+                correction = sara_forms.DELETE_NOTE
             if not correction and not advice_retry and re.search(r'نصيح|انصح|خطوات|خط[ةه]|أزيد|ازيد|advice|steps|improve', asked, re.I) \
                     and not re.search(r'[؟?]\s*$', message.content or '') and not sara_forms.read_this_turn(messages):
                 # Advice for his shop comes from his shop's figures.
@@ -425,6 +447,7 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
                 continue
             reply = message.content or ('What would you like to do?' if language == 'en' else 'حدد طلبك وسأساعدك.')
             reply = sara_forms.draw(asked, sara_forms.keep_answer(messages, reply))
+            reply = sara_forms.name_personal(asked, reply, language)
             return {'text': present(reply, language, 'business'),
                     'actions': with_screen_button(actions, asked, reply, language, hidden), 'pending_tools': []}
         messages.append({'role': 'assistant', 'content': message.content,
@@ -461,7 +484,7 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
                         items = [x for x in (body.get('items') or []) if isinstance(x, dict)]
                         ids = args['path'].split('/')[2:] + [v for k, v in body.items() if k.endswith('_id')]
                         ids += [items[0].get('product_id')] if len(items) == 1 else []
-                        other = next((n for x in ids if x and (n := sara_forms.wrong_target(x, asked, str(args.get('summary') or ''), messages))), '') \
+                        other = sara_forms.only_asks(asked) or next((n for x in ids if x and (n := sara_forms.wrong_target(x, asked, str(args.get('summary') or ''), messages))), '') \
                             or sara_forms.invented_id(ids + [x.get('product_id') for x in items], messages)
                         if args['method'] == 'POST' and args['path'] == '/expenses' and not body.get('bank_account_id'):
                             other = other or 'المصروف ينقصه bank_account_id: اقرئي /banking/accounts وضعي id الحساب الذي ذكره (الصندوق أو البنك)، وإن لم يذكر حسابًا فاسأليه من أي حساب.'

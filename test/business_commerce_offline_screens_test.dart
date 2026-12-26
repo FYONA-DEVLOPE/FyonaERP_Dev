@@ -1357,6 +1357,61 @@ void main() {
     skip: !_enabled,
   );
 
+  testWidgets('Sara settles a customer and a supplier on the branch ledger itself', (tester) async {
+    final lab = _Round();
+    late WidgetRef screen;
+    await tester.runAsync(() async {
+      await lab.setup();
+      SharedPreferences.setMockInitialValues({'enabled_currencies_biz_${_owner.id}_$_branch': ['SAR', 'USD']});
+      await _select(ledger: true);
+      await BranchScope.load();
+      await lab.rememberAccess();
+    });
+    await tester.pumpWidget(UncontrolledProviderScope(container: lab.container,
+        child: Consumer(builder: (_, ref, _) { screen = ref; return const SizedBox(); })));
+    await tester.runAsync(() async {
+      Future<Map<String, dynamic>> say(String method, String path, [Map<String, dynamic>? body]) =>
+          BusinessDeviceRouter.handle(lab.container.read, method: method, path: path, body: body, screen: screen);
+      Future<Object?> ok(String method, String path, [Map<String, dynamic>? body]) async {
+        final r = await say(method, path, body);
+        expect(r['success'], isTrue, reason: '$method $path: $r');
+        return r['data'];
+      }
+
+      await ok('POST', '/products', {'name': 'سكر', 'unit': 'كيس', 'price': 100, 'stock': 50});
+      await ok('POST', '/customers', {'name': 'مطعم الريان'});
+      await ok('POST', '/suppliers', {'name': 'النخبة'});
+      await ok('POST', '/banking/accounts', {'bank_name': 'الراجحي', 'currency': 'SAR', 'balance': '1000'});
+      final bank = (await ok('GET', '/banking/accounts') as List).firstWhere((b) => b['bank_name'] == 'الراجحي');
+      final sugar = (await ok('GET', '/products') as List).first, customer = (await ok('GET', '/customers') as List).first,
+          supplier = (await ok('GET', '/suppliers') as List).first;
+      Map<String, dynamic> credit(String who, Map party, num q) => {who: party['id'], 'currency': 'SAR', 'idempotency_key': const Uuid().v4(),
+        'items': [{'product_id': sugar['id'], 'description': 'سكر', 'quantity': q, 'unit_price': 100}], 'payments': const []};
+      await ok('POST', '/invoices/issue-sale', credit('customer_id', customer, 3));
+      await ok('POST', '/invoices/issue-purchase', credit('supplier_id', supplier, 8));
+      Future<double> money() async => double.parse('${(await ok('GET', '/banking/accounts/${bank['id']}') as Map)['balance']}'.replaceAll(',', ''));
+      Future<double> owed(String kind, Map party) async {
+        final debts = (await ok('GET', '/$kind/${party['id']}/balance') as Map)['debts'] as List;
+        return debts.isEmpty ? 0 : double.parse('${debts.first['total']}'.replaceAll(',', ''));
+      }
+
+      expect((await owed('customers', customer), await owed('suppliers', supplier), await money()), (300, 800, 1000));
+      await ok('POST', '/customers/${customer['id']}/payments', {'amount': 120, 'bank_account_id': bank['id']});
+      expect((await owed('customers', customer), await money()), (180, 1120));
+      // More than what is left, a foreign amount, an empty account: refused, nothing moves.
+      for (final body in [{'amount': 500, 'bank_account_id': bank['id']}, {'amount': 50, 'currency': 'USD', 'bank_account_id': bank['id']}, {'amount': 50}]) {
+        expect((await say('POST', '/customers/${customer['id']}/payments', body))['success'], isFalse, reason: '$body');
+      }
+      await ok('POST', '/suppliers/${supplier['id']}/payments', {'amount': 700, 'bank_account_id': bank['id']});
+      expect((await owed('suppliers', supplier), await money()), (100, 420));
+      await ok('POST', '/customers/${customer['id']}/payments', {'amount': 180, 'bank_account_id': bank['id']});
+      expect((await owed('customers', customer), await money()), (0, 600));
+      expect((await say('POST', '/customers/${customer['id']}/payments', {'amount': 1, 'bank_account_id': bank['id']}))['success'], isFalse);
+    });
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(lab.dispose);
+  }, skip: !_enabled);
+
   // The app's own screens for Sara's explanations (owner 25-12b/c): the real
   // pages, with the place of every button read from the page itself, in both
   // languages. Run only to make the pictures (the run ends with a "timer still

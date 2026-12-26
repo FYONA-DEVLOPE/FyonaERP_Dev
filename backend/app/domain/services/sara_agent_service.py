@@ -2890,7 +2890,7 @@ class SaraAgentService:
                 if isinstance(msg, dict) and msg.get("role") in ("user", "assistant"):
                     messages.append({"role": msg["role"], "content": msg.get("content", "")})
             if len(messages) > 1:
-                messages.append({"role": "system", "content": sara_forms.ALREADY_IN})
+                messages.append({"role": "system", "content": sara_forms.standing(messages)})
             messages.append({"role": "user", "content": query})
             return await self._run(messages, ctx, query, device=True, intent_str=intent_str,
                                    subscription_context=subscription_context)
@@ -2989,7 +2989,7 @@ class SaraAgentService:
 
             form_retry = False
             claim_retry = False
-            figure_retry = 0
+            figure_retry = call_retry = 0
             refused = set()
             # 7. AGENT LOOP — Reason → Plan → Act → Observe → Reflect → Respond
             for _round in range(first_round, self.MAX_ROUNDS):
@@ -3006,8 +3006,14 @@ class SaraAgentService:
                     answer = assistant_msg.content
 
                 if not assistant_msg.tool_calls:
-                    correction = None if form_retry or _round + 1 >= self.MAX_ROUNDS else sara_forms.review(
+                    correction = None if form_retry or _round + 1 >= self.MAX_ROUNDS else sara_forms.known_currency(
+                        query, assistant_msg.content, messages) or sara_forms.review(
                         query, assistant_msg.content, 'personal', ' '.join(str(m.get('content') or '') for m in messages if m.get('role') == 'user'), messages)
+                    if sara_forms.call_as_text(assistant_msg.content) and call_retry < 2 and _round + 1 < self.MAX_ROUNDS:
+                        call_retry += 1
+                        messages.append({"role": "assistant", "content": assistant_msg.content})
+                        messages.append({"role": "system", "content": sara_forms.CALL_NOTE})
+                        continue
                     if correction:
                         # A field no screen of the app has, or a split that
                         # does not add up (owner 23-12): redone once.
@@ -3160,7 +3166,7 @@ class SaraAgentService:
                     elif fn_name in PENDING_MUTATION_TOOLS:
                         tool_calls_made += 1
                         said = ' '.join(str(v) for k, v in fn_args.items() if not k.endswith('_id'))
-                        other = next((note for k, v in fn_args.items() if k.endswith('_id')
+                        other = sara_forms.only_asks(query) or next((note for k, v in fn_args.items() if k.endswith('_id')
                                       and (note := sara_forms.wrong_target(v, query, said, messages))), '') \
                             or sara_forms.invented_id([v for k, v in fn_args.items() if k.endswith('_id')], messages) \
                             or sara_forms.wrong_payment(fn_name, fn_args, query, messages)
@@ -3312,6 +3318,7 @@ class SaraAgentService:
                 ))
             if not pending_tools:
                 answer = sara_forms.draw(query, sara_forms.keep_answer(messages, answer))
+                answer = sara_forms.name_business(query, answer, 'en' if is_en else 'ar')
             if not answer:
                 answer = ("Sorry, I couldn't process your request right now. Could you rephrase your question?" if is_en else "آسف، لم أستطع معالجة طلبك حالياً. هل يمكنك إعادة صياغة سؤالك؟")
 

@@ -173,8 +173,9 @@ def plain(text):
 
 
 def present(text, language='ar', section=None):
+    from app.domain.services.sara_forms import without_calls
     level = _rich.get()
-    text = shots(text, section)
+    text = shots(without_calls(text, language), section)
     if not level:
         text = plain(text)
     elif level < 2:

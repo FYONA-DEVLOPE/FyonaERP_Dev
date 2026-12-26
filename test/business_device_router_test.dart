@@ -84,8 +84,10 @@ void main() {
     expect(refused['success'], isFalse);
     expect(refused['message'], contains('الرصيد غير كافٍ'));
     expect(purchases.calls, ['purchase:200']);
-    // Collecting a debt has no safe device path yet: Sara offers the screen.
-    expect(BusinessDeviceRouter.supports('POST', '/customers/c1/payments'), isFalse);
+    // Settling a debt is the party page's own settlement (26-12); tried on a
+    // real ledger in business_commerce_offline_screens_test.
+    expect(BusinessDeviceRouter.supports('POST', '/customers/c1/payments'), isTrue);
+    expect(BusinessDeviceRouter.supports('POST', '/suppliers/s1/payments'), isTrue);
   });
 
   test('reconciliation takes actual amounts only; the system side is read here', () async {

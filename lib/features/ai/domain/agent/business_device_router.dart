@@ -8,7 +8,9 @@ import '../../../business_banks/presentation/providers/business_banks_providers.
 import '../../../business_banks/presentation/providers/local_business_banking.dart';
 import '../../../branches/data/branch_scope.dart';
 import '../../../core_business/data/local_directory/directory_database.dart';
+import '../../../core_business/data/local_directory/directory_party.dart';
 import '../../../core_business/data/local_directory/directory_pilot.dart';
+import '../../../core_business/data/local_directory/directory_scope.dart';
 import '../../../../core/localization/app_localizations.dart';
 import '../../../core_business/data/local_ledger/business_money.dart';
 import 'sara_display.dart';
@@ -49,11 +51,13 @@ abstract final class BusinessDeviceRouter {
     ('POST', '/customers', (r, p, q, b) => r(purchaseApiProvider).createCustomer(name: _req(b, 'name'), phone: b['phone']?.toString())),
     ('PUT', '/customers/{id}', (r, p, q, b) => r(purchaseApiProvider).updateCustomer(p['id']!, name: b['name']?.toString(), phone: b['phone']?.toString())),
     ('GET', '/customers/{id}/balance', (r, p, q, b) => r(purchaseApiProvider).customerBalance(p['id']!)),
+    ('POST', '/customers/{id}/payments', (r, p, q, b) => _payParty(r, DirectoryPartyKind.customer, p['id']!, b)),
     ('GET', '/suppliers', (r, p, q, b) => r(purchaseApiProvider).searchSuppliers(_s(q, 'search'))),
     ('GET', '/suppliers/{id}', (r, p, q, b) => _find(r(purchaseApiProvider).searchSuppliers(''), p['id']!)),
     ('POST', '/suppliers', (r, p, q, b) => r(purchaseApiProvider).createSupplier(name: _req(b, 'name'), phone: b['phone']?.toString())),
     ('PUT', '/suppliers/{id}', (r, p, q, b) => r(purchaseApiProvider).updateSupplier(p['id']!, name: b['name']?.toString(), phone: b['phone']?.toString())),
     ('GET', '/suppliers/{id}/balance', (r, p, q, b) => r(purchaseApiProvider).supplierBalance(p['id']!)),
+    ('POST', '/suppliers/{id}/payments', (r, p, q, b) => _payParty(r, DirectoryPartyKind.supplier, p['id']!, b)),
 
     // ── invoices ─────────────────────────────────────────────────────────
     ('GET', '/invoices', (r, p, q, b) => r(invoicesApiProvider).list(type: _o(q, 'invoice_type'), search: _o(q, 'search'), perPage: _i(q, 'per_page', 100))),
@@ -317,6 +321,54 @@ abstract final class BusinessDeviceRouter {
     }
     return read(businessFinanceApiProvider).withdraw(account, _amount(b),
         description: description, isExpense: true, category: category);
+  }
+
+  /// «الريان سدد 500 في الصندوق» / «ادفع للنخبة 1000 من الراجحي»: the same
+  /// settlement the party's page saves, oldest debt first. The account's
+  /// currency is the payment's; another debt currency needs the app's rate.
+  static Future<Object?> _payParty(ProviderReader read, DirectoryPartyKind kind, String id, Map<String, dynamic> b) async {
+    final accountId = _req(b, 'bank_account_id');
+    _amount(b);
+    final account = await _find(_bankAccounts(read), accountId) as Map;
+    final pay = '${account['currency']}'.toUpperCase();
+    final said = (_o(b, 'currency') ?? pay).toUpperCase();
+    if (said != pay) throw StateError('عملة الحساب $pay وعملة المبلغ $said. اختر حسابًا بنفس العملة أو حوّل المبلغ.');
+    final api = read(purchaseApiProvider);
+    final supplier = kind == DirectoryPartyKind.supplier;
+    final scope = read(businessLocalLedgerScopeProvider);
+    final screen = _screen;
+    if (scope == null || screen == null) {
+      final body = {...b, 'currency': pay, 'payment_method': 'bank'};
+      return supplier ? api.paySupplier(id, body) : api.collectCustomer(id, body);
+    }
+    final balance = supplier ? await api.supplierBalance(id) : await api.customerBalance(id);
+    final open = {
+      for (final d in (balance['debts'] as List? ?? const []))
+        if ((double.tryParse('${d['total']}'.replaceAll(',', '')) ?? 0) > 0) '${d['currency']}'.toUpperCase(): '${d['total']}',
+    };
+    if (open.isEmpty) throw StateError(supplier ? 'لا يوجد دين مستحق لهذا المورد.' : 'لا يوجد دين على هذا العميل.');
+    if (!open.containsKey(pay) && open.length > 1) {
+      throw StateError('الديون بعدة عملات (${open.keys.join('، ')}). اختر حسابًا بعملة الدين المقصود.');
+    }
+    final owed = open.containsKey(pay) ? pay : open.keys.first;
+    BusinessRate? rate;
+    if (owed != pay) {
+      final value = read(currencyEngineProvider).getRate(pay, owed);
+      if (value == null || !value.isFinite || value <= 0) {
+        throw StateError('الدين بعملة $owed ولا يوجد سعر صرف لها. اختر حسابًا بنفس العملة.');
+      }
+      rate = BusinessRate(pay, owed, value.toStringAsFixed(8));
+    }
+    final left = double.parse(open[owed]!.replaceAll(',', ''));
+    if (_amount(b) * (rate == null ? 1 : double.parse(rate.decimal)) > left + .011) {
+      throw StateError('المتبقي ${open[owed]} $owed فقط، والمبلغ أكبر منه.');
+    }
+    await withBusinessLedger(screen, scope, BusinessLedgerAction.settleDebt,
+        ['debts.settle', 'debts.details', '${kind.name}s.details'],
+        (ledger, grant) => ledger.settle(grant, DirectoryPartyReference(scope: grant.directory, kind: kind, id: id),
+            commandId: const Uuid().v4(), accountId: accountId, currency: pay,
+            amountMinor: BusinessMoney.minor(_s(b, 'amount')), rate: rate));
+    return {'done': true};
   }
 
   // ── reconciliation: actual amounts only; system balances read here ──

@@ -129,12 +129,12 @@ BUSINESS = {
     },
     'POST /customers': {
         'title': ('عميل جديد', 'New customer'),
-        'ask': [('name', 'اسم العميل', 'Customer name'), ('phone', 'رقم الجوال (اختياري — يكفي «بدون»)', 'Phone (optional)')],
+        'ask': [('name', 'اسم العميل', 'Customer name'), ('phone', 'رقم الجوال (اختياري: إن ذُكر الاسم فجهّز بدونه ولا تسأل عنه)', 'Phone (optional: with the name given, prepare without it, never ask)')],
         'hidden': ['email', 'tax_number', 'cr_number', 'address', 'contact_person', 'notes', 'credit_limit'],
     },
     'POST /suppliers': {
         'title': ('مورد جديد', 'New supplier'),
-        'ask': [('name', 'اسم المورد', 'Supplier name'), ('phone', 'رقم الجوال (اختياري — يكفي «بدون»)', 'Phone (optional)')],
+        'ask': [('name', 'اسم المورد', 'Supplier name'), ('phone', 'رقم الجوال (اختياري: إن ذُكر الاسم فجهّز بدونه ولا تسأل عنه)', 'Phone (optional: with the name given, prepare without it, never ask)')],
         'hidden': ['email', 'tax_number', 'cr_number', 'address', 'contact_person', 'notes'],
     },
     'PUT /customers/{id}': {
@@ -743,10 +743,21 @@ def _records(messages) -> dict:
     return out
 
 
+def _forms(word: str) -> set:
+    """«اللابتوب», «للابتوب» and «لابتوب» are one name."""
+    return {word, *(m for m in (re.sub(f'^(?:{p})(?=\\w{{3}})', '', word) for p in ('وال', 'بال', 'لل', 'ال', '[لبو]')))}
+
+
 def _words(text) -> set:
     t = re.sub('[\u064b-\u065f\u0640]', '', str(text or '').lower())
     t = re.sub('[أإآ]', 'ا', t).replace('ة', 'ه').replace('ى', 'ي')
-    return {re.sub('^(?:وال|بال|لل|ال|ل|ب|و)(?=\\w{3})', '', w) for w in re.findall(r'\w{3,}', t)}
+    return set(re.findall(r'\w{3,}', t))
+
+
+def _named(name, text, whole: bool = True) -> bool:
+    """The record's name (all of its words, or any) is in the text."""
+    words, said = _words(name), {f for w in _words(text) for f in _forms(w)}
+    return bool(words) and (all if whole else any)(_forms(w) & said for w in words)
 
 
 _LEFT = re.compile(r'باقي|بقي|متبق|عليه|علي\b|\bleft\b|remain|owe', re.I)
@@ -761,7 +772,7 @@ def stale_record(query: str, reply: str, messages) -> list[str]:
     said = {m: float(m.replace(',', '').replace('٬', '')) for m in _MONEY_SAID.findall(str(reply or '').translate(_EASTERN))}
     rows = [r for r in _records(messages).values() if any(k in r for k in ('balance', 'remaining', 'current_amount'))]
     about = next((a for text in (query, reply)
-                  if (a := [r for r in rows if (n := _words(r.get('person_name') or r.get('name'))) and n <= _words(text)])), [])
+                  if (a := [r for r in rows if _named(r.get('person_name') or r.get('name'), text)])), [])
     if not said or not about or len(said) > 6 or len({str(r.get('person_name') or r.get('name')) for r in about}) != 1:
         return []
     left, now = bool(_LEFT.search(str(query))), set()
@@ -781,6 +792,38 @@ def stale_record(query: str, reply: str, messages) -> list[str]:
     return [m for m, v in said.items() if v not in whole] or list(said)
 
 
+def standing(messages) -> str:
+    """His balances and debts as they are now, said right before his question:
+    what stands far up in the prompt lost to «I paid 200» of the last line."""
+    out = []
+    for r in _records(messages).values():
+        name, cur = r.get('person_name') or r.get('name'), r.get('currency') or ''
+        if 'current_amount' in r and 'target_amount' in r:
+            out.append(f'هدف «{name}»: المجموع فيه {r["current_amount"]} من {r["target_amount"]} {cur}')
+        elif 'remaining' in r:
+            out.append(f'«{name}»: المتبقي {r["remaining"]} من {r.get("amount")} {cur}')
+        elif 'balance' in r:
+            out.append(f'حساب «{name}»: {r["balance"]} {cur}')
+    return ALREADY_IN + ('\n' + '\n'.join(out[:30]) if out else '')
+
+
+# A tool call written out as text instead of being made (live 26-12).
+_CALL_TEXT = re.compile(r'<\W*(?:DSML\W*)?/?(?:antml:)?(?:invoke|parameter|function_calls?|tool_calls?)\b', re.I)
+CALL_NOTE = ('كتبت نداء الأداة نصًا فلم يُنفذ، والمستخدم لا يجب أن يراه. استدع الأداة نفسها نداءً حقيقيًا الآن إن كانت العملية مطلوبة في آخر رسالة، '
+             'وإلا فأجب عن سؤاله بكلام عادي. You wrote a tool call as text: call the tool, or answer his question in plain words.')
+
+
+def call_as_text(reply: str) -> bool:
+    return bool(_CALL_TEXT.search(str(reply or '')))
+
+
+def without_calls(reply: str, language: str = 'ar') -> str:
+    if not call_as_text(reply):
+        return reply
+    left = str(reply)[:_CALL_TEXT.search(str(reply)).start()].strip()
+    return left or ('Please say that again in other words.' if language == 'en' else 'أعد طلبك بكلمات أخرى لأكمله لك.')
+
+
 _UUID = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', re.I)
 
 
@@ -794,6 +837,53 @@ def invented_id(ids, messages) -> str:
 
 ALREADY_IN = ('تنبيه: العمليات المذكورة في المحادثة أعلاه نُفّذت، وبيانات الهاتف في أول الرسائل قُرئت بعدها. الرصيد والمتبقي فيها هما الجواب كما هما، بلا طرح ولا جمع. '
               'The operations above were executed BEFORE the data was read: its balance and remaining are the answer as they stand.')
+
+
+DELETE_NOTE = ('طلب الحذف صريح: جهزي الحذف الآن بالأداة ولا تسألي هل تحذفين؛ التطبيق نفسه يسأله قبل التنفيذ. '
+               'He asked to delete it: prepare it now, the app itself asks him to confirm.')
+
+
+def asks_before_deleting(query: str, reply: str) -> bool:
+    return bool(re.search(r'^\W*(?:احذف|أحذف|امسح|delete|remove)', str(query or ''), re.I)
+                and re.search(r'(?:حذف|تحذف|أمسح|delete|remove)[^؟?\n]{0,60}[؟?]', str(reply or ''), re.I))
+
+
+def only_asks(query: str) -> str:
+    """«كم صار في الهدف؟» after an executed deposit prepared the deposit a
+    second time (live 26-12): a question of quantity never moves money."""
+    if re.search(r'^\W*(?:و\s*|طيب\s+|والحين\s+)?(?:كم|بكم|how much|how many|what(?:\'s| is) (?:my|the))\b', str(query or ''), re.I) \
+            and not re.search(r'سجل|ضيف|أضف|اضف|احذف|حول|ادفع|سدد لي|جهز|سوي|record|add|delete|transfer|pay\b', str(query or ''), re.I):
+        return ('هذا سؤال وليس أمرًا: لا تجهز أي عملية. العمليات السابقة نُفّذت. أجب بالرقم من البيانات الحالية. '
+                'This is a question, not an order: prepare nothing, answer with the current figure.')
+    return ''
+
+
+def known_currency(query: str, reply: str, messages) -> str:
+    """«صرفت 25 قهوة كاش»: the cash account has one currency, so it is not asked."""
+    if not re.search(r'أي عملة|بأي عمل[ةه]|اي عمل[ةه]|(?:which|what) currency', str(reply or ''), re.I):
+        return ''
+    rows = [r for r in _records(messages).values() if 'balance' in r and r.get('currency') and _named(r.get('name') or r.get('bank_name'), query, whole=False)]
+    if len({r['currency'] for r in rows}) != 1:
+        return ''
+    return f'الحساب «{rows[0].get("name")}» عملته {rows[0]["currency"]}، فلا تسأل عن العملة: جهز العملية الآن بهذه العملة من هذا الحساب.'
+
+
+def name_business(query: str, reply: str, language: str) -> str:
+    if re.search(r'مبيعات|محلي|المحل|المخزون|للمخزون|مخزون|منتج|موردين|زبائن|فاتورة|\bshop\b|inventory|stock|\bsales\b', str(query or ''), re.I) \
+            and re.search(r'القسم الشخصي|Personal', str(reply or '')) and not re.search(r'الأعمال|الاعمال|Business', str(reply or '')):
+        return reply.rstrip() + ('\n\nYou will find it in the Business section; switch to it at the top of the screen.' if language == 'en'
+                                 else '\n\nتجده في قسم الأعمال؛ انتقل إليه من أعلى الشاشة.')
+    return reply
+
+
+def name_personal(query: str, reply: str, language: str) -> str:
+    """«كم وفرت في هدف السيارة؟» asked in Business: where the answer lives."""
+    if re.search(r'بيتي|للبيت|هدف|أهداف|ادخار|وفرت|ميزانيتي|saved?\b|savings?\b|my home|goal', str(query or ''), re.I) \
+            and re.search(r'غير متاح|ما أقدر|لا أقدر|ما اقدر|لا أستطيع|يخص|can.?t|cannot|aren.t|isn.t|not (?:part|available)', str(reply or ''), re.I) \
+            and not re.search(r'الشخصي|Personal', str(reply or '')):
+        return reply.rstrip() + ('\n\nYou will find it in the Personal section; switch to it at the top of the screen.' if language == 'en'
+                                 else '\n\nتجده في القسم الشخصي؛ انتقل إليه من أعلى الشاشة.')
+    return reply
 
 
 def read_this_turn(messages) -> bool:
@@ -832,10 +922,9 @@ def wrong_target(target, query: str, said: str, messages) -> str:
         return ''
     name = lambda r: str(r.get('person_name') or r.get('name') or r.get('full_name') or '')  # noqa: E731
     for text in (query, said):
-        words = _words(text)
-        if _words(name(row)) & words:
+        if _named(name(row), text, whole=False):
             return ''
-        named = [r for r in rows.values() if r is not row and set(r) == set(row) and _words(name(r)) and _words(name(r)) <= words]
+        named = [r for r in rows.values() if r is not row and set(r) == set(row) and _named(name(r), text)]
         if named:
             return (f'المعرف {target} يخص «{name(row)}» وليس المطلوب. أعد النداء بالمعرف الصحيح: '
                     + '، '.join(f'«{name(r)}» = {r["id"]}' for r in named[:3]))

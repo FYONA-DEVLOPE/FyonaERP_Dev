@@ -38,6 +38,16 @@ BAD = re.compile(r"HTTP \d{3}|تعذر الاتصال بخدمة|حدث خطأ|g
                  r"DeepSeek|OpenAI|\bAPI\b|undefined|None\b|null\b", re.I)
 
 
+ALL = os.environ.get("SARA_ALL") == "1"
+
+
+def branches(v, i=0):
+    """The device's merged reads: every record names its branch."""
+    if isinstance(v, list):
+        return [{**x, "branch_name": ("المركز الرئيسي", "فرع الستين")[n % 2]} if isinstance(x, dict) else x for n, x in enumerate(v)]
+    return {k: branches(x) for k, x in v.items()} if isinstance(v, dict) else v
+
+
 class Chat:
     """One conversation; every read is answered by this conversation's phone."""
 
@@ -51,7 +61,7 @@ class Chat:
 
     def say(self, text):
         base = "/ai" if self.section == "personal" else "/business-sara"
-        more = {} if self.section == "personal" else {"device_routes": P.Business.ROUTES}
+        more = {} if self.section == "personal" else {"device_routes": [r for r in P.Business.ROUTES if not ALL or r.startswith("GET")]}
         out = self._post(base + "/query", {"query": text, "account_type": self.section, "language": self.lang,
                                            "history": self.history[-10:], **more})
         rounds, self.reads = 0, []
@@ -60,6 +70,8 @@ class Chat:
             results = []
             for call in out["device_calls"]:
                 got = self.phone.read(call)
+                if ALL and got.get("success"):
+                    got = {**got, "data": branches(got["data"])}
                 self.reads.append(f"{call.get('path')}{'' if got['success'] else ' ✗'}")
                 results.append({"id": call["id"], "result": got})
             out = self._post(base + "/continue", {"state": out["state"], "results": results, "language": self.lang, **more})
@@ -102,6 +114,12 @@ def main() -> int:
                 f"{E.USERS}/business-sara/query", headers={**H, "x-fyona-device-sara": "1"},
                 json={"query": "كم رصيد الصندوق؟", "account_type": "business", "language": "ar", "device_routes": U.B_ROUTES})
             if r.status_code == 200 and (E.data(r) or {}).get("device_calls"):
+                if ALL:     # «جميع الفروع»: read and advise only
+                    t = c.post(f"{E.USERS}/branches/select", headers=H, json={"all": True})
+                    token = next((v for k, v in (E.data(t) or {}).items() if "token" in k and isinstance(v, str)), None) if t.status_code == 200 else None
+                    if not token:
+                        print("select", t.status_code, t.text[:200]); continue
+                    H = {**H, "x-branch-token": token}
                 owners.append(H)
             if len(owners) >= 4:
                 break
