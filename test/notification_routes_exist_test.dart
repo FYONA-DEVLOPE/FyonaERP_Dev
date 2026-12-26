@@ -12,7 +12,19 @@ Set<String> _routerPaths() {
       m.group(1)!: m.group(2)!,
   };
   final router = File('lib/core/router/app_router.dart').readAsStringSync();
+  // A page that keeps its own path (`path: WorkspaceCustomizePage.route`).
+  final own = <String, String>{};
+  for (final f in Directory('lib').listSync(recursive: true)) {
+    if (f is! File || !f.path.endsWith('.dart')) continue;
+    final text = f.readAsStringSync();
+    for (final m in RegExp(r"static const (?:String )?route\s*=\s*'([^']+)'").allMatches(text)) {
+      final page = RegExp(r'class (\w+)').allMatches(text.substring(0, m.start)).lastOrNull?.group(1);
+      if (page != null) own[page] = m.group(1)!;
+    }
+  }
   return {
+    for (final m in RegExp(r'path:\s*(\w+)\.route\b').allMatches(router))
+      if (own[m.group(1)] case final String p) p,
     for (final m in RegExp(r"path:\s*(?:RouteNames\.(\w+)|'([^']+)')").allMatches(router))
       if ((m.group(1) != null ? consts[m.group(1)] : m.group(2)) case final String p) p,
   };
