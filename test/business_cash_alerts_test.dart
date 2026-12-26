@@ -110,7 +110,10 @@ void main() {
       // Owner 07-12: the user's amount format (no «.00» by default) and the
       // currency's Arabic name — never «10.00 SAR».
       final note = find.text('تم عكس سحب 10 ريال سعودي. السبب: الرصيد غير كافٍ.');
-      for (var i = 0; i < 30 && note.evaluate().isEmpty; i++) {
+      // As long as the disk needs (26-12: 0.3 s was too short on a busy
+      // machine), at most 30 s.
+      final started = Stopwatch()..start();
+      while (note.evaluate().isEmpty && started.elapsed < const Duration(seconds: 30)) {
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
         await tester.pump(const Duration(milliseconds: 20));
         expect(find.byType(CircularProgressIndicator), findsNothing);
@@ -143,6 +146,15 @@ void main() {
       // Closing the sheet did not create an extra receipt or clear the
       // notification from disk. The read itself was committed in this scope.
       await drain();
+      // Until the page's own write has let go of the store.
+      Object? free;
+      for (var i = 0; i < 100 && free == null; i++) {
+        free = await tester.runAsync<Object?>(() => store
+            .withLedger<Object?>(access, () => scope, (_) async => true)
+            .timeout(const Duration(milliseconds: 300), onTimeout: () => null));
+        await drain();
+      }
+      expect(free, isNotNull);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.runAsync(() async {
         final local = await store.withLedger(access, () => scope,
