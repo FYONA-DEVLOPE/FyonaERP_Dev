@@ -322,7 +322,7 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
                '«هل أشتري أكثر؟ / أعطني نصيحة أو خطوات»: اقرئي الكمية والمبيعات أولًا وأجيبي بأرقامه، ولا تسأليه عنها. '
                '«الريان سدد 500 في الصندوق» = تحصيل: POST /customers/{id}/payments. «ادفع للنخبة 1000 من الراجحي / سدد له» = POST /suppliers/{id}/payments. '
                'كلمة «دين» بعد السعر أو الكمية («بـ 2.7 دين») تعني بيعًا أو شراءً آجلًا بلا دفع (payments فارغة)، وليست الدينار أبدًا؛ ولا تسألي عن الدفع بعدها. '
-               'رقم الجوال لعميل أو مورد أو موظف اختياري: إن لم يذكره فجهزي بدونه فورًا ولا تسألي عنه. إذا ذكر الحساب («كاش، الصندوق») فلا تعيدي سؤاله للتأكيد. '
+               'بعد «راجع تفاصيل العملية» إن قال اسم حساب («الصندوق») أو رقمًا فهو تعديل لتلك العملية: جهزيها كاملة من جديد بما في المحادثة وبتعديله، ولا تسألي ولا تعرضي رصيدًا. «عميل جديد صالح» / «مورد جديد البركة»: الكلمة بعد «جديد» هي الاسم. رقم الجوال لعميل أو مورد أو موظف اختياري: إن لم يذكره فجهزي بدونه فورًا ولا تسألي عنه. إذا ذكر الحساب («كاش، الصندوق») فلا تعيدي سؤاله للتأكيد. '
                '«كم إيجار المحل / الكهرباء» = من /expenses. اسم لا تعرفينه («النخبة») ابحثي عنه أولًا في العملاء والموردين والموظفين والمنتجات. إن رجع البحث فارغًا فاقرئي القائمة كلها بلا search قبل أن تقولي غير موجود (ابو = أبو). '
                'سؤال «كيف…» أو «وين…» يُجاب بالطريق نفسه مكتوبًا (اسم الصفحة ثم الزر ثم ما يكتبه) ولو ظهر معه زر الشاشة؛ «اضغط الزر» وحدها ليست جوابًا. '
                'دين قديم من قبل النظام: صفحة «العملاء» (أو «الموردين») ← «إضافة عميل جديد» ← الاسم و«قيمة الدين السابق»؛ وعميل مسجل من قبل: افتح ديونه ← «إضافة دين جديد». أو قل لي وأسجله لك. تفعيل البصمة: «الملف الشخصي» ← «الأمان والخصوصية» ← «تسجيل الدخول بالبصمة». '
@@ -421,11 +421,18 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
                     **({'reasoning_content': message.reasoning_content} if getattr(message, 'reasoning_content', None) else {})})
                 messages.append({'role': 'system', 'content': sara_forms.CALL_NOTE})
                 continue
+            if sara_forms.call_as_text(message.content):
+                # The last step: one more word from her, with no tool at hand.
+                await release(db)
+                again = await client().chat.completions.create(
+                    messages=[*messages, {'role': 'system', 'content': sara_forms.LAST_NOTE}], **options(asked, messages))
+                message.content = sara_forms.without_calls(again.choices[0].message.content or message.content, language)
             correction = None if form_retry else sara_forms.review(asked, message.content, 'business', ' '.join(str(m.get('content') or '') for m in messages if m.get('role') == 'user'), messages)
             if not correction and not form_retry and scope.all_mode \
                     and sara_forms.collects_in_all_branches(message.content):
                 correction = sara_forms.ALL_BRANCHES_NOTE
-            if not correction and not figure_retry and (wrong := sara_forms.unread_figures(asked, message.content, messages)):
+            if not correction and not figure_retry and (wrong := sara_forms.unread_figures(asked, message.content, messages)
+                                                                  or sara_forms.alien_currency(asked, message.content, messages)):
                 figure_retry = True
                 messages.append({'role': 'assistant', 'content': message.content,
                     **({'reasoning_content': message.reasoning_content} if getattr(message, 'reasoning_content', None) else {})})

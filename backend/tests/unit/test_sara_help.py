@@ -45,3 +45,41 @@ def test_she_answers_in_the_language_he_writes():
     assert spoken('How much is the dollar today?') == 'en' and spoken('Hello') == 'en'
     assert spoken('كم سعر Coca Cola') == 'ar' and spoken('Coca Cola 330ml') == 'ar' and spoken('') == 'ar'
     assert spoken('كم في الصندوق', 'en') == 'ar' and spoken('Coca Cola', 'en') == 'en' and spoken('', 'en') == 'en'
+
+
+def test_a_count_is_never_lost_behind_a_note():
+    from app.domain.services import sara_forms
+    def said(q, draft, end):
+        return sara_forms.keep_answer([{'role': 'user', 'content': q}, {'role': 'assistant', 'content': draft, 'tool_calls': [{}]},
+                                       {'role': 'tool', 'content': '{}'}], end)
+    assert '4 أكياس' in said('كم عندي أرز', 'عندك 4 أكياس.', 'المنتج موجود في صفحة «المخزون».')
+    assert '3.25' in said('كم ربحي في علبة الشاي', 'ربحك 3.25 في العلبة.', 'ملاحظة: الربح أعلاه متوقع.')
+    assert said('كم عندي أرز', 'أقرأ المنتجات الآن.', 'عندك 4 أكياس.') == 'عندك 4 أكياس.'
+
+
+def test_the_current_figure_is_the_one_called_current():
+    import json
+    from app.domain.services import sara_forms as f
+    read = [{'role': 'system', 'content': json.dumps([{'id': 'a' * 8, 'name': 'الكاش', 'balance': 600, 'currency': 'SAR'}], ensure_ascii=False)},
+            {'role': 'user', 'content': 'كم صار الكاش'}]
+    bad = 'الكاش الحالي **600 ريال سعودي**. بعد مصروف الغداء **50 ريال سعودي**، صار المتبقي **550 ريال سعودي**.'
+    assert f.stale_record('كم صار الكاش', bad, read) == ['550']
+    assert f.stale_record('كم صار الكاش', 'كان 650 ريال سعودي، وصار الآن **600 ريال سعودي**.', read) == []
+    assert f.stale_record('كم صار الكاش', 'الكاش الآن 600 ريال سعودي.', read) == []
+
+
+def test_credit_is_not_a_dinar_and_a_balance_is_read():
+    from app.domain.services import sara_forms as f
+    chat = [{'role': 'user', 'content': 'اطلب من النخبة 24 صابون بـ 2.7 دين'}, {'role': 'user', 'content': 'وكم صار للنخبة'}]
+    assert f.alien_currency('وكم صار للنخبة', 'رصيده عليك الآن **2.7 دينار**.', chat) == ['2.7']
+    assert f.unread_figures('وكم صار للنخبة', 'رصيده عليك الآن 2.7 ريال سعودي.', chat) == ['2.7']
+    kuwait = [*chat, {'role': 'tool', 'content': '{"currency": "KWD", "balance": 2.7}'}]
+    assert f.alien_currency('كم رصيده', 'رصيده 2.7 دينار كويتي', kuwait) == []
+
+
+def test_a_bare_call_mark_never_reaches_him():
+    from app.domain.services import sara_forms as f
+    for mark in ('<｜｜DSML｜｜ calls>', '<｜DSML｜function_calls>', '<invoke name="x">'):
+        assert f.call_as_text(mark) and '<' not in f.without_calls(mark)
+        assert f.without_calls('الفرع الرئيسي أعلى ربحًا.\n' + mark) == 'الفرع الرئيسي أعلى ربحًا.'
+    assert not f.call_as_text('الربح < 5% من البيع')

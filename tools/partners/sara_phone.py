@@ -234,6 +234,9 @@ GET /business/enabled-currencies""".replace("\n", "|").split("|") if x.strip()]
                 if not b: raise Refused("nothing to change")
                 p.update({x: (f(v) if x in ("price", "cost_price", "min_stock") else v) for x, v in b.items() if v is not None and x in p})
             elif verb == "DELETE" and len(parts) == 2: self.products.remove(self._by(self.products, k))
+            elif parts[-1] == "prices" and verb == "PUT":
+                first = (b.get("prices") or [{}])[0]
+                if first.get("price") is not None: self._by(self.products, k)["price"] = first["price"]
             elif parts[-1] in ("units", "barcodes", "prices"): self._by(self.products, k)
             else: raise Refused(f"{verb} {path}")
         elif path == "/inventory/adjust":

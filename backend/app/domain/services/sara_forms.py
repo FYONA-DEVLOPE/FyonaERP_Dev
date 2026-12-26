@@ -602,6 +602,7 @@ CLAIM_NOTE = (
 _BUTTON_LINE = re.compile(r'اضغط|زر\b|الزر|أفتح|افتح لك|تحب|شي ثاني|تحت أمرك|(?:tap|press|click)\b.{0,30}\bbutton|button below|anything else', re.I)
 
 
+_ASKS_COUNT = re.compile(r'(?:^|\s)(?:كم|بكم|how (?:much|many))\b', re.I)
 _ASKS_WAY = re.compile(r'^\W*(?:كيف|وين|أين|اين|فين|شلون|طريق[ةه]|من وين|how\b|where\b)', re.I)
 
 
@@ -624,6 +625,9 @@ def keep_answer(messages, reply: str) -> str:
     path = r'«[^»]+»|\*\*[^*]+\*\*|←|→'
     told = told or (_ASKS_WAY.search(asked) and len(draft) >= 60 and re.search(path, draft)
                     and (not re.search(path, reply) or len(reply) < len(draft) / 2))
+    # «الربح أعلاه…» with nothing above it, or a «كم» answered with no figure.
+    told = told or (draft and re.search(r'أعلاه|above\b', reply)) or (
+        _ASKS_COUNT.search(asked) and re.search(r'\d', draft) and not re.search(r'\d', reply))
     if told and draft not in reply:
         return draft if _BUTTON_LINE.search(draft) else draft + '\n\n' + reply.strip()
     if (len(draft) >= 200 or figures) and (figures or len(reply) < len(draft) / 2) and draft not in reply:
@@ -704,6 +708,8 @@ def unread_figures(query: str, reply: str, messages, data_in_system: bool = Fals
         turn.append(m)
     if not data_in_system and not any(m.get('role') == 'tool' for m in turn):
         # Nothing was read for this question: every figure is from memory.
+        # «كم صار للنخبة؟»: what he typed for one line is no balance either.
+        his = set() if _STATE.search(str(query or '')) else his
         return [m for m, v in said.items() if not any(abs(v - h) < .011 for h in his)]
     near = lambda a, pool: any(abs(a - b) <= max(.011, b * 1e-6) for b in pool)  # noqa: E731
     wrong = [m for m, v in said.items() if v > 9 and not near(v, read) and not near(v, his)]
@@ -780,6 +786,29 @@ _LEFT = re.compile(r'باقي|بقي|متبق|عليه|علي\b|\bleft\b|remain|
 _NOW = re.compile(r'(?:^|\s)و?(?:كم|بكم)\b|رصيد|how much|balance', re.I)
 
 
+_STATE = re.compile(r'صار|رصيد|باقي|بقي|الآن|الان|الحين|دحين|\bnow\b|balance|\bleft\b', re.I)
+_CURRENT = re.compile(r'(?:صار|الآن|الان|الحين|دحين|حالي|المتبقي|الباقي|باقي|بقي|\bnow\b|\bleft\b|remaining|became)[^\d\n]{0,30}$', re.I)
+_KINDS = ((r'دينار|\bdinars?\b', r'KWD|BHD|IQD|JOD|TND|LYD|DZD|RSD|MKD|دينار|dinar'), (r'درهم|\bdirhams?\b', r'AED|MAD|درهم|dirham'),
+          (r'لير[ةه]|\bliras?\b', r'TRY|SYP|LBP|لير|lira'), (r'جنيه|\bpounds?\b', r'EGP|SDG|GBP|SYP|LBP|SSP|جنيه|pound'),
+          (r'يورو|\beuros?\b', r'EUR|يورو|euro'), (r'روبي[ةه]|\brupees?\b', r'INR|PKR|روبي|rupee'))
+
+
+def alien_currency(query: str, reply: str, messages) -> list[str]:
+    """An amount in a currency neither he nor his data named: «دين» (on
+    credit) was read as dinars (live 26-12). Business only: its currencies
+    reach her in what is read, never in the prompt alone."""
+    text = str(reply or '').translate(_EASTERN)
+    if _ESTIMATE.search(text) or re.search(r'سعر صرف|exchange rate', f'{query} {text}', re.I):
+        return []
+    known = str(query or '') + ' '.join(str(m.get('content') or '') for m in messages or []
+                                        if isinstance(m, dict) and m.get('role') in ('user', 'tool'))
+    out = []
+    for word, codes in _KINDS:
+        if not re.search(codes, known, re.I):
+            out += re.findall(rf'(\d[\d,٬]*(?:\.\d+)?)\**\s*(?:{word})', text, re.I)
+    return out
+
+
 def stale_record(query: str, reply: str, messages) -> list[str]:
     """«كم باقي عليه؟» about one record of his must state that record's own
     current figure (live 26-12: 10,500 for a goal that stands at 10,000)."""
@@ -803,7 +832,14 @@ def stale_record(query: str, reply: str, messages) -> list[str]:
     if not left and any('remaining' in r for r in about):
         return []       # «كم سدد؟», «كم أصل الدين؟»
     if any(abs(v - n) <= .011 for v in said.values() for n in now):
-        return []
+        # The right figure is there, but is another one called the current
+        # one? «الحالي 600، بعد الغداء صار المتبقي 550» (live 26-12).
+        text = str(reply or '').translate(_EASTERN)
+        fine = now | {float(r[k]) for r in about for k in ('amount', 'target_amount', 'current_amount') if k in r}
+        fine |= {float(r['target_amount']) - float(r['current_amount']) for r in about if 'current_amount' in r and 'target_amount' in r}
+        read = {abs(x) for m in messages or [] if isinstance(m, dict) and m.get('role') in ('tool', 'system') for x in _numbers(m.get('content'))}
+        return [m[1] for m in _MONEY_SAID.finditer(text) if _CURRENT.search(text[:m.start()])
+                and not any(abs(said[m[1]] - x) <= .011 for x in fine | read)]
     whole = {float(r[k]) for r in about for k in ('amount', 'target_amount') if k in r}
     return [m for m, v in said.items() if v not in whole] or list(said)
 
@@ -824,9 +860,13 @@ def standing(messages) -> str:
 
 
 # A tool call written out as text instead of being made (live 26-12).
-_CALL_TEXT = re.compile(r'<\W*(?:DSML\W*)?/?(?:antml:)?(?:invoke|parameter|function_calls?|tool_calls?)\b', re.I)
+_CALL_TEXT = re.compile(r'<\W*DSML\b|<\W*(?:DSML\W*)?/?(?:antml:)?(?:invoke|parameter|function_calls?|tool_calls?)\b', re.I)
 CALL_NOTE = ('كتبت نداء الأداة نصًا فلم يُنفذ، والمستخدم لا يجب أن يراه. استدع الأداة نفسها نداءً حقيقيًا الآن إن كانت العملية مطلوبة في آخر رسالة، '
              'وإلا فأجب عن سؤاله بكلام عادي. You wrote a tool call as text: call the tool, or answer his question in plain words.')
+
+
+LAST_NOTE = ('انتهت القراءة لهذا السؤال. لا تستدعي أي أداة ولا تكتبي نداءً؛ أجيبي الآن بكلام عادي مما قرأته أعلاه، واذكري ما لم تقرئيه إن كان مهمًا. '
+             'Reading is over for this question: answer now in plain words from what was read above.')
 
 
 def call_as_text(reply: str) -> bool:
