@@ -124,9 +124,10 @@ abstract final class DeskSound {
       _players[asset] ??= _open(asset);
 
   static Future<AudioPlayer?> _open(String asset) async {
+    AudioPlayer? player;
     try {
       final raised = await _raised(asset);
-      final player = AudioPlayer(
+      player = AudioPlayer(
         playerId: 'fyona_desk_${asset.replaceAll(RegExp('[^a-zA-Z0-9]'), '_')}',
       );
       await player.setReleaseMode(ReleaseMode.stop);
@@ -135,8 +136,14 @@ abstract final class DeskSound {
       );
       return player;
     } catch (_) {
-      // Tried again at the next play.
-      unawaited(Future<void>.delayed(Duration.zero, () => _players.remove(asset)));
+      // Tried again at the next play, by a new player — only after this one
+      // is gone: two with one id closed the program (26-12).
+      unawaited(Future<void>(() async {
+        try {
+          await player?.dispose();
+        } catch (_) {}
+        _players.remove(asset);
+      }));
       return null;
     }
   }

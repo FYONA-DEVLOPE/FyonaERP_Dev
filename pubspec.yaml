@@ -91,6 +91,12 @@ dependencies:
   webview_flutter_wkwebview: ^3.23.0
   tray_manager: 0.5.1
   launch_at_startup: 0.5.1
+dependency_overrides:
+  # Upstream 4.4.1 closed the program now and then when a sound failed to
+  # open: repaired copy, see FYONA.md inside (26-12).
+  audioplayers_windows:
+    path: third_party/audioplayers_windows
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

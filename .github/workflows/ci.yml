@@ -94,6 +94,7 @@ jobs:
               - 'windows/runner/**'
               - 'windows/flutter/**'
               - 'windows/CMakeLists.txt'
+              - 'third_party/**'
               - 'tools/ci/**'
               - '.github/workflows/ci.yml'
             backend:
@@ -106,6 +107,7 @@ jobs:
               - 'windows/runner/**'
               - 'windows/flutter/**'
               - 'windows/CMakeLists.txt'
+              - 'third_party/**'
             backup:
               - 'lib/core/backup/**'
               - 'lib/core/media/**'
@@ -523,6 +525,21 @@ jobs:
           if ($app.HasExited) { throw "app exited with $($app.ExitCode)" }
           "running, memory {0:N0} MB" -f ($app.WorkingSet64 / 1MB)
           Stop-Process -Id $app.Id -Force
+      # 26-12: a memory error in the sound library closed about 1 start in 30,
+      # so one plain start proves little. With page heap every touch of freed
+      # memory stops the program at once (it stopped 52 of 60 starts).
+      - name: The app starts without memory errors
+        shell: pwsh
+        run: |
+          $g = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\gflags.exe"
+          & $g /p /enable fyona_flutter.exe /full
+          foreach ($i in 1..4) {
+            $app = Start-Process "$env:LOCALAPPDATA\Programs\FYONA ERP\fyona_flutter.exe" -PassThru; $null = $app.Handle
+            if ($app.WaitForExit(30000)) { throw "start ${i}: app exited with $('{0:X8}' -f $app.ExitCode)" }
+            Stop-Process -Id $app.Id -Force; Start-Sleep 1
+          }
+          & $g /p /disable fyona_flutter.exe
+          '4 starts, no memory error'
       # The admin's update page knows the app and its version from this
       # name (owner 12-12): FYONA-ERP-Setup-<version>-<build>.exe
       - name: Name the setup by its version and build
