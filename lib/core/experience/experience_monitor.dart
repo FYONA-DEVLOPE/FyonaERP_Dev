@@ -40,7 +40,7 @@ class ExperienceMonitor {
   /// device still running an older build from a fault that came back
   /// (20-12: a computer kept reporting a fault fixed the night before).
   /// Changed with every delivery.
-  static const buildMark = '25-12c';
+  static const buildMark = '26-12a';
 
   /// The version as the monitoring centre reads it.
   static String stamped(String version) => '$version ($buildMark)';
