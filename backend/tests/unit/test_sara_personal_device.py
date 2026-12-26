@@ -139,7 +139,12 @@ async def test_device_loop_answers_reads_and_never_keeps_figures(monkeypatch):
     second = await _continue(agent, uid, first, {**EMPTY, 'get_bank_accounts': {'accounts': [
         {'id': 'a1', 'name': 'بنك الرياض', 'currency': 'SAR', 'balance': '1200.00', 'type': 'bank'}]}})
     # The prompt holds the phone's accounts exactly as the server's context did.
-    assert 'بنك الرياض' in seen[0][0]['content'] and '1200.00' in seen[0][0]['content']
+    rules, his = seen[0][0]['content'], seen[0][1]['content']
+    assert seen[0][1]['role'] == 'system' and 'بنك الرياض' in his and '1200.00' in his
+    # The long rules are the same letter by letter for everyone, so the
+    # provider keeps them; nothing of this user stands before or inside them.
+    assert 'بنك الرياض' not in rules and str(uid) not in rules and len(rules) > 6 * len(his)
+    assert 'سياق هذا المستخدم' in his and 'سياق المستخدم:' not in rules
     assert second.device_calls == [{'id': 't1', 'method': 'TOOL', 'path': 'get_debt_payments',
                                     'params': {'debt_id': 'd1'}}]
     third = await _continue(agent, uid, second, {'get_debt_payments': {'payments': [{'id': 'p1', 'amount': 250}]}})
@@ -276,3 +281,23 @@ async def test_process_is_always_device_mode(monkeypatch):
     uid = uuid4()
     response = await _agent(NoPersonalTablesDb(), uid).process('كم رصيدي', _ctx(uid), device=False)
     assert response.device_calls and response.state
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('lang', ['ar', 'en'])
+async def test_two_users_two_questions_one_set_of_rules(monkeypatch, lang):
+    """What is paid in full is only what differs (owner 26-12)."""
+    _forbid_server_reads(monkeypatch)
+    first = []
+    for question, bank in (('كم رصيدي', 'بنك الرياض'), ('كيف أضيف هدف ادخار', 'الكريمي')) if lang == 'ar' else (
+            ('what is my balance', 'Riyad'), ('how do I add a savings goal', 'Kuraimi')):
+        seen = _model(monkeypatch, 'ok')
+        uid = uuid4()
+        ctx = _ctx(uid)
+        ctx.language, ctx.user_name, ctx.current_screen = lang, bank + ' owner', bank + ' page'
+        agent = _agent(NoPersonalTablesDb(), uid)
+        start = await agent.process(question, ctx, device=True)
+        await _continue(agent, uid, start, {**EMPTY, 'get_bank_accounts': {'accounts': [
+            {'id': 'a1', 'name': bank, 'currency': 'SAR', 'balance': '9.00', 'type': 'bank'}]}})
+        first.append(seen[0][0]['content'])
+    assert first[0] == first[1]

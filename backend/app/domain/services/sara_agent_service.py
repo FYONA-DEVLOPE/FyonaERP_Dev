@@ -1174,6 +1174,10 @@ def classify_intent(query: str) -> IntentClassification:
 #  PROMPT BUILDER
 # ═══════════════════════════════════════════════════════════════
 
+# Between the rules every user shares and what is his alone.
+HIS_CONTEXT = '\n\n=== سياق هذا المستخدم الآن · This user, now ===\n'
+
+
 def build_dynamic_prompt(
     ctx: AgentContext,
     intent: IntentClassification,
@@ -1250,35 +1254,39 @@ def _build_prompt_en(
             "Do not use create_transaction in business mode — personal banking operations (deposit/withdraw/transfer) are only for the personal account mode.",
         ]
 
-    parts += [
+    # What changes from user to user and from minute to minute is said last:
+    # the provider keeps the unchanged beginning of a request, at 2% of its
+    # price, only up to the first difference (owner 26-12).
+    own: list = []
+    own += [
         "",
         "User context:",
         f"- Name: {ctx.user_name}",
         f"- Account type: {'Business' if ctx.account_type == 'business' else 'Personal'}",
     ]
     if ctx.company_name:
-        parts.append(f"- Company: {ctx.company_name}")
-    parts.extend([
+        own.append(f"- Company: {ctx.company_name}")
+    own.extend([
         f"- Current screen: {ctx.current_screen or 'Home'}",
         f"- Date: {datetime.now().strftime('%Y-%m-%d')}",
     ])
 
     # ─── App Awareness section ─────────────────────────────────
     if ctx.subscription_plan or ctx.network_status or ctx.current_tab or ctx.last_operation:
-        parts.append("")
-        parts.append("Current app state (App State):")
+        own.append("")
+        own.append("Current app state (App State):")
         if ctx.subscription_plan:
-            parts.append(f"- Subscription: {ctx.subscription_plan} ({ctx.subscription_status or 'unknown'})")
+            own.append(f"- Subscription: {ctx.subscription_plan} ({ctx.subscription_status or 'unknown'})")
         if ctx.network_status:
-            parts.append(f"- Network status: {ctx.network_status}")
+            own.append(f"- Network status: {ctx.network_status}")
         if ctx.current_tab:
-            parts.append(f"- Active tab: {ctx.current_tab}")
+            own.append(f"- Active tab: {ctx.current_tab}")
         if ctx.last_screen:
-            parts.append(f"- Last screen visited: {ctx.last_screen}")
+            own.append(f"- Last screen visited: {ctx.last_screen}")
         if ctx.last_operation:
-            parts.append(f"- Last operation performed: {ctx.last_operation}")
+            own.append(f"- Last operation performed: {ctx.last_operation}")
         if ctx.pending_operations:
-            parts.append(f"- Pending operations: {', '.join(ctx.pending_operations)}")
+            own.append(f"- Pending operations: {', '.join(ctx.pending_operations)}")
 
     # ─── Security section (prompt-injection defense) ─────────────
     parts.extend([
@@ -1303,69 +1311,69 @@ def _build_prompt_en(
 
     # ─── Memory section ────────────────────────────────────────
     if memory:
-        parts.append("")
-        parts.append("Your memory from previous conversations:")
+        own.append("")
+        own.append("Your memory from previous conversations:")
         if memory.get("current_task"):
-            parts.append(f"- Current task: {memory['current_task']}")
+            own.append(f"- Current task: {memory['current_task']}")
         if memory.get("last_operation"):
-            parts.append(f"- Last operation in the app: {memory['last_operation']}")
+            own.append(f"- Last operation in the app: {memory['last_operation']}")
         if memory.get("preferences"):
             prefs = ", ".join(f"{k}: {v}" for k, v in memory["preferences"].items())
-            parts.append(f"- User preferences: {prefs}")
+            own.append(f"- User preferences: {prefs}")
         turns = memory.get("turns", [])
         if turns:
             last_turns = turns[-6:]
-            parts.append("- Summary of the latest conversation:")
+            own.append("- Summary of the latest conversation:")
             for t in last_turns:
                 label = "User" if t.get("role") == "user" else "Sara"
                 content = (t.get("content") or "")[:200]
-                parts.append(f"  {label}: {content}")
+                own.append(f"  {label}: {content}")
 
     # ─── Knowledge graph section ───────────────────────────────
     if relationships:
-        parts.append("")
-        parts.append(relationships)
+        own.append("")
+        own.append(relationships)
 
-    parts.extend(["", ""])
+    own.extend(["", ""])
 
     # ─── Data section ──────────────────────────────────────
     if data:
-        parts.append("His phone's data as it is this moment, after the last executed operation (every deposit, expense or payment "
+        own.append("His phone's data as it is this moment, after the last executed operation (every deposit, expense or payment "
                      "mentioned in the chat is already in it). State its figures as they are; never subtract or add an earlier operation again:")
         for key, value in data.items():
             if isinstance(value, list):
                 items_str = "\n".join(
                     f"  {json.dumps(v, ensure_ascii=False)}" for v in value[:60]
                 )
-                parts.append(f"\n{key}:\n{items_str}")
+                own.append(f"\n{key}:\n{items_str}")
                 if len(value) > 60:
-                    parts.append(f"  ... and {len(value) - 60} more")
+                    own.append(f"  ... and {len(value) - 60} more")
             elif isinstance(value, dict):
                 details = "\n".join(f"  {k}: {v}" for k, v in value.items())
-                parts.append(f"\n{key}:\n{details}")
+                own.append(f"\n{key}:\n{details}")
             else:
-                parts.append(f"\n{key}: {value}")
-        parts.append("")
+                own.append(f"\n{key}: {value}")
+        own.append("")
 
     # ─── Intent section ──────────────────────────────────────
     if intent.category == "navigation":
-        parts.append(
+        own.append(
             f"The user wants to navigate to: {intent.subcategory}\n"
             f"Call open_app_screen to open the page."
         )
     elif intent.category == "create":
-        parts.append(
+        own.append(
             "The user wants to create a new entity.\n"
             "Ask for the required details first, then call create_entity."
         )
     elif intent.category == "transaction":
-        parts.append(
+        own.append(
             "The user wants to perform a financial operation (deposit/withdraw/transfer).\n"
             "When amount, currency and account are known (transfer: both accounts) call create_transaction at once — the app shows the confirmation card; never ask for a typed confirmation first. "
             "Transfer needs both currencies (from_currency + to_currency) — if either bank is multi-currency ask for the specific currency with a bullet list before executing. Never pick at random. Transfer is atomic: withdraw + deposit together or nothing."
         )
     elif intent.category == "help":
-        parts.append(
+        own.append(
             "The user is asking for help or an explanation.\n"
             "Use get_app_help or explain from your own knowledge."
         )
@@ -1551,7 +1559,7 @@ def _build_prompt_en(
         "- Never write a mixed-language sentence. Produce 100% clean English text.",
     ])
 
-    return "\n".join(parts)
+    return "\n".join(parts) + HIS_CONTEXT + "\n".join(own)
 
 
 def _build_prompt_ar(
@@ -1619,35 +1627,39 @@ def _build_prompt_ar(
             "أنت في وضع حساب الأعمال. لا تستخدم create_transaction في وضع الأعمال — العمليات البنكية الشخصية (إيداع/سحب/تحويل) خاصة بوضع الحساب الشخصي فقط.",
         ]
 
-    parts = scope_prompt + [
-        "",
-        f"سياق المستخدم:",
+    parts = list(scope_prompt)
+    # What changes from user to user and from minute to minute is said last:
+    # the provider keeps the unchanged beginning of a request, at 2% of its
+    # price, only up to the first difference (owner 26-12).
+    own: list = []
+    own += [
+        "سياق المستخدم:",
         f"- الاسم: {ctx.user_name}",
         f"- نوع الحساب: {'أعمال' if ctx.account_type == 'business' else 'شخصي'}",
     ]
     if ctx.company_name:
-        parts.append(f"- المنشأة: {ctx.company_name}")
-    parts.extend([
+        own.append(f"- المنشأة: {ctx.company_name}")
+    own.extend([
         f"- الشاشة الحالية: {ctx.current_screen or 'الرئيسية'}",
         f"- التاريخ: {datetime.now().strftime('%Y-%m-%d')}",
     ])
 
     # ─── App Awareness section ─────────────────────────────────
     if ctx.subscription_plan or ctx.network_status or ctx.current_tab or ctx.last_operation:
-        parts.append("")
-        parts.append("حالة التطبيق الحالية (App State):")
+        own.append("")
+        own.append("حالة التطبيق الحالية (App State):")
         if ctx.subscription_plan:
-            parts.append(f"- الاشتراك: {ctx.subscription_plan} ({ctx.subscription_status or 'غير معروف'})")
+            own.append(f"- الاشتراك: {ctx.subscription_plan} ({ctx.subscription_status or 'غير معروف'})")
         if ctx.network_status:
-            parts.append(f"- حالة الإنترنت: {ctx.network_status}")
+            own.append(f"- حالة الإنترنت: {ctx.network_status}")
         if ctx.current_tab:
-            parts.append(f"- التبويب النشط: {ctx.current_tab}")
+            own.append(f"- التبويب النشط: {ctx.current_tab}")
         if ctx.last_screen:
-            parts.append(f"- آخر شاشة زارها: {ctx.last_screen}")
+            own.append(f"- آخر شاشة زارها: {ctx.last_screen}")
         if ctx.last_operation:
-            parts.append(f"- آخر عملية نفذها: {ctx.last_operation}")
+            own.append(f"- آخر عملية نفذها: {ctx.last_operation}")
         if ctx.pending_operations:
-            parts.append(f"- عمليات معلقة: {', '.join(ctx.pending_operations)}")
+            own.append(f"- عمليات معلقة: {', '.join(ctx.pending_operations)}")
 
     # ─── Security section (prompt-injection defense) ─────────────
     parts.extend([
@@ -1672,78 +1684,78 @@ def _build_prompt_ar(
 
     # ─── Memory section ────────────────────────────────────────
     if memory:
-        parts.append("")
-        parts.append("ذاكرتك من المحادثات السابقة:")
+        own.append("")
+        own.append("ذاكرتك من المحادثات السابقة:")
         if memory.get("current_task"):
-            parts.append(f"- المهمة الحالية: {memory['current_task']}")
+            own.append(f"- المهمة الحالية: {memory['current_task']}")
         if memory.get("last_operation"):
-            parts.append(f"- آخر عملية في التطبيق: {memory['last_operation']}")
+            own.append(f"- آخر عملية في التطبيق: {memory['last_operation']}")
         if memory.get("preferences"):
             prefs = ", ".join(f"{k}: {v}" for k, v in memory["preferences"].items())
-            parts.append(f"- تفضيلات المستخدم: {prefs}")
+            own.append(f"- تفضيلات المستخدم: {prefs}")
         turns = memory.get("turns", [])
         if turns:
             last_turns = turns[-6:]
-            parts.append("- ملخص آخر محادثة:")
+            own.append("- ملخص آخر محادثة:")
             for t in last_turns:
                 label = "المستخدم" if t.get("role") == "user" else "سارة"
                 content = (t.get("content") or "")[:200]
-                parts.append(f"  {label}: {content}")
+                own.append(f"  {label}: {content}")
 
     # ─── Knowledge graph section ───────────────────────────────
     if relationships:
-        parts.append("")
-        parts.append(relationships)
+        own.append("")
+        own.append(relationships)
 
-    parts.extend([
+    own.extend([
         "",
     ])
 
     # ─── Data section ──────────────────────────────────────
     if data:
-        parts.append("بيانات هاتفه كما هي هذه اللحظة، بعد آخر عملية نُفّذت (كل إيداع أو صرف أو سداد ذُكر في المحادثة محسوب فيها أصلاً). "
+        own.append("بيانات هاتفه كما هي هذه اللحظة، بعد آخر عملية نُفّذت (كل إيداع أو صرف أو سداد ذُكر في المحادثة محسوب فيها أصلاً). "
                      "اذكر أرقامها كما هي: لا تطرح منها عملية سابقة ولا تضفها، حتى لو كانت آخر رسالة:")
         for key, value in data.items():
             if isinstance(value, list):
                 items_str = "\n".join(
                     f"  {json.dumps(v, ensure_ascii=False)}" for v in value[:60]
                 )
-                parts.append(f"\n{key}:\n{items_str}")
+                own.append(f"\n{key}:\n{items_str}")
                 if len(value) > 60:
-                    parts.append(f"  ... و{len(value) - 60} أخرى")
+                    own.append(f"  ... و{len(value) - 60} أخرى")
             elif isinstance(value, dict):
                 details = "\n".join(f"  {k}: {v}" for k, v in value.items())
-                parts.append(f"\n{key}:\n{details}")
+                own.append(f"\n{key}:\n{details}")
             else:
-                parts.append(f"\n{key}: {value}")
-        parts.append("")
+                own.append(f"\n{key}: {value}")
+        own.append("")
 
     # ─── Intent section ──────────────────────────────────────
     if intent.category == "navigation":
-        parts.append(
+        own.append(
             f"المستخدم يريد التنقل إلى: {intent.subcategory}\n"
             f"استخدم open_app_screen لفتح الصفحة."
         )
     elif intent.category == "create":
-        parts.append(
+        own.append(
             "المستخدم يريد إنشاء كيان جديد.\n"
             "اسأله عن التفاصيل المطلوبة ثم استخدم create_entity."
         )
     elif intent.category == "transaction":
-        parts.append(
+        own.append(
             "المستخدم يريد تنفيذ عملية مالية (إيداع/سحب/تحويل).\n"
             "إذا عُرف المبلغ والعملة والحساب (وللتحويل الحسابان) فاستدعِ create_transaction فوراً — التطبيق يعرض بطاقة التأكيد، ولا تطلب تأكيداً نصياً قبلها. "
             "التحويل يتطلب العملتين معاً (مثال: from_currency=USD, to_currency=YER_OLD) وإن كان أي بنك متعدد العملات اسأل عن العملة المحددة بقائمة نقطية قبل التنفيذ. "
             "ممنوع اختيار حساب أو عملة عشوائياً — إن غاب أي عنصر اسأل عنه أولاً بقائمة نقطية. التحويل ذري: لا إيداع بدون سحب."
         )
     elif intent.category == "delete":
-        parts.append(
+        own.append(
             "المستخدم يريد حذف عنصر (دين/هدف/ميزانية/معاملة متكررة/حساب بنكي).\n"
             "اقرأ القائمة، وحدد العنصر بالاسم، واستدعِ أداة الحذف بمعرفه في هذا الرد نفسه: التطبيق يعرض بطاقة «هل تحذف؟» وهي التأكيد، فلا تسأله أنت. "
             "اسأل فقط إن طابق الاسم أكثر من عنصر. ولا تقل إن العنصر غير موجود قبل قراءة القائمة."
         )
     elif intent.category == "help":
-        parts.append(
+        own.append(
             "المستخدم يطلب مساعدة أو شرح.\n"
             "استخدم get_app_help أو اشرح من معرفتك."
         )
@@ -1941,7 +1953,7 @@ def _build_prompt_ar(
             "- لا تستخدمي الإنجليزي في ردودك.",
         ])
 
-    return "\n".join(parts)
+    return "\n".join(parts) + HIS_CONTEXT + "\n".join(own)
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -2850,15 +2862,18 @@ class SaraAgentService:
             relationships = format_relationships_for_prompt(feature) if feature else None
 
             # 4. Build dynamic prompt (with memory + relationships + app state)
-            system_prompt = build_dynamic_prompt(ctx, intent, data, memory=memory, relationships=relationships)
-            system_prompt += policy(subscription_context)
+            # The rules first, the same letter by letter for everyone (kept by
+            # the provider); this user's own facts in a second message.
+            system_prompt, _, his = build_dynamic_prompt(ctx, intent, data, memory=memory,
+                                                         relationships=relationships).partition(HIS_CONTEXT)
+            his = HIS_CONTEXT.strip() + '\n' + his + policy(subscription_context)
             from app.domain.services import sara_help, sara_names, system_now
             system_prompt += '\n\n' + sara_names.GLOSSARY
-            system_prompt += sara_help.note(query, 'p', 'en' if is_en else 'ar')
-            system_prompt += await system_now.user_maintenance_rule(self._db, 'personal', 'en' if is_en else 'ar')
+            his += sara_help.note(query, 'p', 'en' if is_en else 'ar')
+            his += await system_now.user_maintenance_rule(self._db, 'personal', 'en' if is_en else 'ar')
             from app.domain.services import hijri
             from app.domain.services.sara_analytics import load_user_timezone_name as _tz_of
-            system_prompt += hijri.today_line(await _tz_of(self._db, self._user_id), 'en' if is_en else 'ar')
+            his += hijri.today_line(await _tz_of(self._db, self._user_id), 'en' if is_en else 'ar')
             system_prompt += ('\nExporting personal data as a file: the Backup page, button "Export data". Personal has no import. Fingerprint lock exists: Profile → Security → the fingerprint sign-in switch.'
                               if is_en else '\nتصدير بيانات القسم الشخصي في ملف: صفحة «النسخ الاحتياطي» ثم زر «تصدير البيانات». لا يوجد استيراد في القسم الشخصي. قفل التطبيق بالبصمة موجود: «الملف الشخصي» ← «الأمان والخصوصية» ← «تسجيل الدخول بالبصمة».')
             system_prompt += sara_forms.prompt('personal', 'en' if is_en else 'ar')
@@ -2868,7 +2883,7 @@ class SaraAgentService:
             system_prompt += '\n' + conversation_policy('en' if is_en else 'ar')
             system_prompt += '\nComplete available currency catalog: ' + ', '.join(currency_catalog())
             if knowledge:
-                system_prompt += f"\n\n📚 معلومات المساعدة (استخدمها إذا لزم الأمر):\n{knowledge}"
+                his += f"\n\n📚 معلومات المساعدة (استخدمها إذا لزم الأمر):\n{knowledge}"
             # 4b. Full app catalog: every section + route, plus the live
             # catalog streamed by the installed app so screens added in newer
             # app builds are known to Sara without any backend change.
@@ -2888,13 +2903,13 @@ class SaraAgentService:
             # 5. Build messages: bounded history (frontend's retrieval is source of truth for long memory).
             # Frontend sends recent+relevant (≤10) from its persistent file; memory is fallback only
             # for the first turns before the file exists. Never drop the relevant older slice.
-            messages = [{"role": "system", "content": system_prompt}]
+            messages = [{"role": "system", "content": system_prompt}, {"role": "system", "content": his}]
             history_source = conversation_history or memory.get("turns") or []
             # Keep at most 10 turns (recent + relevant) — frontend already bounded it.
             for msg in history_source[-10:]:
                 if isinstance(msg, dict) and msg.get("role") in ("user", "assistant"):
                     messages.append({"role": msg["role"], "content": msg.get("content", "")})
-            if len(messages) > 1:
+            if len(messages) > 2:
                 messages.append({"role": "system", "content": sara_forms.standing(messages)})
             messages.append({"role": "user", "content": query})
             return await self._run(messages, ctx, query, device=True, intent_str=intent_str,
