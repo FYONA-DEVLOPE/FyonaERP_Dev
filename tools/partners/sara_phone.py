@@ -30,8 +30,8 @@ def new():
 
 class Business:
     ROUTES = [x.strip() for x in """
-GET /customers|GET /customers/{id}|POST /customers|PUT /customers/{id}|GET /customers/{id}/balance|POST /customers/{id}/payments
-GET /suppliers|GET /suppliers/{id}|POST /suppliers|PUT /suppliers/{id}|GET /suppliers/{id}/balance|POST /suppliers/{id}/payments
+GET /customers|GET /customers/{id}|DELETE /customers/{id}|POST /customers|PUT /customers/{id}|GET /customers/{id}/balance|POST /customers/{id}/payments
+GET /suppliers|GET /suppliers/{id}|DELETE /suppliers/{id}|POST /suppliers|PUT /suppliers/{id}|GET /suppliers/{id}/balance|POST /suppliers/{id}/payments
 GET /invoices|GET /invoices/{id}|POST /invoices/issue-sale|POST /invoices/issue-purchase|POST /invoices/{id}/returns
 GET /returns|GET /returns/{kind}/{id}|GET /business/payment-options
 GET /products|GET /products/resolve-barcode|GET /products/{id}|POST /products|PUT /products/{id}|DELETE /products/{id}
@@ -176,6 +176,7 @@ GET /business/enabled-currencies""".replace("\n", "|").split("|") if x.strip()]
             rows = getattr(self, top)
             if verb == "POST" and not k:
                 need(b, "name"); rows.append({"id": new(), "name": b["name"], "phone": b.get("phone"), "balance": 0.0, "currency": "SAR"})
+            elif verb == "DELETE" and len(parts) == 2: rows.remove(self._by(rows, k))
             elif verb == "POST" and parts[-1] == "payments":
                 need(b, "bank_account_id"); m, party = f(b.get("amount")), self._by(rows, k)
                 if m <= 0 or m > party["balance"] + .01: raise Refused(f"{party['name']} owes {party['balance']}")

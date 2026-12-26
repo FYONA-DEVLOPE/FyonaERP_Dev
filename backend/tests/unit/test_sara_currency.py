@@ -235,3 +235,30 @@ def test_ar_prompt_is_masculine_and_complete():
                    "YER_NEW", "get_exchange_rate", "ask_clarification",
                    "receivable", "payable", "get_operation_status"]:
         assert needle in ar, needle
+
+
+def test_he_is_spoken_to_as_a_man():
+    from app.domain.services.sara_presentation import masculine
+    assert masculine('ابدأي بسؤال، واضغطي الزر واختاري الباقة، وإذا ما قدرتي قولي لي') == 'ابدأ بسؤال، واضغط الزر واختر الباقة، وإذا ما قدرت قل لي'
+    same = 'الراجحي اختياري، النادي، يدري، تشتري، إجمالي، صافي، سجلي، بنكي، يحكي، شخصي، كودي'
+    assert masculine(same) == same
+
+
+def test_an_english_marketer_reads_english_button_names():
+    from app.domain.services.partners.sara import in_english
+    out = in_english({"text": "Open «الحساب» then «الفريق».", "diagram": {"kind": "screen", "name": "الحساب", "nav": ["الرئيسية"],
+                      "shots": [{"shot": "account", "spot": "الفريق", "text": "Tap «نسخ»"}]}})
+    assert out["text"] == "Open “Account” then “Team”."
+    assert out["diagram"]["name"] == "Account" and out["diagram"]["nav"] == ["Home"]
+    assert out["diagram"]["shots"][0] == {"shot": "account", "spot": "الفريق", "text": "Tap “Copy”"}
+
+
+def test_the_next_eid_and_a_drawing_a_colon_short():
+    from datetime import date
+    from app.domain.services import hijri
+    from app.domain.services import sara_presentation as p
+    line = hijri.coming(date(2026, 12, 26))
+    assert 'عيد الفطر: 2027-03-09' in line and 'بداية رمضان: 2027-02-08' in line and 'عيد الأضحى: 2027-05-16' in line
+    p._rich.set(2)
+    out = p.present('نص\n::donut توزيع\n| أ | 1 |\n| ب | 2 |\n::', 'ar', 'personal')
+    assert ':::donut توزيع' in out and '\n::\n' not in out + '\n' and out.rstrip().endswith(':::')

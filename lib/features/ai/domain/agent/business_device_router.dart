@@ -15,6 +15,8 @@ import '../../../../core/localization/app_localizations.dart';
 import '../../../core_business/data/local_ledger/business_money.dart';
 import 'sara_display.dart';
 import '../../../core_business/presentation/providers/business_ledger_session.dart';
+import '../../../core_business/presentation/widgets/local_directory_actions.dart' show deleteLocalDebtParty;
+import '../../../personal/data/merchant_api.dart' show merchantApiProvider;
 import '../../../core_business/data/project_settings_api.dart';
 import '../../../dashboard/presentation/providers/business_dashboard_providers.dart';
 import '../../../employees/presentation/providers/employee_providers.dart';
@@ -51,12 +53,14 @@ abstract final class BusinessDeviceRouter {
     ('POST', '/customers', (r, p, q, b) => r(purchaseApiProvider).createCustomer(name: _req(b, 'name'), phone: b['phone']?.toString())),
     ('PUT', '/customers/{id}', (r, p, q, b) => r(purchaseApiProvider).updateCustomer(p['id']!, name: b['name']?.toString(), phone: b['phone']?.toString())),
     ('GET', '/customers/{id}/balance', (r, p, q, b) => r(purchaseApiProvider).customerBalance(p['id']!)),
+    ('DELETE', '/customers/{id}', (r, p, q, b) => _deleteParty(r, DirectoryPartyKind.customer, p['id']!)),
     ('POST', '/customers/{id}/payments', (r, p, q, b) => _payParty(r, DirectoryPartyKind.customer, p['id']!, b)),
     ('GET', '/suppliers', (r, p, q, b) => r(purchaseApiProvider).searchSuppliers(_s(q, 'search'))),
     ('GET', '/suppliers/{id}', (r, p, q, b) => _find(r(purchaseApiProvider).searchSuppliers(''), p['id']!)),
     ('POST', '/suppliers', (r, p, q, b) => r(purchaseApiProvider).createSupplier(name: _req(b, 'name'), phone: b['phone']?.toString())),
     ('PUT', '/suppliers/{id}', (r, p, q, b) => r(purchaseApiProvider).updateSupplier(p['id']!, name: b['name']?.toString(), phone: b['phone']?.toString())),
     ('GET', '/suppliers/{id}/balance', (r, p, q, b) => r(purchaseApiProvider).supplierBalance(p['id']!)),
+    ('DELETE', '/suppliers/{id}', (r, p, q, b) => _deleteParty(r, DirectoryPartyKind.supplier, p['id']!)),
     ('POST', '/suppliers/{id}/payments', (r, p, q, b) => _payParty(r, DirectoryPartyKind.supplier, p['id']!, b)),
 
     // ── invoices ─────────────────────────────────────────────────────────
@@ -368,6 +372,18 @@ abstract final class BusinessDeviceRouter {
         (ledger, grant) => ledger.settle(grant, DirectoryPartyReference(scope: grant.directory, kind: kind, id: id),
             commandId: const Uuid().v4(), accountId: accountId, currency: pay,
             amountMinor: BusinessMoney.minor(_s(b, 'amount')), rate: rate));
+    return {'done': true};
+  }
+
+  /// The customers' and suppliers' pages' own deletion (its permission too).
+  static Future<Object?> _deleteParty(ProviderReader read, DirectoryPartyKind kind, String id) async {
+    final scope = read(businessLocalLedgerScopeProvider);
+    final screen = _screen;
+    if (scope != null && screen != null) {
+      await deleteLocalDebtParty(screen, scope, kind, id);
+    } else {
+      await read(merchantApiProvider).deleteParty(partyKind: kind.name, partyId: id);
+    }
     return {'done': true};
   }
 

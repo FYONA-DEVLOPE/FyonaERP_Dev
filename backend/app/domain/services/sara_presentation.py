@@ -172,9 +172,24 @@ def plain(text):
     return re.sub(r'\n{3,}', '\n\n', '\n'.join(out)).strip()
 
 
+# The user is always spoken to as a man (owner): her own feminine slips.
+_MASCULINE = {'قولي': 'قل', 'اختاري': 'اختر', 'خليكي': 'خليك', 'أنتِ': 'أنت', 'انتي': 'أنت', 'أنتي': 'أنت', **{w + 'ي': w for w in (
+    'راجع أكد تأكد افتح استخدم ابدأ ابدئ اسأل اسمع اضغط اكتب شوف روح تكلم حاول جرب أرسل ارسل اطلب انتظر ركز حدد احسب اعرض جهز تابع انسخ أضف اضف '
+    'علم وضح ذكر أعد اقرأ ادخل ارجع اتصل زور صور شارك لاحظ انتبه احذر استمر تقدر قدرت تتكلم تختار تكتب تضغط تفتح تسأل تعرف تروح تحتاج تجرب تبدأ '
+    'تستخدم تراجع تتأكد تشوف تحاول تتابع تركز تقول تطلب ترسل').split()}}
+_FEMININE = re.compile(r'(?<!\w)([وف]?)(' + '|'.join(sorted(map(re.escape, _MASCULINE), key=len, reverse=True)) + r')(?!\w)')
+
+
+def masculine(text: str) -> str:
+    return _FEMININE.sub(lambda m: m[1] + _MASCULINE[m[2]], str(text or ''))
+
+
 def present(text, language='ar', section=None):
     from app.domain.services.sara_forms import without_calls
     level = _rich.get()
+    # «::donut» with a colon short would be shown as it is written.
+    text = re.sub(r'(?m)^[ \t]*:{2,5}[ \t]*(?=(?:bars|donut|line|steps|cards|progress|screen)\b)', ':::', str(text or ''))
+    text = re.sub(r'(?m)^[ \t]*:{2,5}[ \t]*$', ':::', text)
     text = shots(without_calls(text, language), section)
     if not level:
         text = plain(text)
@@ -184,11 +199,7 @@ def present(text, language='ar', section=None):
         return text
     text = re.sub(r'(?<![\w-])(?:[A-Z]{3}|YER_OLD|YER_NEW)(?![\w-])',
                   lambda m: currency_name(m[0]) if m[0] in currency_catalog() else m[0], text)
-    for old, new in {'راجعي': 'راجع', 'أكدي': 'أكد', 'تأكدي': 'تأكد', 'قولي': 'قل',
-                     'اختاري': 'اختر', 'افتحي': 'افتح', 'استخدمي': 'استخدم',
-                     'تقدري': 'تقدر', 'أنتِ': 'أنت', 'قل لي': 'قل لي'}.items():
-        text = text.replace(old, new)
-    return text
+    return masculine(text)
 
 
 def conversation_policy(language='ar'):

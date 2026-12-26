@@ -52,6 +52,8 @@ def main() -> int:
                 r = c.post(f"{E.USERS}/partners/sara/chat", headers=H, json={"message": q, "history": history[-8:], "language": lang})
                 o = E.data(r) if r.status_code == 200 else {"text": f"HTTP {r.status_code} {r.text[:120]}", "diagram": None}
                 blob = o["text"] + "\n" + json.dumps(o.get("diagram"), ensure_ascii=False)
+                if lang == "en":    # the keys that choose a picture stay Arabic
+                    blob = re.sub(r'"(?:spot|shot)": "[^"]*"', "", blob)
                 why = []
                 if want and not re.search(want, blob, re.I | re.S): why.append("missing " + want)
                 if no and re.search(no, blob, re.I | re.S): why.append("has " + no)

@@ -1357,7 +1357,7 @@ void main() {
     skip: !_enabled,
   );
 
-  testWidgets('Sara settles a customer and a supplier on the branch ledger itself', (tester) async {
+  testWidgets('Sara settles and deletes a customer and a supplier on the branch ledger itself', (tester) async {
     final lab = _Round();
     late WidgetRef screen;
     await tester.runAsync(() async {
@@ -1407,6 +1407,10 @@ void main() {
       await ok('POST', '/customers/${customer['id']}/payments', {'amount': 180, 'bank_account_id': bank['id']});
       expect((await owed('customers', customer), await money()), (0, 600));
       expect((await say('POST', '/customers/${customer['id']}/payments', {'amount': 1, 'bank_account_id': bank['id']}))['success'], isFalse);
+      await ok('DELETE', '/customers/${customer['id']}');
+      expect(await ok('GET', '/customers'), isEmpty);
+      expect(await ok('GET', '/suppliers'), hasLength(1));
+      expect(await money(), 600, reason: 'what was collected stays in the bank');
     });
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(lab.dispose);

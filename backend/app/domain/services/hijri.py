@@ -67,6 +67,22 @@ def describe(day: date) -> str:
     return f"{DAYS[day.weekday()]} {day.isoformat()}{hijri}، فصل {ar}"
 
 
+def coming(day: date, lang: str = "ar") -> str:
+    """The next Ramadan, both Eids and the new year by date (she guessed 20
+    March for an Eid of 9 March, 26-12)."""
+    marks = {(9, 1): ("بداية رمضان", "Ramadan starts"), (10, 1): ("عيد الفطر", "Eid al-Fitr"), (12, 9): ("يوم عرفة", "Day of Arafah"),
+             (12, 10): ("عيد الأضحى", "Eid al-Adha"), (1, 1): ("رأس السنة الهجرية", "Hijri new year"), (1, 10): ("عاشوراء", "Ashura")}
+    out = {}
+    for n in range(370):
+        at = date.fromordinal(day.toordinal() + n)
+        h = of(at)
+        if h and (names := marks.get((h[1], h[2]))) and names[0] not in out:
+            out[names[0]] = f"{names[1] if lang == 'en' else names[0]}: {at.isoformat()}" + (
+                "" if lang == "en" else f" ({DAYS[at.weekday()]})")
+    return ("\nComing occasions by the calendar (sighting may move them a day; never state another date): " if lang == "en" else
+            "\nالمناسبات القادمة حسب التقويم (قد تختلف يوماً بحسب الرؤية، ولا تذكري تاريخاً غيرها): ") + "؛ ".join(out.values()) + "."
+
+
 def today_line(tz_name: str, lang: str = "ar") -> str:
     """The user's own day for Sara's prompt: weekday, both calendars, season
     and the Muslim occasion if any."""
@@ -78,10 +94,11 @@ def today_line(tz_name: str, lang: str = "ar") -> str:
         day = datetime.utcnow().date()
     what = OCCASIONS.get(occasion(day) or "")
     text = describe(day) + (f"، المناسبة: {what}" if what else "")
+    ahead = coming(day, lang)
     if lang == "en":
-        return ("\nThe user's day now: " + text + ". Use the day, season and Muslim occasions when they help the "
+        return (ahead + "\nThe user's day now: " + text + ". Use the day, season and Muslim occasions when they help the "
                 "advice; the Hijri date may differ by a day in some countries.")
-    return ("\nيوم المستخدم الآن: " + text + ". راعي اليوم والموسم ومناسبات المسلمين في نصائحك حين تفيد، "
+    return (ahead + "\nيوم المستخدم الآن: " + text + ". راعي اليوم والموسم ومناسبات المسلمين في نصائحك حين تفيد، "
             "والتاريخ الهجري قد يختلف يوماً في بعض البلدان.")
 
 
