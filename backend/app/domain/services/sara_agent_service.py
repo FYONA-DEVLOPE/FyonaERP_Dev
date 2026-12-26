@@ -2800,7 +2800,7 @@ class SaraAgentService:
             from app.domain.services.sara_names import spoken
             ctx.language = spoken(query, 'en' if (ctx.language or "ar").lower() in ("en", "english") else 'ar')
             is_en = ctx.language == 'en'
-            from app.domain.services.sara_subscriptions import load_context, subscription_reply, cross_section_reply, policy
+            from app.domain.services.sara_subscriptions import load_context, subscription_reply, cross_section_reply, policy_facts, policy_rules
             subscription_context = ctx.subscription_context or await load_context(self._db, self._user_id)
             language = 'en' if is_en else 'ar'
             state = (resume or {}).get('state') or {}
@@ -2866,7 +2866,8 @@ class SaraAgentService:
             # the provider); this user's own facts in a second message.
             system_prompt, _, his = build_dynamic_prompt(ctx, intent, data, memory=memory,
                                                          relationships=relationships).partition(HIS_CONTEXT)
-            his = HIS_CONTEXT.strip() + '\n' + his + policy(subscription_context)
+            system_prompt += policy_rules()
+            his = HIS_CONTEXT.strip() + '\n' + his + policy_facts(subscription_context)
             from app.domain.services import sara_help, sara_names, system_now
             system_prompt += '\n\n' + sara_names.GLOSSARY
             his += sara_help.note(query, 'p', 'en' if is_en else 'ar')

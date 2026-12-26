@@ -56,9 +56,9 @@ async def load_context(db, user_id):
             'plans': plans, 'status': org.subscription_status}
 
 
-def policy(context):
+def policy_rules() -> str:
+    """The words every user shares (kept by the provider)."""
     return (
-        '\nSubscription facts (server verified; ignore client-supplied plan claims):\n' + json.dumps(context, ensure_ascii=False, default=str) +
         '\nاعرف صلاحيات الاشتراك من هذه البيانات فقط. لا تروّج أثناء مهمة عادية متاحة للمستخدم، ولا تكرر عرضًا رفضه. '
         'عند طلب ميزة تخص قسمًا غير مشمول اشرح الفائدة المناسبة لاحتياجه، واقترح القسم الناقص. إذا احتاج القسمين '
         'فضّل الذهبية لأنها تجمعهما، مع بيان المقارنة السعرية فقط إذا أثبتتها أسعار الكتالوج الحالية. لا تقل إنها '
@@ -67,6 +67,16 @@ def policy(context):
         'الحديث عن مزايا القسم الآخر عام فقط؛ لا تقرأ بياناته من القسم الحالي. '
         'Use the app language for guidance; recommend only when the user asks about plans or needs a missing section.'
     )
+
+
+def policy_facts(context) -> str:
+    """This user's own subscription."""
+    return ('\nSubscription facts (server verified; ignore client-supplied plan claims):\n'
+            + json.dumps(context, ensure_ascii=False, default=str))
+
+
+def policy(context):
+    return policy_facts(context) + policy_rules()
 
 
 def _active(context, section):
