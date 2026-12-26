@@ -69,4 +69,4 @@ def test_palestine_has_its_currency_and_israel_is_still_nowhere():
     e._derive_palestine(none)
     assert "PSS" not in none
     assert sara_presentation.currency_name("PSS") == "شيكل فلسطيني"
-    assert sara_presentation.currency_name("PSS", "en") == "Palestinian shekel"
+    assert sara_presentation.currency_name("PSS", "en") == "Palestinian Shekel"

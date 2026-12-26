@@ -11,6 +11,7 @@ import '../../../core/network/api_client.dart'
 import '../../../core/services/connectivity_service.dart';
 import '../../../core/services/currency/currency_engine.dart'
     show rateSnapshotRevisionProvider;
+import '../../../core/services/currency/offline_rates.dart';
 import '../../../core/services/currency/public_exchange_rates.dart';
 import '../../../shared/providers/current_user_provider.dart';
 import '../../core_business/data/local_directory/directory_pilot.dart';
@@ -150,9 +151,29 @@ final class BusinessReportRates {
 
   void close() => _closed = true;
 
-  Future<BusinessReportFx> read() async {
+  /// The rates of [read], and for a currency they do not know at all (a
+  /// device that was never online) the table shipped with the app: what the
+  /// Falcon values its figures with, in any currency of the world.
+  Future<BusinessReportFx> readWorld() => read(world: true);
+
+  static BusinessReportFx shipped() => BusinessReportFx(_shipped(const {}));
+
+  static List<BusinessFxObservation> _shipped(Set<String> known) => [
+    for (final code in offlineRateCurrencies)
+      if (!known.contains(code) && _validPair('USD', code))
+        ('USD', code, '${offlineRate('USD', code)}', null),
+  ];
+
+  Future<BusinessReportFx> read({bool world = false}) async {
     await (_restoreTask ??= _restore());
     final fallback = await _deviceRates();
+    if (world) {
+      final known = {
+        for (final row in [..._rows, ...fallback])
+          if (row.$3 != null) row.$2,
+      };
+      fallback.addAll(_shipped(known));
+    }
     if (fallback.isEmpty) return _snapshot;
     // Read-only last resort: a pair this store has no usable rate for is
     // valued with the rate already saved on this device by the app's
@@ -173,9 +194,9 @@ final class BusinessReportRates {
     try {
       final prefs = await SharedPreferences.getInstance();
       final text = prefs.getString('currency_engine_cache');
-      if (text == null) return const [];
+      if (text == null) return [];
       final data = jsonDecode(text);
-      if (data is! Map || data['approved'] != true) return const [];
+      if (data is! Map || data['approved'] != true) return [];
       final rows = <BusinessFxObservation>[];
       final global = data['global_rates'];
       if (global is Map) {
@@ -202,7 +223,7 @@ final class BusinessReportRates {
       }
       return rows;
     } catch (_) {
-      return const [];
+      return [];
     }
   }
 
@@ -401,7 +422,9 @@ final class BusinessReportRates {
       code != base &&
       (code == 'YER_OLD' ||
           code == 'YER_NEW' ||
-          code != 'YER' && RegExp(r'^[A-Z]{3}$').hasMatch(code));
+          // Syria's two pounds are two currencies, as Yemen's rials are.
+          code != 'YER' &&
+              RegExp(r'^(?:[A-Z]{3}|SYP_(?:OLD|NEW))$').hasMatch(code));
 
   static bool _approved(Object? source) =>
       source is String &&

@@ -623,22 +623,29 @@ def order_plan(products: Iterable[Product], *, lead: int = LEAD_DAYS, cover: int
                               x["p"].m["cover"] or 0))
     left_out = []
     if budget is not None:
-        kept, left = [], budget
-        for x in lines:
-            if not x["cost"]:
-                left_out.append(x)
-                continue
-            unit = x["cost"] / x["qty"]
-            q = x["qty"] if x["cost"] <= left else (math.floor(left / unit) if whole(x["p"]) else
-                                                    math.floor(left / unit * 100) / 100)
-            if q <= 0:
-                left_out.append(x)
-                continue
-            c = half_up(q * unit, 2)
-            left -= c
-            if q < x["qty"]:
+        # First what customers will ask for in the period and he does not
+        # have; the cushion against surprises only with what money is left.
+        got, left = [0.0] * len(lines), budget
+        for cushion in (False, True):
+            for i, x in enumerate(lines):
+                if not x["cost"]:
+                    continue
+                unit, p = x["cost"] / x["qty"], x["p"]
+                sure = min(x["qty"], max(0.0, x["need"] - max(p.stock, 0.0)))
+                sure = min(x["qty"], math.ceil(sure - 1e-6)) if whole(p) else sure
+                want = x["qty"] - got[i] if cushion else sure
+                afford = left / unit + 1e-9
+                q = min(want, math.floor(afford) if whole(p) else math.floor(afford * 100) / 100)
+                if q > 0:
+                    got[i] += q
+                    left -= q * unit
+        kept = []
+        for q, x in zip(got, lines):
+            unit = x["cost"] / x["qty"] if x["cost"] else 0
+            if q > 0:
+                kept.append({**x, "qty": q, "cost": half_up(q * unit, 2)})
+            if q < x["qty"] - 1e-9:
                 left_out.append({**x, "qty": x["qty"] - q, "cost": half_up((x["qty"] - q) * unit, 2)})
-            kept.append({**x, "qty": q, "cost": c})
         lines = kept
     else:
         lines.sort(key=lambda x: -x["p"].profit90)

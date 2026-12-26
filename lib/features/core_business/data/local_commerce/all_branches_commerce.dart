@@ -3,8 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/di/providers.dart' show apiClientProvider;
 import '../../../../core/network/api_client.dart';
-import '../../../../core/services/currency/currency_engine.dart'
-    show currencyEngineProvider;
 import '../../../dashboard/data/business_finance_api.dart';
 import '../../../inventory/data/falcon_device_runner.dart';
 import '../../../inventory/data/inventory_api.dart';
@@ -46,8 +44,7 @@ final allBranchesCommerceProvider = Provider<AllBranchesCommerce?>((ref) {
       store,
       all.currentScope(scope),
       (_) => all.isCurrent,
-      rate: (from, to) =>
-          container.read(currencyEngineProvider).getRate(from, to),
+      fx: () => falconRates(container),
     ),
     network: ref.watch(apiClientProvider),
   );

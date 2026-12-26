@@ -1,20 +1,28 @@
 """Presentation policy only: never translate monetary payloads or identifiers."""
 import contextvars
+import json
 import re
+from pathlib import Path
 from babel.core import get_global
 from fastapi import Request
 from app.domain.services import sara_shots
 from babel.numbers import get_currency_name
 
 
+# The names every screen of the app writes (tools/generate_currency_names.py).
+_NAMES = json.loads((Path(__file__).parent / 'currency_names.json').read_text(encoding='utf-8'))
+
+
 def currency_catalog():
     codes = {item[0] for rows in get_global('territory_currencies').values()
              for item in rows if item[2] is None and item[3] and item[0] != 'YER'}
-    return sorted(codes | {'YER_OLD', 'YER_NEW', 'SYP_OLD', 'SYP_NEW', 'HRK', 'PSS'})
+    return sorted((codes - {'ILS'}) | {'YER_OLD', 'YER_NEW', 'SYP_OLD', 'SYP_NEW', 'HRK', 'PSS'})
 
 
 def currency_name(code, language='ar'):
-    code = str(code).upper()
+    code = {'ILS': 'PSS'}.get(str(code).upper(), str(code).upper())
+    if own := _NAMES['en' if language == 'en' else 'ar'].get(code):
+        return own
     if code == 'PSS':
         return 'شيكل فلسطيني' if language != 'en' else 'Palestinian shekel'
     if code in ('SYP_OLD', 'SYP_NEW'):

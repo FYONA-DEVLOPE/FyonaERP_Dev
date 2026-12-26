@@ -638,6 +638,16 @@ class SaraUnavailable(Exception):
 
 async def answer(db: AsyncSession, p: Partner, message: str, history: list[dict], *, ask=None, lang: str = "ar") -> dict:
     """One answer for this marketer. [ask] replaces the model in tests."""
+    if ask is None:
+        from app.domain.services import sara_rates
+        language = "en" if lang == "en" else "ar"
+        if found := await sara_rates.found_in(message, history):
+            rows = sara_rates.rows(found, language)[:MAX_ITEMS]
+            head = (f"Today's rates, {sara_rates.today(language)}" if language == "en"
+                    else f"أسعار اليوم {sara_rates.today(language)}")
+            return {"text": f"{rows[0][0]} = {rows[0][1]}" if len(rows) == 1 else head, "tips": [],
+                    "diagram": {"kind": "stats", "title": head,
+                                "items": [{"icon": "money", "title": a, "value": b, "sub": c} for a, b, c in rows]}}
     f = await facts(db, p)
     # One system message and one user message: the talk so far is quoted
     # inside the question, so every answer comes in the same shape (with a

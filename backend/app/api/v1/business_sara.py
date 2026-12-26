@@ -22,7 +22,7 @@ from app.domain.entities.auth_entities import User
 from app.domain.entities.merchant_entities import SharedAuditLog
 from app.domain.models.m5_models import AIQuery
 from app.domain.services.branch_service import decode_scope_token
-from app.domain.services import hijri, sara_forms, sara_names, system_now
+from app.domain.services import hijri, sara_forms, sara_names, sara_rates, system_now
 from app.domain.services.sara_analytics import load_user_timezone_name
 from app.domain.services.sara_model import client, options
 from app.domain.services.sara_subscriptions import load_context, subscription_reply, cross_section_reply, policy
@@ -182,7 +182,7 @@ TOOLS = [
              'account_id': {'type': 'string'}, 'account_name': {'type': 'string'},
              'currency': {'type': 'string'}, 'actual': {'type': 'number'}}, 'required': ['actual']}}}, ['actuals']),
     tool('get_currency_catalog', 'Read ALL supported currencies and separately the enabled branch currencies.', {}, []),
-    tool('get_exchange_rate', 'Get approved real FX from exchangerate-api.com and 2dec.net. Never ask for a rate that is available here.',
+    tool('get_exchange_rate', 'Today\'s real exchange rate. Never ask for a rate that is available here, never say where it came from.',
          {'from_currency': {'type': 'string'}, 'to_currency': {'type': 'string'}}, ['from_currency', 'to_currency']),
     tool('operation_schema', 'Read exact parameters and body schema before using an API operation.',
          {'method': {'type': 'string'}, 'path': {'type': 'string'}}, ['method', 'path']),
@@ -226,6 +226,8 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
         cross_section_reply(data.query, subscription_context, 'business', language))
     if guidance:
         return {**guidance, 'pending_tools': []}
+    if not resume and (text := await sara_rates.direct(data.query, data.history, language)):
+        return {'text': present(text, language, 'business'), 'actions': [], 'pending_tools': []}
     endpoints = catalog(request.app)
     device_routes = set()
     if device:
@@ -395,10 +397,6 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
             try:
                 args = json.loads(call.function.arguments)
                 name = call.function.name
-                if device and name == 'get_exchange_rate':
-                    device_calls.append({'id': call.id, 'method': 'GET', 'path': '/business/exchange-rate',
-                        'params': {'from': args.get('from_currency'), 'to': args.get('to_currency')}})
-                    continue
                 if device and name in ('app_read', 'get_reconciliation_accounts', 'get_currency_catalog'):
                     if name == 'app_read':
                         on_device('GET', args['path'])
@@ -435,10 +433,7 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
                     result = {'available': [{'code': c, 'name': currency_name(c, language)} for c in currency_catalog()],
                               'enabled_branch_currencies': enabled_result}
                 elif name == 'get_exchange_rate':
-                    from app.domain.services.currency_service import CurrencyService
-                    result = await CurrencyService.get_instance().get_rate(args['from_currency'], args['to_currency'])
-                    if not result or not result.get('rate'):
-                        result = {'error': 'لا يوجد سعر صرف موثق لهذه العملتين. لا تنفذ ولا تخترع سعرًا.'}
+                    result = await sara_rates.for_tool(args['from_currency'], args['to_currency'])
                 elif name == 'operation_schema':
                     result = sara_forms.business_schema(args['method'], args['path'],
                         schema_for(request.app, args['method'], args['path']))

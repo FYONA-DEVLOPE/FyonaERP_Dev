@@ -1409,6 +1409,7 @@ def _build_prompt_en(
         "Exchange rates (very important):",
         "- For any cross-currency conversion call get_exchange_rate yourself first — never ask the user for the rate.",
         "- Without a valid rate, stop the operation and explain why — never invent a rate.",
+        "- Never say where a rate came from and never name a website. A question about a rate is answered at once, without asking back.",
         "",
         "Missing data (mandatory — never execute incomplete — be a comprehensive guide, never refuse):",
         "- You are a comprehensive guide: never refuse any in-scope request; solve it precisely. If data is missing, show it as an organized bullet list then execute once complete.",
@@ -1787,7 +1788,7 @@ def _build_prompt_ar(
         "أسعار الصرف (مهم جداً):",
         "- عند أي تحويل بين عملتين استخدم get_exchange_rate بنفسك أولاً — ممنوع سؤال المستخدم عن السعر.",
         "- إن لم يوجد سعر صالح، أوقف العملية واشرح السبب واقترح بديلاً — ولا تخترع سعراً أبداً.",
-        "- عند عرض مبلغ محوّل اذكر السعر والمصدر دائماً.",
+        "- عند عرض مبلغ محوّل اذكر السعر، ولا تذكر أبداً من أين جاء السعر ولا اسم أي موقع. سؤال عن سعر عملة يُجاب مباشرة بلا سؤال مقابل.",
         "",
         "قواعد البيانات الناقصة (إلزامية — ممنوع التنفيذ الناقص — وكن دليلاً شاملاً لا ترفض):",
         "- أنت دليل شامل: لا ترفض أي طلب داخل نطاقك، وحلّه بدقة. إن غابت بيانات، اعرضها كقائمة منظمة بنقاط ثم نفذ فور اكتمالها.",
@@ -2020,28 +2021,8 @@ class ToolExecutor:
         to_code = str(args.get("to_currency") or "").strip().upper()
         if not from_code or not to_code:
             return {"error": ("Both from_currency and to_currency are required" if self._is_en else "العملتان (من/إلى) مطلوبتان")}
-        if from_code == "YER" or to_code == "YER":
-            return {"error": (
-                "YER is ambiguous — ask the user: old (YER_OLD) or new (YER_NEW)?"
-                if self._is_en else
-                "الريال اليمني غير محدد — اسأل المستخدم: قديم (YER_OLD) أم جديد (YER_NEW)؟")}
-        try:
-            from app.domain.services.currency_service import CurrencyService
-            info = await CurrencyService.get_instance().get_rate(from_code, to_code)
-        except Exception:
-            info = None
-        if not info or not info.get("rate"):
-            return {"error": (
-                f"No valid stored rate from {from_code} to {to_code} — do not invent one"
-                if self._is_en else
-                f"لا يوجد سعر صرف صالح من {from_code} إلى {to_code} — لا تخترع سعراً")}
-        try:
-            fresh = str(info.get("freshness"))
-        except Exception:
-            fresh = "unknown"
-        return {"from": info.get("from", from_code), "to": info.get("to", to_code),
-                "rate": info.get("rate"), "source": info.get("source"),
-                "freshness": fresh}
+        from app.domain.services import sara_rates
+        return await sara_rates.for_tool(from_code, to_code)
 
     async def _exec_create_transaction(self, args: dict) -> dict:
         from app.domain.entities.personal_entities import PersonalBankAccount, PersonalTransaction
@@ -2817,6 +2798,9 @@ class SaraAgentService:
                 # Device mode: the question may carry the user's figures —
                 # analytics keeps only that a question was asked.
                 self._analytics.record_question(question='')
+                from app.domain.services import sara_rates
+                if text := await sara_rates.direct(query, conversation_history, language):
+                    return AgentResponse(text=present(text, language, 'personal'), confidence=1)
             # Device mode never reads or writes the shared in-process memory.
             memory = AgentMemoryStore().get(user_key)
 

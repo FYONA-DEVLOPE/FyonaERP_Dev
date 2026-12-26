@@ -100,13 +100,30 @@ class PublicExchangeRates {
         final response = await _dio.get<String>(url);
         final rates = parse(_json(response.data));
         if (rates != null && rates.length >= 30 && (rates['EUR'] ?? 0) > 0) {
-          return (name, rates);
+          return (name, _withStatePounds({...rates}));
         }
       } catch (_) {
         // Down or changed: the next source answers.
       }
     }
     return null;
+  }
+
+  /// As the server does (currency_service): one new Syrian pound is a
+  /// hundred old ones by law, «SYP» is always the new one here (a backup
+  /// source still quotes the old), and two currencies no source quotes have
+  /// the rate their state fixed.
+  static Map<String, double> _withStatePounds(Map<String, double> rates) {
+    final syp = rates['SYP'];
+    if (syp != null && syp > 0) {
+      final pound = syp >= 2000 ? syp / 100 : syp;
+      rates['SYP'] = pound;
+      rates.putIfAbsent('SYP_NEW', () => pound);
+      rates.putIfAbsent('SYP_OLD', () => pound * 100);
+    }
+    rates.putIfAbsent('SVC', () => 8.75);
+    rates.putIfAbsent('KPW', () => 900);
+    return rates;
   }
 
   Future<Map<String, Map<String, Map<String, double>>>?> _yemen() async {

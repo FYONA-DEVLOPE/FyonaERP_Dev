@@ -36,7 +36,7 @@ SECTORS = {
     "jewelry_watches": ("ذهب وساعات وإكسسوارات", "Jewellery and watches"), "phones": ("جوالات وملحقاتها", "Phones and accessories"),
     "computers": ("كمبيوتر وشبكات", "Computers and networks"), "electronics": ("إلكترونيات", "Electronics"),
     "appliances": ("أجهزة منزلية", "Home appliances"), "home_kitchen": ("أدوات منزلية", "Home and kitchen"),
-    "furniture": ("أثاث ومفارش", "Furniture and textiles"), "building": ("مواد بناء", "Building materials"),
+    "furniture": ("أثاث ومفارش وسجاد", "Furniture, carpets and bedding"), "building": ("مواد بناء", "Building materials"),
     "plumbing_electric": ("سباكة وكهرباء", "Plumbing and electrical"), "tools": ("عدد وأدوات", "Tools"),
     "solar": ("طاقة شمسية وبطاريات", "Solar and batteries"), "auto_parts": ("قطع غيار وزيوت سيارات", "Auto parts and oils"),
     "farming": ("زراعة", "Farming"), "livestock": ("مواشي وأعلاف", "Livestock and feed"), "pets": ("حيوانات أليفة", "Pets"),
@@ -112,11 +112,19 @@ number|common Arabic name|common English name|sector|season marks|who buys it (A
 
 - Common names: what the thing IS, generic, 1-4 words, no size, no brand (Indomie → شعيرية سريعة التحضير / instant noodles).
 - sector: exactly one of: {sectors}
+  (pulses, rice, flour, oil, sugar, canned food, honey → grocery; sunglasses, belts, daggers (جنبية), rings, watches → jewelry_watches; carpets, bed sheets, curtains → furniture; candles, decoration → gifts_flowers; animal feed → livestock; tents, camping, fishing gear → sports; chargers, cables and power banks for phones → phones; sewing and other machines → industrial)
 - season marks, from: {tags}. Give a mark when the product IS one of the goods described by it (every garment, shoe, abaya or shemagh → clothes; every sweet or biscuit → sweets; a garment only for cold weather → winter_wear and clothes). Up to 3 marks. None for goods that belong to no mark. Never by loose association.
 - other names: up to 4 real other names people use for it (dialect, English, a well known brand).
 - sure: high when you are certain, low when it is a guess, unknown when the name tells nothing (then leave the other fields empty; NEVER guess).
-Words that mislead: معوز = a Yemeni men's wrap garment (futa); عيش = rice in the Gulf and Yemen («عيش أبو كاس» is a rice brand), bread in Egypt; شملان, شميز, بز = garments; دبة = a cylinder or jerrycan; بطة, دجاجة may be a brand picture. A brand you do not know after a clear word (بطانية مورا) is still that thing.
+Words that mislead: معوز = a Yemeni men's wrap garment (futa); عيش = rice in the Gulf and Yemen («عيش أبو كاس» is a rice brand), bread in Egypt; شملان, شميز, بز = garments; مقرمة, ستارة صنعانية, لثمة = women's head and face covers in Yemen; شمة = snuff tobacco; دبة = a cylinder or jerrycan; بطة, دجاجة may be a brand picture. A brand you do not know after a clear word (بطانية مورا) is still that thing.
 No heading, no comment, nothing else."""
+
+
+#: Season marks the model at times writes in the sector's place.
+_SECTOR_ALIAS = {"home_textile": "furniture", "gifts": "gifts_flowers", "flowers": "gifts_flowers", "kitchen": "home_kitchen",
+                 "clothes": "men_wear", "kids_clothes": "kids_wear", "sweets": "bakery_sweets", "meat": "meat_fish",
+                 "spices": "spices_nuts", "school": "stationery", "cooling": "appliances", "heating": "appliances",
+                 "jewelry": "jewelry_watches", "accessories": "jewelry_watches"}
 
 
 def _parse_lines(text: str, names: list[str]) -> dict[str, dict]:
@@ -131,7 +139,8 @@ def _parse_lines(text: str, names: list[str]) -> dict[str, dict]:
         cells += [""] * (8 - len(cells))
         sure = cells[7].lower() or "low"
         sector = cells[3].lower()
-        known = sure != "unknown" and sector in SECTORS and bool(cells[1] or cells[2])
+        sector = _SECTOR_ALIAS.get(sector, sector if sector in SECTORS else "other")
+        known = sure != "unknown" and bool(cells[1] or cells[2])
         if not known:
             out[names[i]] = {"ar": "", "en": "", "sector": "other", "tags": [], "buyers": "", "names": [],
                              "known": False, "source": "model"}
@@ -185,7 +194,7 @@ async def identify(names: Iterable[str], *, limit: int = 200, timeout: float = 1
     unsure = [_one_line(n) for n in ask if (found.get(_one_line(n)) or {}).get("sure", "low") == "low"
               and _readable(n)]
     if careful and unsure and found:
-        for n, v in (await _ask(unsure[:5], min(timeout, 9), think=True)).items():
+        for n, v in (await _ask(unsure[:3], min(timeout, 9), think=True)).items():
             if v["known"]:
                 found[n] = v
     for n in ask:

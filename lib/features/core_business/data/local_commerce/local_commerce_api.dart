@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 import 'package:uuid/enums.dart';
 import '../../../../core/desktop/desktop_edition.dart';
-import '../../../../core/services/currency/currency_engine.dart' show currencyEngineProvider;
 
 import '../../../../core/network/api_client.dart';
 import '../../../../core/utils/document_number.dart';
@@ -18,6 +17,7 @@ import '../../../inventory/data/falcon_device_runner.dart';
 import '../../../inventory/data/inventory_api.dart';
 import '../../../invoices/data/invoices_api.dart';
 import '../../../purchases/data/purchase_api.dart';
+import '../../../reports/data/business_report_rates.dart';
 import '../../../returns/data/returns_api.dart';
 import '../../../sales/data/sales_api.dart';
 import '../../data/local_directory/directory_database.dart';
@@ -25,6 +25,7 @@ import '../../data/local_directory/directory_party.dart';
 import '../../data/local_directory/directory_pilot.dart';
 import '../../data/local_directory/directory_scope.dart';
 import '../../data/local_ledger/business_money.dart';
+import '../../data/local_ledger/business_report_fx.dart';
 import '../../data/local_ledger/business_debt_projection.dart';
 import '../../presentation/providers/business_ledger_session.dart';
 
@@ -41,14 +42,14 @@ final class LocalCommerceBridge {
     void Function()? operationsChanged,
     bool Function()? fullAccess,
     bool Function()? employee,
-    double? Function(String from, String to)? rate,
+    Future<BusinessReportFx?> Function()? fx,
     String? Function()? cashierName,
   }) : _selected = _scope(),
        _bankChanged = bankChanged,
        _operationsChanged = operationsChanged,
        _fullAccess = fullAccess ?? _notAllowed,
        _employee = employee ?? _notAllowed,
-       _falconRate = rate,
+       _falconFx = fx,
        _cashierName = cashierName;
 
   final DirectoryPilotStore _store;
@@ -59,7 +60,8 @@ final class LocalCommerceBridge {
   final void Function()? _operationsChanged;
   final bool Function() _fullAccess;
   final bool Function() _employee;
-  final double? Function(String from, String to)? _falconRate;
+  /// The saved exchange rates, as the reports use them.
+  final Future<BusinessReportFx?> Function()? _falconFx;
   /// Display name of the person executing a document right now (the
   /// merchant or the employee), snapshotted on every invoice and return.
   final String? Function()? _cashierName;
@@ -103,72 +105,95 @@ final class LocalCommerceBridge {
       }
     }
     double number(Object? v) => double.tryParse('${v ?? ''}') ?? 0;
-    double priced(Object? amount, String? from) {
-      final value = number(amount);
-      final source = (from ?? '').trim().toUpperCase();
-      if (value == 0 || source.isEmpty || source == target) return value;
-      final r = _falconRate?.call(source, target);
-      return r == null || !r.isFinite || r <= 0 ? 0 : value * r;
-    }
-
+    // Every amount is turned into the asked currency from its own: a price
+    // from the price's currency, a cost from the cost's, an invoice from the
+    // invoice's at its own rate.
+    final fx = await _falconFx?.call() ?? const BusinessReportFx.empty();
+    final used = <String>{};
     final items = <Map<String, dynamic>>[];
     for (final p in rows) {
       final id = '${p['id']}';
-      Map<String, dynamic> stats;
-      try {
-        stats = await productStats(id, displayCurrency: target,
-            movements: false, history: DateTime.now());
-      } catch (_) {
-        stats = const {};
-      }
-      // The ledger answers in the requested currency only when the product
-      // is priced in it; otherwise in its own first currency. Convert those
-      // figures so every row really is in the report currency.
-      final statCurrency =
-          '${stats['display_currency'] ?? ''}'.trim().toUpperCase();
       var unconverted = false;
-      double money(Object? amount) {
-        if (statCurrency.isEmpty || statCurrency == target) return number(amount);
+      double priced(Object? amount, Object? from) {
         final value = number(amount);
-        if (value == 0) return 0;
-        final r = _falconRate?.call(statCurrency, target);
-        if (r == null || !r.isFinite || r <= 0) {
+        final source = '${from ?? ''}'.trim().toUpperCase();
+        if (value == 0 || source.isEmpty || source == target) return value;
+        used.add(source);
+        final v = fx.convert(
+          BigInt.from((value * 10000).round()) * BigInt.from(100000000),
+          source,
+          target,
+        );
+        if (v == null) {
           unconverted = true;
           return 0;
         }
-        return value * r;
+        return v.toDouble() / 1e12;
       }
-      final costCurrency = p['cost_currency']?.toString();
-      final listed = (p['prices'] as List? ?? const [])
-          .whereType<Map>()
-          .firstWhere((row) => '${row['currency']}'.toUpperCase() == target,
-              orElse: () => const {});
+
+      Map<String, dynamic> stats;
+      try {
+        stats = await productStats(id, displayCurrency: target,
+            movements: false, history: DateTime.now(), fx: fx);
+      } catch (_) {
+        stats = const {};
+      }
+      final history = stats['history'] is Map ? stats['history'] as Map : const {};
+      used.addAll((history['currencies'] as List? ?? const []).cast<String>());
+      final prices = [
+        for (final row in (p['prices'] as List? ?? const []).whereType<Map>())
+          row,
+      ];
+      final listed = prices
+          .where((row) => '${row['currency']}'.toUpperCase() == target)
+          .firstOrNull;
+      // Else the product's main price, from the currency it is written in.
+      final first = prices
+              .where((row) => number(row['price']) == number(p['price']))
+              .firstOrNull ??
+          prices.firstOrNull;
       items.add({
         'id': id,
         'name': p['name'] ?? p['name_ar'] ?? '',
         'unit': p['unit'],
         'stock': number(p['stock']),
         'min_stock': number(p['min_stock']),
-        'sell_price': listed.isNotEmpty ? number(listed['price']) : priced(p['price'], costCurrency),
-        'cost_price': priced(p['avg_cost'] ?? p['cost_price'], costCurrency),
-        'sales': money(stats['sales_total']),
+        'sell_price': listed != null
+            ? number(listed['price'])
+            : first != null
+            ? priced(first['price'], first['currency'])
+            : priced(p['price'], p['cost_currency']),
+        'cost_price': p.containsKey('cost_price') && history['unit_cost'] is num
+            ? (history['unit_cost'] as num).toDouble()
+            : priced(p['avg_cost'] ?? p['cost_price'], p['cost_currency']),
+        'sales': number(stats['sales_total']),
         'qty_sold': number(stats['sales_quantity']),
-        'cogs': money(stats['cogs']),
-        'profit': money(stats['profit']),
-        'purchases': money(stats['purchases_total']),
+        'cogs': number(stats['cogs']),
+        'profit': number(stats['profit']),
+        'purchases': number(stats['purchases_total']),
         'qty_purchased': number(stats['purchases_quantity']),
         'expiry_date': p['expiry_date'],
         // The dated side, for the engine (falconEngineRows).
         'cat': p['category_name'],
         'svc': stats['is_service'] == true,
-        if (stats['history'] case final Map history)
+        if (history.isNotEmpty)
           'history': {
-            ...history,
-            's90': money(history['s90']),
-            'p90': money(history['p90']),
+            ...history.cast<String, dynamic>(),
+            's90': number(history['s90']),
+            'p90': number(history['p90']),
           },
         'fx_incomplete': stats['fx_incomplete'] == true || unconverted,
       });
+    }
+    used.remove(target);
+    final rates = {
+      for (final code in used)
+        // «YER» is the new Yemeni rial under its older name.
+        if (fx.today(code, target) case final rate? when rate != 1 || !code.startsWith('YER'))
+          code: rate,
+    };
+    for (final item in items) {
+      item['rates'] = rates;
     }
     return (items: items, category: category);
   }
@@ -1174,7 +1199,7 @@ final class LocalCommerceBridge {
 
   Future<Map<String, dynamic>> productStats(
     String id, {String? from, String? to, String? displayCurrency,
-    bool movements = true, DateTime? history}
+    bool movements = true, DateTime? history, BusinessReportFx? fx}
   ) async {
     final cost = _can('inventory_cost.read');
     final profit = _can('inventory_profit.read');
@@ -1192,7 +1217,7 @@ final class LocalCommerceBridge {
       permissions,
       (ledger, grant) => ledger.commerceProductStats(grant, id,
           from: from, to: to, displayCurrency: displayCurrency,
-          movements: movements, history: history),
+          movements: movements, history: history, fx: fx),
     );
     _require(permissions);
     return result;
@@ -1365,10 +1390,16 @@ final localCommerceBridgeProvider = Provider<LocalCommerceBridge>((ref) {
         slot.alive &&
         (container.read(employeeWorkspaceCompanyProvider) == null ||
             employeeHasFullAccess(container.read(employeePermissionsProvider))),
-    rate: (from, to) => container.read(currencyEngineProvider).getRate(from, to),
+    fx: () => falconRates(container),
     cashierName: () => slot.alive ? businessCashierName(container) : null,
   );
 });
+
+/// The rates the Falcon values every currency with: the reports' own, and
+/// the table shipped with the app for what they do not know.
+Future<BusinessReportFx> falconRates(ProviderContainer container) async =>
+    await container.read(businessReportRatesProvider)?.readWorld() ??
+    BusinessReportRates.shipped();
 
 /// Name of whoever is executing a Business document on this device: an
 /// employee's name in the employer's workspace (from their saved employee

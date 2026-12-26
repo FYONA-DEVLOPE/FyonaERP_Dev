@@ -213,3 +213,29 @@ def test_near_the_end_of_the_season_the_order_shrinks():
     assert brain.eng.order_plan([p], cover=60)["lines"][0]["qty"] < full
     brain.eng.end_of_season(p, 5)
     assert p.m["order"] is None and not p.m["low"] and not brain.eng.order_plan([p])["lines"]
+
+
+def test_a_product_with_stock_is_never_called_finished(monkeypatch):
+    s = shop()
+    assert brain.false_gone("الأولوية: شاي وأرز بسمتي مخلصين من المخزون.", s.products) == ["أرز بسمتي"]
+    assert brain.false_gone("شاي خلص، وأرز بسمتي باقي منه 5 حبات.", s.products) == []
+    assert brain.false_gone("أرز بسمتي قرب يخلص، يكفي 5 أيام", s.products) == []
+    assert brain.false_gone("أرز بسمتي is out of stock", s.products) == ["أرز بسمتي"]
+    out, seen = ask(monkeypatch, [("product", {"name": "ارز"}), "أرز بسمتي خلص من المخزون.", "أرز بسمتي قرب يخلص، اطلب 32 حبة."], "وش وضع الرز؟")
+    assert "لم تخلص" in seen[-1]["messages"][-1]["content"] and "قرب يخلص" in out["answer"]
+
+
+def test_only_the_drawing_of_the_answer_is_shown():
+    a, b = ":::bars الأكثر بيعًا\n| شاي الكبوس | 34 حبة |\n| سكر | 12 حبة |\n:::", ":::cards الأرقام\n| المخزون | 70 حبة |\n:::"
+    assert brain._fitting("الكاتشب صلصة طماطم وليس عندك.", [a, b]) == []
+    assert brain._fitting("شاي الكبوس أكثر ما تبيع.", [a, b]) == [a]
+    assert brain._fitting("شاي الكبوس أكثر ما تبيع.", [a, a.replace("الأكثر", "كمية")]) and len(brain._fitting("شاي الكبوس", [a, a.replace("الأكثر", "كمية")])) == 1
+
+
+def test_the_report_says_the_rates_it_used():
+    from app.domain.services import falcon_words as words
+    say = words.Say("ar", "SAR", date(2026, 12, 26))
+    card = say.rates({"USD": 3.75, "YER_OLD": 1 / 140, "EUR": 4.3957, "SAR": 1})
+    assert "| 3.75 ريال سعودي |" in card and "| 1 ريال سعودي | 140 ريال يمني قديم |" in card
+    assert card.count("\n|") == 3
+    assert words.Say("ar", "KWD", date(2026, 12, 26)).money(0.000575).startswith("0.000575 ")

@@ -6,6 +6,7 @@ A card's body uses the marks the apps already draw for Sara: `- ` points and
 """
 from __future__ import annotations
 
+import math
 from datetime import date
 from typing import Optional
 
@@ -31,7 +32,7 @@ def pct(v: float) -> str:
 
 class Say:
     def __init__(self, lang: str, currency: str, today: date):
-        self.ar, self.currency, self.today = lang != "en", currency, today
+        self.ar, self.currency_code, self.today = lang != "en", currency, today
         self.cur = currency_name(currency, "ar" if self.ar else "en")
 
     def t(self, ar: str, en: str) -> str:
@@ -39,7 +40,32 @@ class Say:
 
     def money(self, v: float) -> str:
         r = eng.half_up(v, 2)
+        if 0 < abs(v) < 1 and abs(r - v) > abs(v) * 0.005:
+            # A few old rials in dinars: 0.0043, never «0».
+            digits = min(8, 2 - math.floor(math.log10(abs(v))))
+            return f"{eng.half_up(v, digits):.{digits}f}".rstrip("0") + f" {self.cur}"
         return f"{r:,.0f} {self.cur}" if r == int(r) or abs(r) >= 1000 else f"{r:,.2f} {self.cur}"
+
+    def currency(self, code: str) -> str:
+        return currency_name(code, "ar" if self.ar else "en")
+
+    def amount(self, v: float, code: str) -> str:
+        from app.domain.services.sara_rates import figure
+        return f"{figure(v)} {self.currency(code)}"
+
+    def rate_rows(self, rates: dict, to: str = "") -> list[str]:
+        """«1 دولار أمريكي = 3.75 ريال سعودي», the stronger one first: 1 old
+        rial is 0.007 riyals, which says less than 1 riyal = 140 rials."""
+        to, out = to or self.currency_code, []
+        for code, r in rates.items():
+            if code != to and r:
+                out.append(f"1 {self.currency(code)} = {self.amount(r, to)}" if r >= 1 else
+                           f"1 {self.currency(to)} = {self.amount(1 / r, code)}")
+        return out
+
+    def rates(self, rates: dict, to: str = "") -> str:
+        rows = [r.split(" = ") for r in self.rate_rows(rates, to)][:12]
+        return "\n".join([":::cards " + self.t("أسعار الصرف", "Exchange rates"), *(f"| {a} | {b} |" for a, b in rows), ":::"]) if rows else ""
 
     def day(self, value) -> str:
         d = value if isinstance(value, date) else date.fromisoformat(str(value)[:10])
@@ -53,7 +79,10 @@ class Say:
         # A rate of whole pieces: «71», not «70.86»; below ten a tenth says it.
         if abs(v - round(v)) > 1e-6 and eng.whole(p):
             v = round(v) if v >= 10 else max(eng.half_up(v, 1), 0.1)
-        return f"{q(v)} {self.unit(p)}"
+        u = self.unit(p)
+        if self.ar and v == 2 and " " not in u and u[0] >= "ء":
+            return u[:-1] + "تين" if u.endswith("ة") else f"2 {u}" if u in ("كيلو", "لتر") else u + "ين"
+        return f"{q(v)} {u}"
 
     def days(self, n: float) -> str:
         n = int(n)
@@ -222,7 +251,9 @@ class Say:
         t = self.t
         parts = []
         idle = s["states"]["dead"] + s["states"]["slow"]
-        if s["profit90"]:
+        if s["profit90"] < 0:
+            parts.append(t(f"خسرت في آخر 90 يومًا {self.money(-s['profit90'])}", f"You lost {self.money(-s['profit90'])} in the last 90 days"))
+        elif s["profit90"]:
             parts.append(t(f"ربحك في آخر 90 يومًا {self.money(s['profit90'])}", f"Profit in the last 90 days: {self.money(s['profit90'])}"))
         elif s["profit"]:
             parts.append(t(f"ربحك المسجل {self.money(s['profit'])}، ولا بيع في آخر 90 يومًا",

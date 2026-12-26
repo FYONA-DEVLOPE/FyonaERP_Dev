@@ -16,6 +16,10 @@ extension BusinessProductStatistics on BusinessLedger {
     // The Falcon's engine: the same totals net of returns, with the dates of
     // the sales, the purchases and the expiry of what is left.
     DateTime? history,
+    // With rates, every figure is in [displayCurrency] whatever currency each
+    // invoice and each batch was in: the invoice's own rate first, else the
+    // saved rate of its day, exactly as the reports value it.
+    BusinessReportFx? fx,
   }) {
     final branch = _branch(access, BusinessLedgerAction.readInventory);
     final showCost = access._actions.contains(
@@ -59,7 +63,8 @@ extension BusinessProductStatistics on BusinessLedger {
       ];
       final rows = await txn.rawQuery(
         '''
-        SELECT l.*, i.invoice_type, i.currency, i.date AS invoice_date
+        SELECT l.*, i.invoice_type, i.currency, i.date AS invoice_date,
+          i.date, i.created_us AS posted_us
         FROM $_commerceLines l JOIN $_commerceInvoices i
           ON i.branch_id = l.branch_id AND i.id = l.invoice_id
         WHERE l.branch_id = ? AND l.product_id = ? AND i.deleted_us IS NULL
@@ -73,7 +78,7 @@ extension BusinessProductStatistics on BusinessLedger {
       final selected = displayCurrency?.trim().toUpperCase();
       final display =
           selected != null &&
-              (currencies.isEmpty || currencies.contains(selected))
+              (fx != null || currencies.isEmpty || currencies.contains(selected))
           ? businessCurrency(selected)
           : currencies.firstOrNull ??
                 rows.firstOrNull?['currency'] as String? ??
@@ -90,15 +95,19 @@ extension BusinessProductStatistics on BusinessLedger {
       final profits = _StockStatTotal();
       final dated = history == null
           ? null
-          : await _SalesHistory.read(txn, branch, product, history);
+          : await _SalesHistory.read(txn, branch, product, history, display, fx);
       for (final row in rows) {
         final money = row['currency'] as String;
         final price = row['price_currency'] as String?;
         final rate = row['exchange_rate'] as String?;
         final totalMinor = row['total_minor'] as int;
         final base = row['base_micro'] as int;
-        void sum(_StockStatTotal target, int? amount) =>
-            target.add(amount, money, display, price, rate);
+        final at = fx == null
+            ? null
+            : _reportOperationUs({...row, 'created_us': row['posted_us']});
+        void sum(_StockStatTotal target, int? amount) => target.add(
+          amount, money, display, price, rate, fx: fx, at: at);
+        if (totalMinor != 0) dated?.currencies.add(money);
         final back = dated?.returned[row['id']];
         if (row['invoice_type'] == 'sale') {
           final kept = back == null ? base : max(0, base - back.base(row));
@@ -121,6 +130,23 @@ extension BusinessProductStatistics on BusinessLedger {
                         rate,
                         base,
                       ));
+            if (cost == null && fx != null && row['is_service'] != 1) {
+              // Batches bought in a currency the invoice does not know: each
+              // one is valued from its own.
+              final spent = await dated!.consumed(
+                txn, branch, row['id'] as String, base, back, at!);
+              if (showCost) costs.addPrecise(spent);
+              if (showProfit) {
+                final kept = _StockStatTotal();
+                sum(kept, totalMinor - (back?.total ?? 0));
+                final net = spent == null || kept.incomplete
+                    ? null
+                    : kept._precise - spent;
+                profits.addPrecise(net);
+                if (recent) dated.profit90.addPrecise(net);
+              }
+              continue;
+            }
             // What came back to the shelf gives its cost back; what came
             // back spoiled does not.
             final costBack = back?.costBack(row, cost) ?? 0;
@@ -192,7 +218,17 @@ extension BusinessProductStatistics on BusinessLedger {
 /// [today]), the last 90 days' money, purchase days, and what is left by
 /// expiry date.
 final class _SalesHistory {
-  _SalesHistory(this.today, this.returned, this.lots);
+  _SalesHistory(
+    this.today, this.returned, this.lots, this.display, this.fx, this.unitCost);
+  final String display;
+  final BusinessReportFx? fx;
+
+  /// What one piece of the stock at hand cost, from the batches that are
+  /// left, each in its own currency; null when they do not tell.
+  final double? unitCost;
+
+  /// The currencies his invoices and batches are in.
+  final currencies = <String>{};
   final DateTime today;
   final Map<Object?, _ReturnedLine> returned;
   final List<List<Object?>> lots;
@@ -209,6 +245,8 @@ final class _SalesHistory {
     String branch,
     String product,
     DateTime today,
+    String display,
+    BusinessReportFx? fx,
   ) async {
     final returned = <Object?, _ReturnedLine>{};
     for (final row in await db.rawQuery(
@@ -255,11 +293,89 @@ final class _SalesHistory {
       ))
         [(row['micro'] as int) / 1000000, row['expiry_date']],
     ];
+    final bought = <String>{};
+    double? unitCost;
+    if (fx != null) {
+      var value = BigInt.zero, left = 0;
+      var told = true;
+      for (final row in await db.rawQuery(
+        '''
+        SELECT currency, unit_cost_4, source, remaining_micro FROM $_commerceLots
+        WHERE branch_id = ? AND product_id = ? AND remaining_micro > 0
+        ''',
+        [branch, product],
+      )) {
+        final code = row['currency'] as String?;
+        final cost = row['unit_cost_4'] as int;
+        final qty = row['remaining_micro'] as int;
+        left += qty;
+        if (!_reportDocumentedLotCost(code, cost, row['source'])) {
+          told = false;
+          continue;
+        }
+        bought.add(code!);
+        final v = fx.convert(BigInt.from(cost) * BigInt.from(qty), code, display);
+        if (v == null) {
+          told = false;
+        } else {
+          value += v;
+        }
+      }
+      if (told && left > 0) {
+        unitCost = value.toDouble() / left / 10000;
+      }
+    }
     return _SalesHistory(
       DateTime.utc(today.year, today.month, today.day),
       returned,
       lots,
-    );
+      display,
+      fx,
+      unitCost,
+    )..currencies.addAll(bought);
+  }
+
+  /// The cost of a sold line that stayed sold, in [display].
+  Future<BigInt?> consumed(
+    DatabaseExecutor db,
+    String branch,
+    String item,
+    int expected,
+    _ReturnedLine? back,
+    int at,
+  ) async {
+    var value = BigInt.zero, quantity = 0, restored = 0;
+    var refilled = BigInt.zero;
+    for (final row in await db.rawQuery(
+      '''
+      SELECT c.quantity_micro, c.restored_micro, c.unit_cost_4, c.currency,
+        l.source
+      FROM $_commerceConsumptions c JOIN $_commerceLots l
+        ON l.branch_id = c.branch_id AND l.id = c.lot_id
+      WHERE c.branch_id = ? AND c.item_id = ?
+      ''',
+      [branch, item],
+    )) {
+      final code = row['currency'] as String?;
+      final cost = row['unit_cost_4'] as int;
+      if (!_reportDocumentedLotCost(code, cost, row['source'])) return null;
+      BigInt? worth(Object? micro) => fx!.convert(
+        BigInt.from(cost) * BigInt.from(micro as int),
+        code!,
+        display,
+        operationUs: at,
+      );
+      final all = worth(row['quantity_micro']);
+      final again = worth(row['restored_micro']);
+      if (all == null || again == null) return null;
+      currencies.add(code!);
+      value += all;
+      refilled += again;
+      quantity += row['quantity_micro'] as int;
+      restored += row['restored_micro'] as int;
+    }
+    if (quantity != expected) return null;
+    return back == null || restored == 0 ? value : value - refilled;
   }
 
   int _ago(Object? date) {
@@ -306,6 +422,8 @@ final class _SalesHistory {
       'ret': base(back),
       'buys': (buys.toList()..sort()).take(12).toList(),
       'lots': lots,
+      'unit_cost': unitCost,
+      'currencies': currencies.toList()..sort(),
     };
   }
 }
@@ -378,16 +496,39 @@ final class _StockStatTotal {
     String money,
     String target,
     String? price,
-    String? rate,
-  ) {
+    String? rate, {
+    BusinessReportFx? fx,
+    int? at,
+  }) {
     if (minor == 0) return;
     final quote = _frozenPriceQuote(price, money, rate);
+    if (minor != null && fx != null) {
+      addPrecise(
+        fx.convert(
+          BigInt.from(minor) * _statPrecision,
+          money,
+          target,
+          operationUs: at,
+          frozen: quote,
+        ),
+      );
+      return;
+    }
     if (minor == null || (money != target && quote?.from != target)) {
       incomplete = true;
       return;
     }
     final precise = BigInt.from(minor) * _statPrecision;
     _precise += money == target ? precise : quote!.originalScaled(precise);
+  }
+
+  /// An amount already in the target currency; null: it has no known value.
+  void addPrecise(BigInt? amount) {
+    if (amount == null) {
+      incomplete = true;
+    } else {
+      _precise += amount;
+    }
   }
 
   String? get display => incomplete

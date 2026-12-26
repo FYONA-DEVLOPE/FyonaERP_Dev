@@ -52,6 +52,13 @@ final class BusinessReportFx {
     return _route(from, to, operationUs)?.apply(amount);
   }
 
+  /// 1 [from] in [to] at today's rate, to twelve decimals; null: not known.
+  double? today(String from, String to) {
+    final one = BigInt.from(10).pow(12);
+    final v = convert(one, from, to);
+    return v == null ? null : v.toDouble() / 1e12;
+  }
+
   /// The rate between two currencies: direct, inverse, or through a common
   /// currency (USD, SAR or a Yemeni rial) — whichever the saved rates allow.
   /// A report must never fall back to showing another currency.

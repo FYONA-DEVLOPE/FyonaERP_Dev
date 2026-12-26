@@ -169,12 +169,18 @@ async def test_exchange_rate_read_uses_real_engine():
 
 
 @pytest.mark.asyncio
-async def test_exchange_rate_bare_yer_is_ambiguous():
+async def test_exchange_rate_bare_yer_gives_both_rials():
+    """Owner 26-12: a question about a rate is answered, never asked back; no
+    single «rate» is given that an operation could take by mistake."""
     svc, mod = _svc(AsyncMock())
-    out = await svc._exec_get_exchange_rate(
-        {"from_currency": "USD", "to_currency": "YER"})
-    assert "error" in out
-    assert "YER_OLD" in out["error"]
+    fx = MagicMock()
+    fx.get_rate = AsyncMock(side_effect=lambda a, b: {"rate": {"YER_OLD": 534.0, "YER_NEW": 1554.0}[b]})
+    import app.domain.services.currency_service as cs_mod
+    with patch.object(cs_mod.CurrencyService, "get_instance", return_value=fx):
+        out = await svc._exec_get_exchange_rate({"from_currency": "USD", "to_currency": "YER"})
+    assert "rate" not in out
+    assert [(r["to"], r["rate"]) for r in out["rates"]] == [("YER_OLD", 534.0), ("YER_NEW", 1554.0)]
+    assert "source" not in str(out)
 
 
 @pytest.mark.asyncio

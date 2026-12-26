@@ -39,6 +39,11 @@ double _num(Object? v) {
 
 double _r4(num v) => (v * 10000).roundToDouble() / 10000;
 
+/// A price of one piece: a sweet of 100 old rials is 0.0575 dinars, and ten
+/// thousand of them must still add up.
+double _r8(num v) => (v * 1e8).roundToDouble() / 1e8;
+const _unitMoney = {'sell_price', 'cost_price', 'price', 'cost'};
+
 /// Python's round(): halves go to the even neighbour.
 int _pyRound(double v) {
   final floor = v.floorToDouble();
@@ -216,7 +221,7 @@ List<Map<String, dynamic>> _mergeByName(List<Map<String, dynamic>> rows) {
       () {
         final value = entry.remove('_value') as double;
         if ((entry['stock'] as double) > 0) {
-          entry['cost_price'] = _r4(value / (entry['stock'] as double));
+          entry['cost_price'] = _r8(value / (entry['stock'] as double));
         }
         return entry;
       }(),
@@ -244,7 +249,7 @@ Map<String, dynamic> falconDeviceSummary(
       'expiry_date': raw['expiry_date'],
     };
     for (final f in _fields) {
-      row[f] = _r4(_num(raw[f]));
+      row[f] = _unitMoney.contains(f) ? _r8(_num(raw[f])) : _r4(_num(raw[f]));
     }
     unverified = unverified || raw['fx_incomplete'] == true;
     final branch = raw['branch_id'];
@@ -353,7 +358,7 @@ Map<String, dynamic> falconEngine(
       for (final k in ['s90', 'p90', 'q90', 'ret']) k: _num(h[k]),
       for (final k in ['age', 'w', 'buys', 'lots']) k: h[k],
     };
-    row.updateAll((_, v) => v is double ? _r4(v) : v);
+    row.updateAll((k, v) => v is! double ? v : _unitMoney.contains(k) ? _r8(v) : _r4(v));
     row.removeWhere(
       (_, v) =>
           v == null || v == 0 || v == false || v == '' ||
@@ -365,7 +370,14 @@ Map<String, dynamic> falconEngine(
     rows.add(row);
   }
   String two(int v) => '$v'.padLeft(2, '0');
+  final rates = <String, dynamic>{
+    for (final i in items)
+      if (i['rates'] case final Map r)
+        for (final e in r.entries) '${e.key}': e.value,
+  };
   return {
+    // 1 of each currency found in his figures, in the report currency.
+    if (rates.isNotEmpty) 'rates': rates,
     'today': '${day.year}-${two(day.month)}-${two(day.day)}',
     'items': rows,
   };
