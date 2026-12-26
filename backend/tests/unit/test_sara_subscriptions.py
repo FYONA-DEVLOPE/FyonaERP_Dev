@@ -155,3 +155,19 @@ def test_business_catalog_has_no_subscription_purchase_or_activation_tools():
             sara.resolve(app, 'POST', path)
         assert denied.value.status_code == 403
     assert all('subscription' not in t['function']['name'] for t in sara.TOOLS)
+
+
+def test_his_own_spending_is_never_taken_for_our_plans():
+    """Found live 26-12: «اشتراك نتفلكس 45 ريال كل شهر» was answered with plans."""
+    from app.domain.services import sara_subscriptions as s
+    ctx = {'known': True, 'sections': {}, 'plans': []}
+    for q in ('اشتراك نتفلكس 45 ريال كل شهر', 'وقف اشتراك النادي', 'سجل اشتراك الجيم 200 من الكاش',
+              'كم دفعت على اشتراك النت'):
+        assert s.subscription_reply(q, ctx) is None, q
+    for q in ('Delete the gym subscription', 'Netflix subscription 45 every month'):
+        assert s.subscription_reply(q, ctx, 'en') is None, q
+    for q in ('كم سعر الاشتراك', 'what is my subscription', 'اشتراك الأعمال بكم', 'متى ينتهي اشتراكي', 'ما هي الباقات المتاحة', 'الذهبية'):
+        assert s.subscription_reply(q, ctx), q
+    for q in ('أبغى أفتح سوبر ماركت بعشرة آلاف', 'سجل شراء خاتم ذهبي 500'):
+        assert s.cross_section_reply(q, ctx, 'personal') is None, q
+        assert s.cross_section_reply(q, ctx, 'business') is None, q

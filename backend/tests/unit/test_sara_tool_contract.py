@@ -75,6 +75,8 @@ def test_pending_set_is_single_sourced_and_stable():
         "accept_merchant_invite", "reject_merchant_invite", "unlink_merchant",
         # Gold Wallet (Personal; device file, confirmation card).
         "add_gold", "sell_gold",
+        # Owner 26-12: «احذف مصروف العشاء أمس» (needs the id the phone sends).
+        "delete_transaction",
     }
     assert cmod.PENDING_MUTATION_TOOLS == expected
     # And the agent loop consumes the contract set (no second hardcoded list).

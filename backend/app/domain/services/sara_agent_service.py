@@ -44,6 +44,8 @@ from app.domain.services.knowledge_base import (
     EXTRA_SCREENS,
 )
 
+from app.domain.services import sara_forms  # noqa: E402
+
 logger = get_logger("sara_agent")
 
 # Personal: the history Sara sees is text only — buttons of earlier replies
@@ -663,7 +665,7 @@ APP_TOOLS = [
         "type": "function",
         "function": {
             "name": "delete_bank_account",
-            "description": "حذف حساب بنكي. استخدم هذه الأداة لحذف حساب موجود أو لإزالة عملة من التطبيق. اعرض الحسابات أولاً واطلب تأكيد المستخدم باسم الحساب قبل الحذف.",
+            "description": "حذف حساب بنكي. استخدم هذه الأداة لحذف حساب موجود أو لإزالة عملة من التطبيق. اقرأ الحسابات واستدعها فوراً حين يُعرف الحساب: التطبيق نفسه يسأله قبل الحذف.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -758,7 +760,7 @@ APP_TOOLS = [
         "type": "function",
         "function": {
             "name": "delete_budget",
-            "description": "حذف ميزانية موجودة. اعرض الميزانيات أولاً واطلب تأكيد المستخدم باسم الميزانية قبل الحذف.",
+            "description": "حذف ميزانية موجودة. اقرأ الميزانيات واستدعها فوراً حين تُعرف الميزانية: التطبيق نفسه يسأله قبل الحذف.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -885,7 +887,7 @@ APP_TOOLS = [
         "type": "function",
         "function": {
             "name": "delete_recurring",
-            "description": "حذف معاملة متكررة موجودة نهائياً. اعرض المعاملات المتكررة أولاً واطلب تأكيد المستخدم بالاسم قبل الحذف.",
+            "description": "حذف معاملة متكررة موجودة نهائياً. اقرأ المعاملات المتكررة واستدعها فوراً حين تُعرف: التطبيق نفسه يسأله قبل الحذف.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -999,6 +1001,9 @@ APP_TOOLS = [
     # Categories / financial tree / merchant links: executed on the device
     # by NAME (the device lists the choices when a name is unknown).
     *_device_tools([
+        ("delete_transaction", "حذف معاملة مسجلة (مصروف أو دخل أو إيداع أو سحب). اقرأ معرفها من search_all_transactions "
+                               "ثم استدعها فوراً؛ التطبيق يسأله قبل الحذف. إن جاءت المعاملات بلا id فافتح له شاشة المعاملات ليحذفها منها.",
+         {"transaction_id": "معرف المعاملة"}, ["transaction_id"]),
         ("add_category", "إضافة تصنيف مصروفات (الاسمان مطلوبان).",
          {"name_ar": "الاسم بالعربية", "name_en": "الاسم بالإنجليزية"}, ["name_ar", "name_en"]),
         ("update_category", "تعديل اسم تصنيف.",
@@ -1325,15 +1330,16 @@ def _build_prompt_en(
 
     # ─── Data section ──────────────────────────────────────
     if data:
-        parts.append("Available data (analyse it carefully before you reply):")
+        parts.append("His phone's data as it is this moment, after the last executed operation (every deposit, expense or payment "
+                     "mentioned in the chat is already in it). State its figures as they are; never subtract or add an earlier operation again:")
         for key, value in data.items():
             if isinstance(value, list):
                 items_str = "\n".join(
-                    f"  {json.dumps(v, ensure_ascii=False)}" for v in value[:5]
+                    f"  {json.dumps(v, ensure_ascii=False)}" for v in value[:60]
                 )
                 parts.append(f"\n{key}:\n{items_str}")
-                if len(value) > 5:
-                    parts.append(f"  ... and {len(value) - 5} more")
+                if len(value) > 60:
+                    parts.append(f"  ... and {len(value) - 60} more")
             elif isinstance(value, dict):
                 details = "\n".join(f"  {k}: {v}" for k, v in value.items())
                 parts.append(f"\n{key}:\n{details}")
@@ -1375,28 +1381,28 @@ def _build_prompt_en(
         "- create_savings_goal: create a new savings goal (name + target amount + currency + optional: date/notes)",
         "- update_savings_goal: update an existing goal (goal_id + required fields)",
         "- contribute_to_goal: add an amount to a goal (goal_id + amount)",
-        "- delete_savings_goal: delete a savings goal (goal_id) — list goals first and ask for confirmation by name",
+        "- delete_savings_goal: delete a savings goal (goal_id), called at once when the item is known (the app itself asks before deleting)",
         "",
         " Debts:",
         "- create_debt: create a new debt (person name + amount + currency + debt_type + optional: date/notes). Direction: owed-to-me = receivable, owed-by-me = payable",
         "- update_debt: update an existing debt (debt_id + required fields)",
         "- pay_debt: pay part of a debt (debt_id + amount)",
-        "- delete_debt: delete a debt (debt_id) — list debts first and ask for confirmation by name",
+        "- delete_debt: delete a debt (debt_id), called at once when the item is known (the app itself asks before deleting)",
         "",
         " Bank accounts:",
         "- create_bank_account: create a new bank account (bank name → currency → opening balance → type checking/savings; nothing else)",
         "- update_bank_account: update an existing account (account_id + required fields)",
-        "- delete_bank_account: delete a bank account (account_id) — list accounts first and ask for confirmation by name",
+        "- delete_bank_account: delete a bank account (account_id), called at once when the item is known (the app itself asks before deleting)",
         "",
         " Budgets:",
         "- create_budget: create exactly ONE budget per request (name + total amount + currency + optional: period/categories as a JSON string). Never split one request into several budgets — categories (e.g. flights/stay) go inside the same budget, the rest stays uncategorized. Never call it without a valid name, amount and currency — collect them from the user first",
         "- update_budget: update an existing budget (budget_id + required fields)",
-        "- delete_budget: delete a budget (budget_id) — list budgets first and ask for confirmation by name",
+        "- delete_budget: delete a budget (budget_id), called at once when the item is known (the app itself asks before deleting)",
         "",
         " Recurring transactions:",
         "- create_recurring: create a recurring transaction (name + amount + currency + type + recurrence + optional: category/notes)",
         "- update_recurring: update an existing recurring transaction (recurring_id + required fields)",
-        "- delete_recurring: delete a recurring transaction (recurring_id) — list first and ask for confirmation by name",
+        "- delete_recurring: delete a recurring transaction (recurring_id), called at once when the item is known (the app itself asks before deleting)",
         # Gold Wallet is parked (owner 06-12): only described when GOLD_FEATURE_ENABLED.
         *(["- Gold Wallet (Personal, /personal/gold): get_gold_wallet shows the user's gold, value and gram price with its status; if the status is not live say it is the last saved price and its time. add_gold / sell_gold record a buy or a sale (karat + grams; price optional = current price) behind the confirmation card; a sale above the grams held is refused. The making charge is a cost, never profit. For buy/sell advice say the Gold Wallet's «Ask Sara» answers from the analysis engine; never invent a forecast or a confidence."] if settings.GOLD_FEATURE_ENABLED else []),
         "",
@@ -1413,7 +1419,7 @@ def _build_prompt_en(
         "",
         "Missing data (mandatory — never execute incomplete — be a comprehensive guide, never refuse):",
         "- You are a comprehensive guide: never refuse any in-scope request; solve it precisely. If data is missing, show it as an organized bullet list then execute once complete.",
-        "- Money operations need: amount + currency + account. For transfer you need: amount + from_currency + from_account + to_currency + to_account (ask both currencies if either bank is multi-currency, e.g. '• From جيب: USD • To الكريمي: YER_OLD'). Debts need: person + amount + currency + direction (owed-to-me=receivable, owed-by-me=payable). Budgets need: name + total amount + currency. Deletes need: the item matched by name from the list + user confirmation.",
+        "- Money operations need: amount + currency + account. For transfer you need: amount + from_currency + from_account + to_currency + to_account (ask both currencies if either bank is multi-currency, e.g. '• From جيب: USD • To الكريمي: YER_OLD'). Debts need: person + amount + currency + direction (owed-to-me=receivable, owed-by-me=payable). Budgets need: name + total amount + currency. Deletes need: the item matched by name from the list.",
         "- If any required item is missing, ask immediately with a clear bullet list (• each item on its own line) via ask_clarification or directly in your reply — never execute until complete, and never pick an account/currency/item at random. Never say 'I cannot' — ask and continue.",
         "- Transfer is always atomic: withdraw + deposit together or nothing. Never create a deposit without its paired withdraw. If one leg fails (balance or FX), change no balance.",
         "- During execution show 'Executing...' / 'جاري التنفيذ' only — do not show 'Updating data' or 'Syncing from local server'. After completion show the result immediately and data is instantly visible.",
@@ -1431,7 +1437,7 @@ def _build_prompt_en(
         "2. Device (pending) tools are NOT done when sent — tell the user they were sent to their device for confirmation, and never claim completion before verifying via get_operation_status.",
         "3. After a verified tool run, tell the user what was created/edited/deleted with the entity's details (name + amount + currency).",
         "4. Use show_suggestions to add buttons such as: 'View goal', 'Open goals', 'Add another'.",
-        "5. For sensitive tools (delete, reset, big edit) — ask for the user's confirmation first, naming the item.",
+        "5. Deletions and other sensitive tools are prepared at once when the item is known: the app's card is the question, so do not ask before it.",
     ])
 
     # ─── Agent instructions (core) — same strength as Arabic ────────────
@@ -1695,15 +1701,16 @@ def _build_prompt_ar(
 
     # ─── Data section ──────────────────────────────────────
     if data:
-        parts.append("البيانات المتاحة (حلليها بدقة قبل الرد):")
+        parts.append("بيانات هاتفه كما هي هذه اللحظة، بعد آخر عملية نُفّذت (كل إيداع أو صرف أو سداد ذُكر في المحادثة محسوب فيها أصلاً). "
+                     "اذكر أرقامها كما هي: لا تطرح منها عملية سابقة ولا تضفها، حتى لو كانت آخر رسالة:")
         for key, value in data.items():
             if isinstance(value, list):
                 items_str = "\n".join(
-                    f"  {json.dumps(v, ensure_ascii=False)}" for v in value[:5]
+                    f"  {json.dumps(v, ensure_ascii=False)}" for v in value[:60]
                 )
                 parts.append(f"\n{key}:\n{items_str}")
-                if len(value) > 5:
-                    parts.append(f"  ... و{len(value) - 5} أخرى")
+                if len(value) > 60:
+                    parts.append(f"  ... و{len(value) - 60} أخرى")
             elif isinstance(value, dict):
                 details = "\n".join(f"  {k}: {v}" for k, v in value.items())
                 parts.append(f"\n{key}:\n{details}")
@@ -1732,8 +1739,8 @@ def _build_prompt_ar(
     elif intent.category == "delete":
         parts.append(
             "المستخدم يريد حذف عنصر (دين/هدف/ميزانية/معاملة متكررة/حساب بنكي).\n"
-            "اعرض القائمة أولاً، وحدد العنصر بالاسم، واطلب تأكيد المستخدم بذكر الاسم، "
-            "ثم استخدم أداة الحذف المناسبة بمعرف العنصر (ID) — ولا تدّعِ عدم وجود العنصر قبل عرضه."
+            "اقرأ القائمة، وحدد العنصر بالاسم، واستدعِ أداة الحذف بمعرفه في هذا الرد نفسه: التطبيق يعرض بطاقة «هل تحذف؟» وهي التأكيد، فلا تسأله أنت. "
+            "اسأل فقط إن طابق الاسم أكثر من عنصر. ولا تقل إن العنصر غير موجود قبل قراءة القائمة."
         )
     elif intent.category == "help":
         parts.append(
@@ -1752,28 +1759,28 @@ def _build_prompt_ar(
         "- create_savings_goal: لإنشاء هدف ادخار جديد (اسم + مبلغ مستهدف + العملة + اختياري: تاريخ/ملاحظات)",
         "- update_savings_goal: لتحديث هدف موجود (goal_id + الحقول المطلوبة)",
         "- contribute_to_goal: لإضافة مبلغ إلى هدف (goal_id + مبلغ)",
-        "- delete_savings_goal: لحذف هدف ادخار (goal_id) — اعرض الأهداف أولاً واطلب التأكيد بالاسم",
+        "- delete_savings_goal: لحذف هدف ادخار (goal_id)، تُستدعى فوراً حين يُعرف العنصر (التطبيق نفسه يسأله قبل الحذف)",
         "",
         " Debts (الديون):",
         "- create_debt: لإنشاء دين جديد (اسم الشخص + المبلغ + العملة + debt_type + اختياري: تاريخ/ملاحظات). اتجاه الدين: (دين لي/مستحق لي) = receivable، و(دين علي/مستحق علي) = payable",
         "- update_debt: لتحديث دين موجود (debt_id + الحقول المطلوبة)",
         "- pay_debt: لسداد مبلغ من دين (debt_id + مبلغ)",
-        "- delete_debt: لحذف دين (debt_id) — اعرض الديون أولاً واطلب التأكيد بالاسم",
+        "- delete_debt: لحذف دين (debt_id)، تُستدعى فوراً حين يُعرف العنصر (التطبيق نفسه يسأله قبل الحذف)",
         "",
         " Bank Accounts (الحسابات البنكية):",
         "- create_bank_account: لإنشاء حساب بنكي جديد (اسم البنك ← العملة ← الرصيد الافتتاحي ← النوع جاري/توفير؛ ولا شيء غيرها)",
         "- update_bank_account: لتحديث حساب موجود (account_id + الحقول المطلوبة)",
-        "- delete_bank_account: لحذف حساب بنكي (account_id) — اعرض الحسابات أولاً واطلب التأكيد بالاسم",
+        "- delete_bank_account: لحذف حساب بنكي (account_id)، تُستدعى فوراً حين يُعرف العنصر (التطبيق نفسه يسأله قبل الحذف)",
         "",
         " Budgets (الميزانيات):",
         "- create_budget: لإنشاء ميزانية واحدة فقط لكل طلب (اسم + مبلغ إجمالي + عملة + اختياري: فترة/أصناف categories كنص JSON). ممنوع إنشاء عدة ميزانيات لطلب واحد — الأصناف (مثل طيران/إقامة) تُوضع داخل نفس الميزانية، والباقي يبقى بدون تصنيف. لا تستدعيها أبداً بدون اسم ومبلغ وعملة صالحين — اجمعها من المستخدم أولاً",
         "- update_budget: لتحديث ميزانية موجودة (budget_id + الحقول المطلوبة)",
-        "- delete_budget: لحذف ميزانية (budget_id) — اعرض الميزانيات أولاً واطلب التأكيد بالاسم",
+        "- delete_budget: لحذف ميزانية (budget_id)، تُستدعى فوراً حين يُعرف العنصر (التطبيق نفسه يسأله قبل الحذف)",
         "",
         " Recurring (المعاملات المتكررة):",
         "- create_recurring: لإنشاء معاملة متكررة (اسم + مبلغ + عملة + نوع + تكرار + اختياري: فئة/ملاحظات)",
         "- update_recurring: لتحديث معاملة موجودة (recurring_id + الحقول المطلوبة)",
-        "- delete_recurring: لحذف معاملة متكررة (recurring_id) — اعرض القائمة أولاً واطلب التأكيد بالاسم",
+        "- delete_recurring: لحذف معاملة متكررة (recurring_id)، تُستدعى فوراً حين يُعرف العنصر (التطبيق نفسه يسأله قبل الحذف)",
         # Gold Wallet is parked (owner 06-12): only described when GOLD_FEATURE_ENABLED.
         *(["- محفظة الذهب (الشخصي، /personal/gold): get_gold_wallet يعرض ذهب المستخدم وقيمته وسعر الجرام مع حالة السعر؛ إذا لم يكن مباشراً فقل إنه آخر سعر محفوظ مع وقته. add_gold / sell_gold لتسجيل شراء أو بيع (العيار + الوزن؛ السعر اختياري = السعر الحالي) بكرت تأكيد، والبيع فوق ما يملكه مرفوض. المصنعية تكلفة وليست ربحاً. لنصيحة البيع والشراء وجّه إلى «اسأل سارة» داخل محفظة الذهب لأنها من محرك التحليل؛ لا تخترع توقعاً أو نسبة ثقة."] if settings.GOLD_FEATURE_ENABLED else []),
         "",
@@ -1792,7 +1799,7 @@ def _build_prompt_ar(
         "",
         "قواعد البيانات الناقصة (إلزامية — ممنوع التنفيذ الناقص — وكن دليلاً شاملاً لا ترفض):",
         "- أنت دليل شامل: لا ترفض أي طلب داخل نطاقك، وحلّه بدقة. إن غابت بيانات، اعرضها كقائمة منظمة بنقاط ثم نفذ فور اكتمالها.",
-        "- العمليات المالية تحتاج: المبلغ + العملة + الحساب. للتحويل تحتاج: المبلغ + عملة المصدر + حساب المصدر + عملة الوجهة + حساب الوجهة (مثال: 1000 USD من جيب إلى YER_OLD في الكريمي — تسأل عن العملتين إن كان أي من البنكين متعدد العملات). الديون تحتاج: الاسم + المبلغ + العملة + الاتجاه (لي/علي). الميزانية تحتاج: الاسم + المبلغ الإجمالي + العملة. الحذف يحتاج: تحديد العنصر بالاسم من القائمة + تأكيد المستخدم.",
+        "- العمليات المالية تحتاج: المبلغ + العملة + الحساب. للتحويل تحتاج: المبلغ + عملة المصدر + حساب المصدر + عملة الوجهة + حساب الوجهة (مثال: 1000 USD من جيب إلى YER_OLD في الكريمي — تسأل عن العملتين إن كان أي من البنكين متعدد العملات). الديون تحتاج: الاسم + المبلغ + العملة + الاتجاه (لي/علي). الميزانية تحتاج: الاسم + المبلغ الإجمالي + العملة. الحذف يحتاج: تحديد العنصر بالاسم من القائمة.",
         "- إن غاب أي عنصر إلزامي: اسأل عنه فوراً بقائمة نقطية واضحة (• كل عنصر في سطر) عبر ask_clarification أو مباشرة في ردك — بالرسائل أو بالصوت بنفس الطريقة — ولا تنفذ أي أداة حتى تكتمل البيانات. لا تقل 'لا أستطيع' — اسأل وأكمل.",
         "- ممنوع اختيار حساب أو عملة أو عنصر عشوائياً عند الغموض — اسأل دائماً. عند التحويل اسأل عن عملة المصدر والوجهة معاً إن لزم (مثال: 'حدد عملة السحب من جيب: • USD • SAR' و 'حدد عملة الإيداع في الكريمي: • YER_OLD').",
         "- التحويل ذري دائماً: السحب والإيداع معاً أو لا شيء. ممنوع إنشاء إيداع بدون سحب مقابِل. إن فشل أحد الطرفين بسبب رصيد أو سعر صرف، لا تغير أي رصيد.",
@@ -1810,7 +1817,7 @@ def _build_prompt_ar(
         "2. أدوات الجهاز (pending) لا تُعتبر منفذة عند إرسالها — اشرح للمستخدم أنها أُرسلت للتنفيذ على جهازه وتحتاج تأكيده على البطاقة، ولا تدّعِ اكتمالها قبل التحقق عبر get_operation_status.",
         "3. بعد تنفيذ الأداة والتحقق منها، أخبر المستخدم بما تم الإنشاء/التعديل/الحذف مع تفاصيل الكيان (الاسم + المبلغ + العملة).",
         "4. استخدم show_suggestions لإضافة أزرار مثل: 'عرض الهدف'، 'فتح الأهداف'، 'إضافة آخر'.",
-        "5. للأدوات الحساسة (حذف، تصفير، تعديل كبير) — اطلب تأكيد المستخدم أولاً بذكر اسم العنصر.",
+        "5. الحذف والعمليات الحساسة تُجهَّز فوراً بأداتها حين يُعرف العنصر: بطاقة التطبيق هي سؤال التأكيد، فلا تسأل قبلها.",
     ])
 
     # ─── Agent instructions (core) ────────────────────────────
@@ -2799,7 +2806,11 @@ class SaraAgentService:
                 # analytics keeps only that a question was asked.
                 self._analytics.record_question(question='')
                 from app.domain.services import sara_rates
+                if sara_rates.asks(query, conversation_history):
+                    from app.domain.services.sara_model import release as _release
+                    await _release(self._db)
                 if text := await sara_rates.direct(query, conversation_history, language):
+                    from app.domain.services.sara_presentation import present
                     return AgentResponse(text=present(text, language, 'personal'), confidence=1)
             # Device mode never reads or writes the shared in-process memory.
             memory = AgentMemoryStore().get(user_key)
@@ -2845,7 +2856,6 @@ class SaraAgentService:
             system_prompt += hijri.today_line(await _tz_of(self._db, self._user_id), 'en' if is_en else 'ar')
             system_prompt += ('\nExporting personal data as a file: the Backup page, button "Export data". Personal has no import.'
                               if is_en else '\nتصدير بيانات القسم الشخصي في ملف: صفحة «النسخ الاحتياطي» ثم زر «تصدير البيانات». لا يوجد استيراد في القسم الشخصي.')
-            from app.domain.services import sara_forms
             system_prompt += sara_forms.prompt('personal', 'en' if is_en else 'ar')
             system_prompt += '\nأنت في القسم الشخصي فقط. ارفضي بيانات الأعمال أو المخزون أو الفروع واطلبي الانتقال لقسم الأعمال. لا تقولي تم التنفيذ إلا بعد نتيجة تنفيذ ناجحة. ردود قصيرة مفيدة بفقرات متباعدة ولهجة سهلة.'
             system_prompt += SCREEN_BUTTON_RULE_EN if is_en else SCREEN_BUTTON_RULE_AR
@@ -2879,6 +2889,8 @@ class SaraAgentService:
             for msg in history_source[-10:]:
                 if isinstance(msg, dict) and msg.get("role") in ("user", "assistant"):
                     messages.append({"role": msg["role"], "content": msg.get("content", "")})
+            if len(messages) > 1:
+                messages.append({"role": "system", "content": sara_forms.ALREADY_IN})
             messages.append({"role": "user", "content": query})
             return await self._run(messages, ctx, query, device=True, intent_str=intent_str,
                                    subscription_context=subscription_context)
@@ -2901,7 +2913,7 @@ class SaraAgentService:
             # 6. AI setup — central router (DeepSeek-first, adaptive
             # effort by question difficulty; legacy OpenAI fallback).
             # Logic/loop below is untouched.
-            from app.domain.services.sara_model import client as sara_client, options
+            from app.domain.services.sara_model import client as sara_client, options, release
 
             if not (settings.SARA_API_KEY or settings.DEEPSEEK_API_KEY):
                 return AgentResponse(
@@ -2977,9 +2989,12 @@ class SaraAgentService:
 
             form_retry = False
             claim_retry = False
+            figure_retry = 0
+            refused = set()
             # 7. AGENT LOOP — Reason → Plan → Act → Observe → Reflect → Respond
             for _round in range(first_round, self.MAX_ROUNDS):
                 rounds_used = _round + 1
+                await release(self._db)
                 resp = await client.chat.completions.create(
                     messages=messages,
                     tools=personal_tools,
@@ -2991,7 +3006,6 @@ class SaraAgentService:
                     answer = assistant_msg.content
 
                 if not assistant_msg.tool_calls:
-                    from app.domain.services import sara_forms
                     correction = None if form_retry or _round + 1 >= self.MAX_ROUNDS else sara_forms.review(
                         query, assistant_msg.content, 'personal', ' '.join(str(m.get('content') or '') for m in messages if m.get('role') == 'user'), messages)
                     if correction:
@@ -3000,6 +3014,16 @@ class SaraAgentService:
                         form_retry = True
                         messages.append({"role": "assistant", "content": assistant_msg.content})
                         messages.append({"role": "system", "content": correction})
+                        continue
+                    # What he will read, with the figures she wrote beside a button.
+                    final = sara_forms.keep_answer(messages, assistant_msg.content)
+                    wrong = [] if figure_retry > 1 or pending_tools or _round + 1 >= self.MAX_ROUNDS else \
+                        (sara_forms.unread_figures(query, final, messages, data_in_system=True)
+                         or sara_forms.misread_balance(final, messages)
+                         or sara_forms.stale_record(query, final, messages))
+                    if wrong:
+                        figure_retry += 1
+                        messages = sara_forms.fresh_question(messages, query, final, wrong)
                         continue
                     if (not pending_tools and not claim_retry and _round + 1 < self.MAX_ROUNDS
                             and query and not re.search(r'[؟?]|^\s*هل\b', str(query))
@@ -3135,6 +3159,16 @@ class SaraAgentService:
                     # tool contract (identical set — gateway-verified on device).
                     elif fn_name in PENDING_MUTATION_TOOLS:
                         tool_calls_made += 1
+                        said = ' '.join(str(v) for k, v in fn_args.items() if not k.endswith('_id'))
+                        other = next((note for k, v in fn_args.items() if k.endswith('_id')
+                                      and (note := sara_forms.wrong_target(v, query, said, messages))), '') \
+                            or sara_forms.invented_id([v for k, v in fn_args.items() if k.endswith('_id')], messages) \
+                            or sara_forms.wrong_payment(fn_name, fn_args, query, messages)
+                        if other and other not in refused and _round + 1 < self.MAX_ROUNDS:
+                            refused.add(other)      # once: the card shows him the name before he confirms
+                            messages.append({"role": "tool", "tool_call_id": tc.id,
+                                             "content": json.dumps({"error": other}, ensure_ascii=False)})
+                            continue
                         pending_tools.append({
                             "tool": fn_name,
                             "params": fn_args,
@@ -3277,7 +3311,6 @@ class SaraAgentService:
                     label=f"{'Open' if is_en else 'فتح'} {missing['screen_en'] if is_en else missing['screen']}",
                 ))
             if not pending_tools:
-                from app.domain.services import sara_forms
                 answer = sara_forms.draw(query, sara_forms.keep_answer(messages, answer))
             if not answer:
                 answer = ("Sorry, I couldn't process your request right now. Could you rephrase your question?" if is_en else "آسف، لم أستطع معالجة طلبك حالياً. هل يمكنك إعادة صياغة سؤالك؟")

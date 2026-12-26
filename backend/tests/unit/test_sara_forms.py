@@ -233,3 +233,93 @@ def test_only_sensitive_business_operations_ask_first():
             ('POST', '/customers', {'name': 'x', 'opening_balance': 10}),
             ('PUT', '/business/project-settings', {'enabled_currencies': ['EGP']}), ('POST', '/unknown', {})):
         assert F.needs_confirmation(method, path, body), path
+
+
+def test_a_figure_nowhere_in_what_was_read_is_caught():
+    from app.domain.services import sara_forms as f
+    read = [{'role': 'system', 'content': 'x'}, {'role': 'user', 'content': 'سجل مصروف 50 من الكاش'},
+            {'role': 'tool', 'content': '{"accounts":[{"name":"الكاش","balance":600.0},{"name":"الراجحي","balance":"12800.00"}]}'}]
+    assert f.unread_figures('كم الكاش', 'الكاش صار **550 ريال سعودي**.', read) == ['550']
+    assert f.unread_figures('كم الراجحي', 'رصيده 12,480 ريال سعودي', read) == ['12,480']
+    assert f.unread_figures('كم الكاش', 'الكاش 600 ريال سعودي', read) == []
+    assert f.unread_figures('كم المجموع', '600 ريال سعودي و12,800 ريال سعودي، المجموع 13,400 ريال سعودي', read) == []
+    assert f.unread_figures('أبغى خطة', 'خطة تقديرية: 900 ريال للأكل', read) == []
+    assert f.unread_figures('هلا', 'أهلاً', read) == []
+    assert f.unread_figures('كم على خالد', 'عليه 700 ريال سعودي', [{'role': 'user', 'content': 'كم على خالد'}]) == ['700']
+
+
+def test_a_button_is_not_the_answer_to_how_much():
+    from app.domain.services import sara_forms as f
+    assert f.only_a_button('كم مجموع اللي عندي', 'اضغط زر **البنوك** تشوف كل حساباتك.')
+    assert not f.only_a_button('كم مجموع اللي عندي', 'عندك 4,850 ريال. اضغط زر البنوك للتفاصيل.')
+    assert not f.only_a_button('كيف أشوف البنوك', 'اضغط زر البنوك')
+    assert f.claims_done('تم التنفيذ.')
+
+
+def test_a_payment_taken_off_twice_is_caught_by_the_currency():
+    """Live 26-12: 700 owed, 200 paid, 500 read, «300 riyals» answered; the
+    only 300 in his data were dollars."""
+    from app.domain.services import sara_forms as f
+    data = [{'role': 'system', 'content': '{"name": "جيب", "currency": "USD", "balance": 300.0}\n'
+             '{"person_name": "خالد", "amount": 1200.0, "remaining": 500.0, "currency": "SAR"}'},
+            {'role': 'user', 'content': 'كم باقي عليه'}]
+    assert f.misread_balance('باقي على خالد **300 ريال سعودي** من أصل 1,200 ريال سعودي', data) == ['300']
+    assert f.misread_balance('Khalid still owes 300 SAR', data) == ['300']
+    assert f.misread_balance('باقي 500 ريال سعودي من أصل 1,200 ريال سعودي، سدد 700 ريال سعودي', data) == []
+    assert f.misread_balance('عندك 300 دولار أمريكي', data) == []
+    assert f.keep_answer([{'role': 'user', 'content': 'x'}, {'role': 'assistant', 'tool_calls': [1], 'content': 'رصيدك **4,200 ريال سعودي**.'}],
+                         'تحب شيء ثاني؟').startswith('رصيدك')
+
+
+def test_a_payment_on_another_persons_debt_is_sent_back():
+    from app.domain.services import sara_forms as f
+    import json
+    a = {'id': 'k1', 'person_name': 'خالد', 'remaining': 700.0}
+    b = {'id': 'f1', 'person_name': 'محل الأثاث', 'remaining': 3000.0}
+    data = [{'role': 'system', 'content': '\n'.join(json.dumps(x, ensure_ascii=False) for x in (a, b))}]
+    assert 'f1' in f.wrong_target('k1', 'دفعت 1000 من دين محل الأثاث', 'سداد', data)
+    assert f.wrong_target('f1', 'دفعت 1000 من دين محل الأثاث', 'سداد', data) == ''
+    assert f.wrong_target('k1', 'سدد الباقي', 'سداد باقي دين خالد', data) == ''
+    assert 'f1' in f.wrong_target('k1', 'سدده كامل', 'سداد دين محل الأثاث', data)
+    assert f.wrong_target('new', 'أي شيء', '', data) == ''
+    read = [{'role': 'tool', 'content': json.dumps({'items': [{'id': 'p1', 'name': 'شاي', 'prices': [{'x': 1}]}, {'id': 'p2', 'name': 'زيت', 'prices': []}]})}]
+    assert 'p1' in f.wrong_target('p2', 'احذف الشاي', '', read)
+
+
+def test_the_second_try_never_sees_the_earlier_payment():
+    from app.domain.services import sara_forms as f
+    m = [{'role': 'system', 'content': '{"person_name": "خالد", "remaining": 500.0, "currency": "SAR"}'},
+         {'role': 'user', 'content': 'خالد سدد 200'}, {'role': 'assistant', 'content': 'تم التنفيذ.'}, {'role': 'user', 'content': 'كم باقي عليه'}]
+    out = f.fresh_question(m, 'كم باقي عليه', 'باقي على خالد 300 ريال سعودي', ['300'])
+    assert [x['role'] for x in out] == ['system', 'system', 'user'] and 'خالد سدد' not in str(out)
+    assert 'باقي على خالد ؟ ريال' in out[1]['content'] and '500.0' in out[1]['content']
+
+
+def test_the_records_own_figure_must_be_the_answer():
+    from app.domain.services import sara_forms as f
+    data = [{'role': 'system', 'content': '{"id": "g", "name": "سيارة", "target_amount": 40000.0, "current_amount": 10000.0}\n'
+             '{"id": "d", "person_name": "محل الأثاث", "amount": 3000.0, "remaining": 2000.0}'},
+            {'role': 'user', 'content': 'دفعت 1000'}]
+    assert f.stale_record('كم صار في الهدف', 'صار في هدف **سيارة** **10,500 ريال** من أصل 40,000 ريال، ربعه تقريباً', data) == ['10,500']
+    assert f.stale_record('كم صار في الهدف', 'صار في هدف السيارة 10,000 ريال', data) == []
+    assert f.stale_record('كم باقي على هدف السيارة', 'باقي على السيارة 30,000 ريال', data) == []
+    assert f.stale_record('كم باقي لمحل الأثاث', 'باقي لمحل الأثاث **1,000 ريال** من أصل 3,000 ريال', data) == ['1,000']
+    assert f.stale_record('كم باقي لمحل الأثاث', 'باقي **1,000 ريال سعودي** — سددت 1,000 من أصل 3,000', data) == ['1,000']
+    assert f.stale_record('كم سددت لمحل الأثاث', 'سددت لمحل الأثاث 1,000 ريال', data) == []
+
+
+def test_the_rest_of_a_debt_is_what_the_record_says():
+    from app.domain.services import sara_forms as f
+    data = [{'role': 'system', 'content': '{"id": "d", "person_name": "خالد", "amount": 1200.0, "remaining": 500.0}'}]
+    assert '500' in f.wrong_payment('pay_debt', {'debt_id': 'd', 'amount': 300}, 'سدد الباقي', data)
+    assert f.wrong_payment('pay_debt', {'debt_id': 'd', 'amount': 500}, 'سدد الباقي', data) == ''
+    assert f.wrong_payment('pay_debt', {'debt_id': 'd', 'amount': 300}, 'سدد 300', data) == ''
+    assert 'أكبر' in f.wrong_payment('pay_debt', {'debt_id': 'd', 'amount': 900}, 'سدد 900', data)
+
+
+def test_an_id_nobody_read_is_refused():
+    from app.domain.services import sara_forms as f
+    x = '8ebaaeea-2c5c-4158-8561-1f9e32a0e69e'
+    read = [{'role': 'tool', 'content': '{"id": "%s"}' % x}]
+    assert f.invented_id([x, None, 'SAR'], read) == ''
+    assert x[:-1] in f.invented_id([x[:-1] + 'f'], read)

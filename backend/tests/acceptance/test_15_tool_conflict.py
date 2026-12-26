@@ -23,7 +23,7 @@ async def _balance(db, name):
 async def test_create_delete_create_sequence_ordered_without_conflict(make_agent, seed, openai_client, db):
     """+250 deposit → (attempted) delete → +100 deposit.
 
-    The app has no delete_transaction tool: the loop rejects the unknown tool
+    The app has no erase_transaction tool: the loop rejects the unknown tool
     WITHOUT touching the DB, feeds the error back, and the model continues with
     the next step. Final balance = 1000 + 250 + 100 = 1350.
     """
@@ -32,7 +32,7 @@ async def test_create_delete_create_sequence_ordered_without_conflict(make_agent
             "operation": "deposit", "amount": 250, "account_name": "الراجحي",
             "description": "أول معاملة",
         }),
-        tool_call("delete_transaction", {"id": "not-a-real-id"}),  # not an app tool
+        tool_call("erase_transaction", {"id": "not-a-real-id"}),  # not an app tool
         tool_call("create_transaction", {
             "operation": "deposit", "amount": 100, "account_name": "الراجحي",
             "description": "معاملة بعد الحذف",

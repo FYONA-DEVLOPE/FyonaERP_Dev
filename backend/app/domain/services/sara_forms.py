@@ -12,6 +12,7 @@ A field is (key, Arabic, English). `ask` = asked one after the other.
 `extra` = on the screen but never asked (used only when the user says it).
 `hidden` = not on the screen at all: never asked, never shown.
 """
+import json
 import re
 
 from app.domain.services import sara_presentation, sara_shots
@@ -280,11 +281,23 @@ def _same_rules(section: str, en: bool) -> str:
         return (
             "- Only currencies ENABLED in this section may be used (read them first). If he asks for one that is not enabled, do not prepare the operation and do not enable it on your own: say in one line that the currency is not enabled and that he can enable it in «Customize currencies» — or that you enable it if he asks. Only when he clearly asks to enable it, use " + enable + ".\n"
             "- A bank takes each currency twice only: one checking and one savings account. Read the accounts before creating one; when it already exists say so in one line and offer what is still possible. If he does not name the kind, it is checking.\n"
+            "- Figures are read again for every question, never taken from your earlier replies. What you read now ALREADY includes everything executed before: never subtract or add an earlier operation to it again.\n"
+            "- «All accounts», «how much do I have»: every account in every currency, each currency on its own line, none left out.\n"
+            "- What a record already holds is not asked: the currency of a debt, goal, budget or account that he names, and an employee's salary (paying «the salary» pays what is recorded). «Khalid paid me 200» = a payment on the debt Khalid owes. «Delete it», «raise it» = the last thing created or named here.\n"
+            "- Deleting: read the list, and prepare the deletion at once when one item fits. The app itself asks «delete?»; never ask first. Ask only when several items fit.\n"
+            "- An amount above the account's balance (or a quantity above the stock): do not prepare it; say what is available in one line and ask for a fitting amount.\n"
+            "- When you must ask for a currency, name only the enabled ones.\n"
             "- Several operations in one message: prepare them ALL in this same reply, one tool call each. Skip the ones the rules refuse and say why in one line.\n"
             "- A greeting or a short call («hello», «are you there») gets a short warm greeting and an offer to help. Never answer it with an earlier question, and never return to an unfinished request from before unless he does.\n")
     return (
         "- لا تُستخدم إلا العملات المفعّلة في هذا القسم (اقرأها أولاً). إن طلب عملة غير مفعّلة فلا تجهّز العملية ولا تفعّل العملة من نفسك: قل في سطر واحد إن العملة غير مفعّلة ويقدر يفعّلها من «تخصيص العملات»، أو تفعّلها أنت إن طلب. وفقط إذا طلب التفعيل صراحة استخدم " + enable + ".\n"
         "- كل بنك يقبل العملة مرتين فقط: حساب جاري وحساب توفير. اقرأ الحسابات قبل إنشاء حساب؛ إن كان موجوداً فقل ذلك في سطر واحد واعرض ما بقي متاحاً. إن لم يذكر النوع فهو جاري.\n"
+        "- الأرقام تُقرأ من جديد في كل سؤال ولا تُؤخذ من ردودك السابقة. ما تقرؤه الآن يشمل كل ما نُفّذ قبله: لا تطرح منه عملية سابقة ولا تضفها إليه مرة ثانية.\n"
+        "- «كل الحسابات»، «كم عندي»: كل حساب بكل عملة، كل عملة في سطرها، ولا يُترك حساب.\n"
+        "- ما هو مسجّل في العنصر لا يُسأل عنه: عملة الدين أو الهدف أو الميزانية أو الحساب الذي ذكره، وراتب الموظف («اصرف راتب ياسر» = راتبه المسجّل). «خالد سدد لي 200» = سداد من دين خالد. «احذفه»، «زوّدها» = آخر شيء أُنشئ أو ذُكر في المحادثة.\n"
+        "- الحذف: اقرأ القائمة وجهّز الحذف فوراً إذا طابق عنصر واحد. التطبيق نفسه يسأله «هل تحذف؟» فلا تسأله أنت قبله. اسأل فقط إذا طابق أكثر من عنصر.\n"
+        "- مبلغ أكبر من رصيد الحساب (أو كمية أكبر من المخزون): لا تجهّز العملية؛ قل الرصيد المتاح في سطر واسأل عن مبلغ يناسبه.\n"
+        "- إذا لزم السؤال عن العملة فاذكر العملات المفعّلة وحدها.\n"
         "- عدة عمليات في رسالة واحدة: جهّزها كلها في هذا الرد نفسه، نداء أداة لكل عملية. ما ترفضه القواعد اتركه وقل السبب في سطر.\n"
         "- التحية أو النداء القصير («الو»، «هلا»، «سارة») جوابه ترحيب قصير وعرض المساعدة. لا تُجب عنه بسؤال قديم أبداً، ولا ترجع إلى طلب سابق لم يكتمل إلا إذا رجع إليه هو.\n")
 
@@ -568,8 +581,8 @@ OFF_FORM_NOTE = (
     'the form, or prepare the operation when its fields are complete.')
 
 
-_DONE = re.compile(r'(?:^|[\s،.])(?:تم|تمت|تمّ)\s+(?:إنشاء|انشاء|تسجيل|إضافة|اضافة|إيداع|ايداع|سحب|تحويل|حذف|تعديل|تحديث|سداد|فتح)|'
-                   r'جهز[تّ]\s+لك|جاهز[ةه]?\s+للتأكيد|أك[ّ]?د\s+البطاق[ةه]|البطاق[ةه]\s+(?:اللي|التي)\s+(?:تظهر|ستظهر)|'
+_DONE = re.compile(r'(?:^|[\s،.])(?:تم|تمت|تمّ)\s+(?:إنشاء|انشاء|تسجيل|إضافة|اضافة|إيداع|ايداع|سحب|تحويل|حذف|تعديل|تحديث|سداد|فتح|تنفيذ|التنفيذ|الحذف|الإضافة|التسجيل|التعديل)|'
+                   r'تم\s+تجهيز|جهز[تّ]\s+لك|جاهز[ةه]?\s+للتأكيد|أك[ّ]?د\s+البطاق[ةه]|البطاق[ةه]\s+(?:اللي|التي)\s+(?:تظهر|ستظهر)|'
                    r'\b(?:I(?:\'ve| have)? (?:created|added|recorded|deposited|deleted|updated|prepared)|has been (?:created|added|recorded))', re.I)
 
 
@@ -595,9 +608,260 @@ def keep_answer(messages, reply: str) -> str:
             break
         if m.get('role') == 'assistant' and m.get('tool_calls') and len(str(m.get('content') or '')) > len(draft):
             draft = str(m.get('content') or '').strip()
-    if len(draft) >= 200 and len(reply) < len(draft) / 2 and draft not in reply:
+    money = _MONEY_SAID.search(draft)
+    figures = bool(money) and not set(_numbers(money[1])) & set(_numbers(reply))      # «هذه حساباتك: …» then «أفتح لك كشفاً؟»
+    if (len(draft) >= 200 or figures) and (figures or len(reply) < len(draft) / 2) and draft not in reply:
         return draft + '\n\n' + reply.strip()
     return reply
+
+
+# A figure of his money: a number with a currency's name or in a table cell.
+_MONEY_SAID = re.compile(r'(\d[\d,٬]*(?:\.\d+)?)\**\s*(?:ريال|دولار|درهم|دينار|جنيه|يورو|لير|[A-Z]{3}\b|rial|riyal|dollar|SAR|USD|YER)', re.I)
+_ESTIMATE = re.compile(r'تقدير|تقريب|مثلا|مثال|لنفترض|اقترح|أقترح|خط[ةه]|تقسيم|نصيح|estimate|example|suppose|suggest|plan\b', re.I)
+
+
+_WHICH = ((re.compile(r'^\W*(?:ريال\s+سعودي|SAR|saudi|riyal)', re.I), 'SAR'), (re.compile(r'^\W*(?:دولار\s+[أا]مريكي|USD|US dollar)', re.I), 'USD'),
+          (re.compile(r'^\W*(?:ريال\s+يمني\s+قديم|YER_OLD|old yemeni)', re.I), 'YER_OLD'),
+          (re.compile(r'^\W*(?:ريال\s+يمني\s+جديد|YER_NEW|new yemeni)', re.I), 'YER_NEW'))
+_ROW = re.compile(r'\{[^{}]*\}')
+
+
+def _of_currency(text: str, code: str) -> set:
+    """Figures of the rows written in [code] (or in no currency at all)."""
+    out = set()
+    for row in _ROW.findall(text):
+        said = re.search(r'"currency"\s*:\s*"(\w+)"', row)
+        if said is None or said[1].upper() == code:
+            out |= {abs(x) for x in _numbers(row)}
+    return out
+
+
+def misread_balance(reply: str, messages) -> list[str]:
+    """300 riyals still owed, where the only 300 read is in dollars: the
+    payment said earlier was taken off the current figure a second time."""
+    read = '\n'.join(str(m.get('content') or '') for m in messages or []
+                     if isinstance(m, dict) and m.get('role') in ('tool', 'system'))
+    his = {abs(x) for m in messages or [] if isinstance(m, dict) and m.get('role') == 'user' for x in _numbers(m.get('content'))}
+    text, out, rows, fine = str(reply or '').translate(_EASTERN), [], {}, set()
+    if '"currency"' not in read or _ESTIMATE.search(text):
+        return []
+    found = [(m[1], float(m[1].replace(',', '').replace('٬', '')), next((c for r, c in _WHICH if r.search(text[m.end(1):])), None))
+             for m in _MONEY_SAID.finditer(text)]
+    if len(found) > 6:
+        return []
+    for word, v, code in found:
+        if not code or v <= 9:
+            continue
+        rows.setdefault(code, _of_currency(read, code))
+        if any(abs(v - x) <= max(.011, x * 1e-6) for x in rows[code] | his):
+            fine.add(v)
+        else:
+            out.append((word, v, code))
+    # Sums and differences of right figures of the same answer are his totals.
+    sums = {a + b for a in fine for b in fine} | {abs(a - b) for a in fine for b in fine} | {sum(fine)}
+    return [w for w, v, _ in out if not any(abs(v - s) < .011 for s in sums)]
+
+
+def unread_figures(query: str, reply: str, messages, data_in_system: bool = False) -> list[str]:
+    """Amounts of a short factual answer that are nowhere in what was read
+    from the phone, nor their plain sum (26-12: «12,480» for an account of
+    12,800, from memory; and a spent 50 taken off the balance twice).
+    Long analyses and plans compute many figures of their own: not judged."""
+    text = str(reply or '').translate(_EASTERN)
+    said = {m: float(m.replace(',', '').replace('٬', '')) for m in _MONEY_SAID.findall(text)}
+    if not said or len(said) > 6 or _ESTIMATE.search(text) or _PLAN.search(str(query or '')):
+        return []
+    read, his = set(), set()
+    for m in messages or []:
+        if not isinstance(m, dict):
+            continue
+        found = {abs(x) for x in _numbers(str(m.get('content') or ''))}
+        if m.get('role') == 'tool' or (data_in_system and m.get('role') == 'system'):
+            read |= found
+        elif m.get('role') == 'user':
+            his |= found
+    his |= {abs(x) for x in _numbers(query)}
+    turn = []
+    for m in reversed([m for m in messages or [] if isinstance(m, dict)]):
+        if m.get('role') == 'user':
+            break
+        turn.append(m)
+    if not data_in_system and not any(m.get('role') == 'tool' for m in turn):
+        # Nothing was read for this question: every figure is from memory.
+        return [m for m, v in said.items() if not any(abs(v - h) < .011 for h in his)]
+    near = lambda a, pool: any(abs(a - b) <= max(.011, b * 1e-6) for b in pool)  # noqa: E731
+    wrong = [m for m, v in said.items() if v > 9 and not near(v, read) and not near(v, his)]
+    if not wrong:
+        return []
+    # A total of what the answer itself lists is a total, not an invention.
+    listed = [v for m, v in said.items() if m not in wrong]
+    sums = {sum(listed)} | {a + b for a in listed for b in listed if a != b} | {abs(a - b) for a in listed for b in listed}
+    return [m for m in wrong if not near(said[m], sums)]
+
+
+_BUTTON_ONLY = re.compile(r'اضغط|افتح|الزر|press|tap|open', re.I)
+BUTTON_NOTE = ('سأل عن رقم وأجبته بزر شاشة. أجب بالرقم نفسه من البيانات أولاً (اقرأها بالأداة إن لم تكن أمامك)، والزر إضافة فقط. '
+               'He asked for a figure and got a button. Answer with the figure itself from the data; a button is only an extra.')
+
+
+def only_a_button(query: str, reply: str) -> bool:
+    """«كم مجموع اللي عندي؟» answered with «اضغط زر البنوك», and «وش اللي
+    خلص؟» with «اضغط الزر لفتح المخزون»."""
+    asked = re.search(r'(?:^|\s)(?:كم|بكم|how much|how many|what(?:\'s| is) my|which)\b|'
+                      r'(?:خلص|تخلص|ناقص|ينتهي|بينتهي|تنتهي|عليه|علي|أكثر|اكثر|أفضل|افضل)', str(query or ''), re.I) \
+        and not re.search(r'كيف|وين|طريق|زر|شاش|how do|where', str(query or ''), re.I)
+    return bool(asked and len(str(reply or '')) < 160 and _BUTTON_ONLY.search(str(reply or ''))
+                and not _numbers(reply) and not re.search(r'[؟?]|لا يوجد|ما في|ما عندك|صفر', str(reply or '')))
+
+
+def _records(messages) -> dict:
+    """Every record read from the phone this turn, by its id."""
+    out = {}
+
+    def walk(v):
+        if isinstance(v, dict):
+            if v.get('id') and (v.get('person_name') or v.get('name') or v.get('full_name')):
+                out[str(v['id'])] = v
+            for x in v.values():
+                walk(x)
+        elif isinstance(v, list):
+            for x in v:
+                walk(x)
+
+    for m in messages or []:
+        if not isinstance(m, dict) or m.get('role') not in ('tool', 'system'):
+            continue
+        text = str(m.get('content') or '')
+        try:
+            walk(json.loads(text))
+        except ValueError:
+            for row in _ROW.findall(text):
+                try:
+                    walk(json.loads(row))
+                except ValueError:
+                    pass
+    return out
+
+
+def _words(text) -> set:
+    t = re.sub('[\u064b-\u065f\u0640]', '', str(text or '').lower())
+    t = re.sub('[أإآ]', 'ا', t).replace('ة', 'ه').replace('ى', 'ي')
+    return {re.sub('^(?:وال|بال|لل|ال|ل|ب|و)(?=\\w{3})', '', w) for w in re.findall(r'\w{3,}', t)}
+
+
+_LEFT = re.compile(r'باقي|بقي|متبق|عليه|علي\b|\bleft\b|remain|owe', re.I)
+_NOW = re.compile(r'(?:^|\s)و?(?:كم|بكم)\b|رصيد|how much|balance', re.I)
+
+
+def stale_record(query: str, reply: str, messages) -> list[str]:
+    """«كم باقي عليه؟» about one record of his must state that record's own
+    current figure (live 26-12: 10,500 for a goal that stands at 10,000)."""
+    if not _NOW.search(str(query or '')) or len(str(query)) > 60:
+        return []
+    said = {m: float(m.replace(',', '').replace('٬', '')) for m in _MONEY_SAID.findall(str(reply or '').translate(_EASTERN))}
+    rows = [r for r in _records(messages).values() if any(k in r for k in ('balance', 'remaining', 'current_amount'))]
+    about = next((a for text in (query, reply)
+                  if (a := [r for r in rows if (n := _words(r.get('person_name') or r.get('name'))) and n <= _words(text)])), [])
+    if not said or not about or len(said) > 6 or len({str(r.get('person_name') or r.get('name')) for r in about}) != 1:
+        return []
+    left, now = bool(_LEFT.search(str(query))), set()
+    for r in about:
+        try:
+            if 'current_amount' in r:
+                now.add(float(r['target_amount']) - float(r['current_amount']) if left else float(r['current_amount']))
+            else:
+                now.add(float(r['remaining'] if 'remaining' in r else r['balance']))
+        except (KeyError, TypeError, ValueError):
+            return []
+    if not left and any('remaining' in r for r in about):
+        return []       # «كم سدد؟», «كم أصل الدين؟»
+    if any(abs(v - n) <= .011 for v in said.values() for n in now):
+        return []
+    whole = {float(r[k]) for r in about for k in ('amount', 'target_amount') if k in r}
+    return [m for m, v in said.items() if v not in whole] or list(said)
+
+
+_UUID = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', re.I)
+
+
+def invented_id(ids, messages) -> str:
+    """An id with a letter changed belongs to nobody, or to somebody else
+    (live 26-12): every id must stand as read in this conversation."""
+    seen = '\n'.join(str(m.get('content') or '') for m in messages or [] if isinstance(m, dict) and m.get('role') in ('tool', 'system'))
+    bad = [str(x) for x in ids if _UUID.match(str(x or '')) and str(x) not in seen]
+    return (f'المعرف {bad[0]} غير موجود في أي قراءة. اقرأ القائمة الآن وانسخ id السجل منها كما هو ثم أعد النداء. لا تسأل المستخدم عن المعرف.') if bad else ''
+
+
+ALREADY_IN = ('تنبيه: العمليات المذكورة في المحادثة أعلاه نُفّذت، وبيانات الهاتف في أول الرسائل قُرئت بعدها. الرصيد والمتبقي فيها هما الجواب كما هما، بلا طرح ولا جمع. '
+              'The operations above were executed BEFORE the data was read: its balance and remaining are the answer as they stand.')
+
+
+def read_this_turn(messages) -> bool:
+    for m in reversed([m for m in messages or [] if isinstance(m, dict)]):
+        if m.get('role') == 'user':
+            return False
+        if m.get('role') == 'tool':
+            return True
+    return False
+
+
+def wrong_payment(tool: str, args: dict, query: str, messages) -> str:
+    """«سدد الباقي» is exactly what the record says is left, and no payment is
+    above it (live 26-12: 300 prepared for a debt of 500)."""
+    row = _records(messages).get(str((args or {}).get('debt_id') or ''))
+    if tool != 'pay_debt' or row is None:
+        return ''
+    try:
+        left, paid = float(row['remaining']), float(args.get('amount') or 0)
+    except (KeyError, TypeError, ValueError):
+        return ''
+    rest = re.search(r'الباقي|المتبقي|كامل|كله|كلها|بالكامل|the rest|in full|remaining|all of it', str(query or ''), re.I) \
+        and not _numbers(query)
+    if (rest and abs(paid - left) > .011) or paid > left + .011:
+        return f'المتبقي في هذا الدين الآن {left:g} بالضبط' + ('؛ أعد النداء بهذا المبلغ.' if rest else
+            f' والمبلغ {paid:g} أكبر منه: لا تجهز العملية، واذكر له المتبقي واسأله عن المبلغ.')
+    return ''
+
+
+def wrong_target(target, query: str, said: str, messages) -> str:
+    """A payment for «محل الأثاث» prepared on Khalid's debt (live 26-12): the
+    record he named is another one of the same list. Returns what to redo."""
+    rows = _records(messages)
+    row = rows.get(str(target or ''))
+    if row is None:
+        return ''
+    name = lambda r: str(r.get('person_name') or r.get('name') or r.get('full_name') or '')  # noqa: E731
+    for text in (query, said):
+        words = _words(text)
+        if _words(name(row)) & words:
+            return ''
+        named = [r for r in rows.values() if r is not row and set(r) == set(row) and _words(name(r)) and _words(name(r)) <= words]
+        if named:
+            return (f'المعرف {target} يخص «{name(row)}» وليس المطلوب. أعد النداء بالمعرف الصحيح: '
+                    + '، '.join(f'«{name(r)}» = {r["id"]}' for r in named[:3]))
+    return ''
+
+
+def fresh_question(messages, query: str, draft: str, wrong) -> list:
+    """The same question without the chat before it: with «خالد سدد 200» in
+    sight the model takes the 200 off again, even when told not to."""
+    for w in wrong:
+        draft = str(draft).replace(w, '؟')
+    keep = [m for m in messages if isinstance(m, dict) and m.get('role') == 'system']
+    return keep + [
+        {'role': 'system', 'content': figures_note(wrong, messages) +
+         f'\nموضوع السؤال (ليس فيه رقم صحيح بعد): «{draft[:300]}»'},
+        {'role': 'user', 'content': str(query)}]
+
+
+def figures_note(wrong, messages=None) -> str:
+    read = [r for m in messages or [] if isinstance(m, dict) and m.get('role') in ('tool', 'system')
+            for r in _ROW.findall(str(m.get('content') or '')) if '"currency"' in r and re.search(r'"(?:balance|remaining|current_amount)"', r)]
+    now = ('\nالقيم الحالية المقروءة الآن (نهائية، بعد كل العمليات): ' + ' '.join(dict.fromkeys(read[-20:]))) if read else ''
+    return (f'هذه الأرقام ليست في البيانات المقروءة: {"، ".join(wrong)}. اقرأ البيانات الآن بالأداة وأجب بالأرقام كما هي فيها: '
+            'الرصيد المقروء هو الرصيد الحالي ويشمل كل عملية سابقة، فلا تطرح منه ولا تضف إليه. '
+            'إن كان الرقم حساباً طلبه المستخدم فاذكر طرفي الحساب معه. لا تعتذر ولا تذكر هذه الملاحظة. '
+            f'These figures are not in the data read: {", ".join(wrong)}. Read again and answer with the figures as they are.' + now)
 
 
 _PLAN = re.compile(r'قس[ّ]?م|تقسيم|ميزاني|مشروع|أفتح|افتح|أبدأ|ابدا|أوسع|اوسع|وزع|وزّع|budget|split|project', re.I)
@@ -801,6 +1065,8 @@ def review(query: str, reply: str, section=None, history: str = '', messages=Non
     this conversation (a budget he named there is still his request)."""
     if off_form(reply):
         return OFF_FORM_NOTE
+    if only_a_button(query, reply):
+        return BUTTON_NOTE
     if asked_again(messages, reply):
         return REPEAT_NOTE
     if section and other_section(section, f'{history} {query}', reply):

@@ -30,12 +30,12 @@ _TOOLS: Dict[str, Dict[str, Any]] = {
 
 # Flutter-owned writes: the backend loop must pend them, never execute them.
 # Exactly the LLM-callable mutation set (flutter-only writes without a backend
-# schema — transfer/transaction deletes — can never be pended, so they stay
-# out; the drift test pins this list). Budget/recurring deletes ARE pended:
+# schema — the transfer — can never be pended, so they stay out; the drift
+# test pins this list). delete_transaction has a schema since 26-12. Budget/recurring deletes ARE pended:
 # the device gateway executes them (contract declares gateway verification),
 # so Sara can delete budgets and recurring transactions on request.
 _PENDING_EXCLUDED = {
-    "create_transfer", "delete_transaction",
+    "create_transfer",
 }
 PENDING_MUTATION_TOOLS: Set[str] = {
     tool_id for tool_id, t in _TOOLS.items()

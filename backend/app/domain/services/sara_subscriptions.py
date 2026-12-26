@@ -16,7 +16,8 @@ def normalized(value):
 
 
 def requested_package(text):
-    text = normalized(text)
+    # «سوبر ماركت» is a shop, not a plan.
+    text = re.sub(r'سوبر\s*ماركت|super\s*market', ' ', normalized(text))
     if re.search(r'ذهبي|سوبر|premium|gold|super', text):
         return 'premium'
     personal = bool(re.search(r'شخص|personal', text))
@@ -72,8 +73,26 @@ def _active(context, section):
     return context.get('sections', {}).get(section, {}).get('active') is True
 
 
+# «اشتراك نتفلكس 45 ريال كل شهر» is his own spending, not our plans.
+_OUR_PLAN = re.compile(r'^(?:ال)?(?:تطبيق|نظام|برنامج|فيونا|شخصي\w*|اعمال|ذهبي\w*|سنوي\w*|شهري\w*|سوبر|حالي\w*|مجاني\w*|باق\w*|عندكم|'
+                       r'عندي|حقي|حقكم|في|على|ب\w*|ل\w*|كم|متى|وكم|و\w*|هل|كيف|ينتهي|انتهى|قديم\w*|جديد\w*|خلص)$')
+
+
+def his_own_subscription(text) -> bool:
+    if re.search(r'سجل|وقف|اوقف|عطل|احذف|اجل|اضف|ضيف|دفعت|ادفع|مصروف|متكرر|كل شهر|كل سن[ةه]|record|pause|delete|remove|stop|every month|add ', text):
+        return True
+    named = re.search(r'(\w+) subscription\b', text)
+    if named and named[1] not in ('my', 'the', 'a', 'app', 'fyona', 'personal', 'business', 'gold', 'premium', 'current', 'your',
+                                  'this', 'yearly', 'annual', 'monthly', 'free', 'and', 'new', 'of', 'what', 'which'):
+        return True
+    named = re.search(r'اشتراك\s+(\S+)', text)
+    return bool(named and not _OUR_PLAN.match(named[1].strip('؟?.،!')))
+
+
 def subscription_reply(query, context, language='ar'):
     text = normalized(query)
+    if his_own_subscription(text):
+        return None
     if re.search(r'الغ|cancel|refund|استرد', text):
         return None
     if not re.search(r'اشتراك|باق[ةه]|باقات|subscription|\bplans?\b|pricing', text) and text.strip() not in ('الذهبية', 'الذهبيه', 'السوبر', 'gold', 'premium'):
@@ -124,7 +143,10 @@ def cross_section_reply(query, context, current, language='ar'):
     else:
         target = 'personal'
         relevant = bool(re.search(r'هدف ادخار|اهداف ادخار|ميزاني[ةه] شخصي|محفظ[ةه] شخصي|مصروفات.*شخصي|مصاريف.*شخصي|personal\b|savings goal', text))
-    relevant = relevant or requested_package(text) == 'premium'
+    if his_own_subscription(text):
+        return None
+    relevant = relevant or (requested_package(text) == 'premium' and
+                            bool(re.search(r'باق|اشتراك|plan|package|subscription', text) or len(text.split()) <= 2))
     if not relevant:
         return None
     ar = language == 'ar'

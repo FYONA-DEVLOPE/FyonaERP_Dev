@@ -89,3 +89,15 @@ def test_other_messages_and_failures_leave_the_conversation_alone(monkeypatch):
 
 def test_every_listed_currency_is_known():
     assert all(r.known(c) for c in currency_catalog())
+
+
+def test_the_connection_is_given_back_while_the_model_thinks():
+    from app.domain.services import sara_model
+    done = []
+
+    class Db:
+        async def commit(self): done.append("commit"); raise RuntimeError
+        async def rollback(self): done.append("rollback")
+    run(sara_model.release(Db()))
+    run(sara_model.release(None))
+    assert done == ["commit", "rollback"]

@@ -96,6 +96,16 @@ async def _continue(agent, uid, response, answers):
     return await agent.process('', _ctx(uid), device=True, resume={'state': state, 'results': results})
 
 
+EMPTY = {'get_bank_accounts': {'accounts': []}, 'get_savings_goals': {'savings_goals': []}, 'get_debts': {'debts': []},
+         'get_budgets': {'budgets': []}, 'get_recurring': {'recurring': []},
+         'get_currencies': {'currencies': [{'currency_code': 'SAR', 'enabled': True}]}}
+
+
+async def _asked(agent, uid, query):
+    """His own lists are always read first; then the model speaks."""
+    return await _continue(agent, uid, await agent.process(query, _ctx(uid), device=True), EMPTY)
+
+
 @pytest.mark.asyncio
 async def test_context_reads_become_device_calls_with_server_resolved_bounds(monkeypatch):
     _forbid_server_reads(monkeypatch)
@@ -103,11 +113,13 @@ async def test_context_reads_become_device_calls_with_server_resolved_bounds(mon
     uid, db = uuid4(), NoPersonalTablesDb()
     response = await _agent(db, uid).process('حلل مصاريفي هذا الشهر', _ctx(uid), device=True)
     assert seen == []  # no model call before the phone answered
-    assert [c['id'] for c in response.device_calls] == ['ctx:banking', 'ctx:financial', 'ctx:analytics']
+    assert [c['id'] for c in response.device_calls] == [
+        'ctx:banking', 'ctx:savings_goals', 'ctx:debts', 'ctx:budgets', 'ctx:recurring', 'ctx:currencies',
+        'ctx:financial', 'ctx:analytics']
     assert all(c['method'] == 'TOOL' for c in response.device_calls)
     assert [c['path'] for c in response.device_calls] == [
-        'get_bank_accounts', 'get_financial_summary', 'get_financial_analytics']
-    bounds = response.device_calls[2]['params']['bounds']
+        *EMPTY, 'get_financial_summary', 'get_financial_analytics']
+    bounds = response.device_calls[-1]['params']['bounds']
     assert bounds['period'] == 'this_month' and bounds['timezone'] == 'Asia/Riyadh'
     assert bounds['start'].endswith('+00:00') and bounds['prev_end'] == bounds['start']
     assert device.unseal(response.state, str(uid))['phase'] == 'context'
@@ -123,8 +135,8 @@ async def test_device_loop_answers_reads_and_never_keeps_figures(monkeypatch):
     before = json.dumps(sara.MEMORY_STORE._store, default=str, sort_keys=True)
     agent = _agent(db, uid)
     first = await agent.process('كم رصيدي', _ctx(uid), device=True)
-    assert [c['path'] for c in first.device_calls] == ['get_bank_accounts']
-    second = await _continue(agent, uid, first, {'get_bank_accounts': {'accounts': [
+    assert [c['path'] for c in first.device_calls] == list(EMPTY)
+    second = await _continue(agent, uid, first, {**EMPTY, 'get_bank_accounts': {'accounts': [
         {'id': 'a1', 'name': 'بنك الرياض', 'currency': 'SAR', 'balance': '1200.00', 'type': 'bank'}]}})
     # The prompt holds the phone's accounts exactly as the server's context did.
     assert 'بنك الرياض' in seen[0][0]['content'] and '1200.00' in seen[0][0]['content']
@@ -147,9 +159,9 @@ async def test_prepare_banking_reads_accounts_from_the_phone(monkeypatch):
     monkeypatch.setattr(sara.ToolExecutor, '_exec_get_exchange_rate', AsyncMock(return_value={'rate': 3.75}))
     uid, db = uuid4(), NoPersonalTablesDb()
     agent = _agent(db, uid)
-    first = await agent.process('ساعدني', _ctx(uid), device=True)
+    first = await _asked(agent, uid, 'ساعدني')
     assert first.device_calls == [{'id': 't1', 'method': 'TOOL', 'path': 'get_bank_accounts', 'params': {}}]
-    done = await _continue(agent, uid, first, {'get_bank_accounts': {'accounts': [
+    done = await _continue(agent, uid, first, {**EMPTY, 'get_bank_accounts': {'accounts': [
         {'id': 'src', 'name': 'كاش', 'currency': 'USD', 'balance': '100.00'},
         {'id': 'dst', 'name': 'بنك', 'currency': 'SAR', 'balance': '0.00'}]}})
     assert done.pending_tools[0]['tool'] == 'create_transfer'
@@ -166,7 +178,7 @@ async def test_analytics_conversion_uses_server_public_rates(monkeypatch):
     monkeypatch.setattr(sara_analytics, 'convert_net_totals', convert)
     uid, db = uuid4(), NoPersonalTablesDb()
     agent = _agent(db, uid)
-    first = await agent.process('ساعدني', _ctx(uid), device=True)
+    first = await _asked(agent, uid, 'ساعدني')
     call = first.device_calls[0]
     assert call['path'] == 'get_financial_analytics' and 'target_currency' not in call['params']
     assert call['params']['bounds']['period'] == 'last_month'
@@ -182,7 +194,7 @@ async def test_unknown_personal_tool_never_falls_back_to_tables(monkeypatch):
     _forbid_server_reads(monkeypatch)
     _model(monkeypatch, [_call('t1', 'get_customer_data', {})], 'لا')
     uid, db = uuid4(), NoPersonalTablesDb()
-    response = await _agent(db, uid).process('ساعدني', _ctx(uid), device=True)
+    response = await _asked(_agent(db, uid), uid, 'ساعدني')
     assert response.text == 'لا' and not response.device_calls
 
 
@@ -213,8 +225,8 @@ def test_context_results_map_like_the_server_builder():
         {'id': 'ctx:debts', 'result': {'success': False, 'error': 'x'}},
     ])
     assert list(data) == ['banking', 'analytics']
-    assert device.context_keys('create') == ['banking', 'savings_goals', 'debts', 'budgets', 'recurring']
-    assert device.context_keys('help') == []
+    assert device.context_keys('create') == ['banking', 'savings_goals', 'debts', 'budgets', 'recurring', 'currencies']
+    assert device.context_keys('help') == device.context_keys('create')
 
 
 def test_oversized_device_answer_is_refused_not_forwarded():

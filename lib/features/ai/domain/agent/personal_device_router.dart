@@ -118,27 +118,36 @@ class PersonalDeviceRouter {
       {'id': a.id, 'name': a.bankName, 'currency': a.currency, 'balance': _money(a.balance), 'type': 'bank'},
   ];
 
+  static String? _dayOf(DateTime? t) => t == null ? null : _day(t);
+
   static Map<String, dynamic> _goal(SavingsGoal g) => {
     'id': g.id, 'name': g.name, 'target_amount': _money(g.targetAmount),
     'current_amount': _money(g.currentAmount), 'currency': _code(g.currency),
+    if ((g.deadline ?? '').isNotEmpty) 'deadline': g.deadline,
   };
 
   static Map<String, dynamic> _debt(PersonalDebt d) => {
     'id': d.id, 'person_name': d.personName, 'amount': _money(d.amount),
     'remaining': _money(d.remaining), 'currency': d.currency, 'debt_type': d.type, 'is_paid': d.isPaid,
+    'due_date': ?_dayOf(d.dueDate),
   };
 
   static Map<String, dynamic> _budget(PersonalBudget b) => {
     'id': b.id, 'name': b.name, 'amount': _money(b.totalAmount), 'currency': b.currency,
+    // What was spent of it, as its card shows: «كم باقي في الميزانية؟».
+    'spent': _money(b.totalSpent), 'remaining': _money(b.totalAmount - b.totalSpent),
+    'period': b.periodType,
   };
 
   static Map<String, dynamic> _recurring(RecurringTransaction r) => {
     'id': r.id, 'name': r.name, 'amount': _money(r.amount), 'currency': r.currency, 'is_active': r.isActive,
+    'tx_type': r.type, 'frequency': r.frequency, 'next_date': ?_dayOf(r.nextDate),
   };
 
   static String _day(DateTime? t) => t == null ? '' : pyIso(t).substring(0, 10);
 
   static Map<String, dynamic> _shortTx(PersonalTransaction t) => {
+    'id': t.id, // «احذف مصروف العشاء أمس»
     'description': t.description, 'amount': _money(t.amount),
     'currency_id': _code(t.currency), 'currency': _code(t.currency),
     'type': t.type, 'category': t.category, 'date': _day(t.date),

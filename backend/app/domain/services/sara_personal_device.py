@@ -94,6 +94,7 @@ _CONTEXT_KEYS = {
     "debts": ("get_debts", "debts"),
     "budgets": ("get_budgets", "budgets"),
     "recurring": ("get_recurring", "recurring"),
+    "currencies": ("get_currencies", "currencies"),
     "financial": ("get_financial_summary", None),
     "analytics": ("get_financial_analytics", None),
     "recent_transactions": ("search_all_transactions", "transactions"),
@@ -102,11 +103,10 @@ _CONTEXT_KEYS = {
 
 def context_keys(category: str) -> List[str]:
     """The prompt context blocks per intent (order kept from the old server builder)."""
-    keys = []
-    if category in ("balance", "transaction", "analysis", "search", "general", "delete", "create"):
-        keys.append("banking")
-    if category in ("delete", "create"):
-        keys += ["savings_goals", "debts", "budgets", "recurring"]
+    # His accounts, goals, debts, budgets, recurring lines and currencies are
+    # few and always there (26-12: «خالد سدد لي 200» was answered «no debt
+    # named Khalid» because the debts had not been read for that intent).
+    keys = ["banking", "savings_goals", "debts", "budgets", "recurring", "currencies"]
     if category in ("analysis", "sales"):
         keys.append("financial")
     if category == "analysis":
@@ -148,6 +148,10 @@ def context_from_results(results: List[dict]) -> Dict[str, Any]:
             value = value.get(field) if isinstance(value, dict) else None
             if not isinstance(value, list):
                 continue
+            if key == "currencies":
+                # Only what he enabled: the catalogue has 158.
+                value = [{"enabled_currencies": [str(c.get("currency_code") or "") for c in value
+                                                 if isinstance(c, dict) and c.get("enabled")]}]
         elif not isinstance(value, dict):
             continue
         data[key] = value

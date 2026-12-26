@@ -641,6 +641,9 @@ async def answer(db: AsyncSession, p: Partner, message: str, history: list[dict]
     if ask is None:
         from app.domain.services import sara_rates
         language = "en" if lang == "en" else "ar"
+        if sara_rates.asks(message, history):
+            from app.domain.services import sara_model
+            await sara_model.release(db)
         if found := await sara_rates.found_in(message, history):
             rows = sara_rates.rows(found, language)[:MAX_ITEMS]
             head = (f"Today's rates, {sara_rates.today(language)}" if language == "en"
@@ -662,6 +665,9 @@ async def answer(db: AsyncSession, p: Partner, message: str, history: list[dict]
         ask_now = "المحادثة السابقة:\n" + "\n".join(said) + "\n\nسؤال المسوق الآن: " + ask_now
     msgs = [{"role": "system", "content": system_prompt(f, knowledge_for(message), lang)},
             {"role": "user", "content": ask_now}]
+    if ask is None:
+        from app.domain.services import sara_model
+        await sara_model.release(db)
     try:
         raw = await (ask or _ask_model)(msgs, message)
     except SaraUnavailable:

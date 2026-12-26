@@ -944,6 +944,8 @@ async def falcon_analyze(
         from ...domain.services import falcon_brain
         shop = falcon_brain.Shop(data.engine, data.scope, str(data.ref_id) if data.ref_id else None,
                                  data.report_currency, data.lang, await _falcon_country(db, user_id), data.device_category)
+        from ...domain.services import sara_model
+        await sara_model.release(db)      # his figures are in the request itself
         return ok(await falcon_brain.report(shop, ""))
     try:
         ref = str(data.ref_id) if data.ref_id else None
@@ -981,6 +983,8 @@ async def falcon_chat(
         from ...domain.services import falcon_brain
         shop = falcon_brain.Shop(data.engine, data.scope, str(data.ref_id) if data.ref_id else None,
                                  data.report_currency, data.lang, await _falcon_country(db, user_id), data.device_category)
+        from ...domain.services import sara_model
+        await sara_model.release(db)      # his figures are in the request itself
         return ok(await falcon_brain.chat(shop, data.question, data.history, data.rich))
     ref = str(data.ref_id) if data.ref_id else None
     device = (falcon_service.device_dataset(data.device_items, data.report_currency,

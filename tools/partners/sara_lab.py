@@ -32,9 +32,40 @@ import httpx  # noqa: E402
 
 import e2e_live as E  # noqa: E402
 import e2e_sara_users_live as U  # noqa: E402
+import sara_phone as P  # noqa: E402
 
 BAD = re.compile(r"HTTP \d{3}|تعذر الاتصال بخدمة|حدث خطأ|get_\w+|app_read|prepare_operation|device_call|exchangerate|2dec|"
                  r"DeepSeek|OpenAI|\bAPI\b|undefined|None\b|null\b", re.I)
+
+
+class Chat:
+    """One conversation; every read is answered by this conversation's phone."""
+
+    def __init__(self, c, headers, section, phone, lang):
+        self.c, self.section, self.phone, self.lang, self.history = c, section, phone, lang, []
+        self.h = {**headers, "x-fyona-device-sara": "personal" if section == "personal" else "1", "x-fyona-sara-rich": "2"}
+
+    def _post(self, path, body):
+        r = self.c.post(E.USERS + path, headers=self.h, json=body)
+        return (E.data(r) or {}) if r.status_code == 200 else {"text": f"HTTP {r.status_code}: {r.text[:200]}"}
+
+    def say(self, text):
+        base = "/ai" if self.section == "personal" else "/business-sara"
+        more = {} if self.section == "personal" else {"device_routes": P.Business.ROUTES}
+        out = self._post(base + "/query", {"query": text, "account_type": self.section, "language": self.lang,
+                                           "history": self.history[-10:], **more})
+        rounds, self.reads = 0, []
+        while out.get("device_calls") and out.get("state") is not None and rounds < 12:
+            rounds += 1
+            results = []
+            for call in out["device_calls"]:
+                got = self.phone.read(call)
+                self.reads.append(f"{call.get('path')}{'' if got['success'] else ' ✗'}")
+                results.append({"id": call["id"], "result": got})
+            out = self._post(base + "/continue", {"state": out["state"], "results": results, "language": self.lang, **more})
+        reply = str(out.get("text") or out.get("response") or "")
+        self.history += [{"role": "user", "content": text}, {"role": "assistant", "content": reply or "(بطاقة تأكيد)"}]
+        return {"text": reply, "pending": out.get("pending_tools") or [], "raw": out, "reads": self.reads}
 
 
 def ops(turn) -> list[str]:
@@ -63,13 +94,18 @@ def main() -> int:
     with httpx.Client(timeout=60) as c:
         for user_id, org_id in rows:
             H = {"Authorization": "Bearer " + E.user_token(user_id, org_id)}
-            r = c.get(f"{E.USERS}/business-sara/workspace", headers=H) if False else c.post(
+            w = c.get(f"{E.USERS}/business/project-settings", headers=H)
+            shown = (((E.data(w) or {}).get("settings") or {}).get("workspace_profile") or {}).get("features")
+            if section == "business" and isinstance(shown, list) and len(shown) < 8:
+                continue        # an owner who hid features of the app
+            r = c.post(
                 f"{E.USERS}/business-sara/query", headers={**H, "x-fyona-device-sara": "1"},
                 json={"query": "كم رصيد الصندوق؟", "account_type": "business", "language": "ar", "device_routes": U.B_ROUTES})
             if r.status_code == 200 and (E.data(r) or {}).get("device_calls"):
                 owners.append(H)
             if len(owners) >= 4:
                 break
+    print(len(owners), "owners")
     if not owners:
         print("no development owner"); return 1
 
@@ -77,7 +113,8 @@ def main() -> int:
         n, block = n_block
         got = []
         with httpx.Client(timeout=200) as c:
-            chat = U.Chat(c, owners[n % len(owners)], section, lang=lang)
+            phone = P.Personal() if section == "personal" else P.Business()
+            chat = Chat(c, owners[n % len(owners)], section, phone, lang)
             for line in block:
                 q, want, no, op = ([x.strip() for x in line.split("##")] + ["", "", ""])[:4]
                 t0 = time.time()
@@ -91,8 +128,21 @@ def main() -> int:
                 if op == "-" and did: why.append("prepared something")
                 elif op and op != "-" and not any(re.search(op, d, re.I | re.S) for d in did): why.append("no operation " + op)
                 if m := BAD.search(text): why.append("bad word " + m[0])
+                for p in turn["pending"]:      # the user confirms; the phone executes
+                    try:
+                        phone.run(p["tool"], p.get("params") or {}) if section == "personal" else phone.run(p.get("params") or {})
+                    except P.Refused as e:
+                        why.append(f"phone refused: {e}")
+                    except Exception as e:  # noqa: BLE001
+                        why.append(f"phone broke: {type(e).__name__} {e}")
+                if turn["pending"]:
+                    chat.history[-1]["content"] = "تم التنفيذ." if lang == "ar" else "Done."
                 if not text.strip() and not did: why.append("empty")
-                got.append({"n": n, "q": q, "a": text, "ops": did, "why": why, "s": round(time.time() - t0, 1),
+                if why and section == "personal":      # what the phone really holds, beside the wrong answer
+                    why.append("phone: " + "; ".join([f"{x['name']} {x['balance']:g}" for x in phone.accounts] + [
+                        f"{x['person_name']} {x['remaining']:g} ({x['id'][:8]})" for x in phone.debts] + [
+                        f"{x['name']} {x['current_amount']:g}" for x in phone.savings_goals]))
+                got.append({"n": n, "q": q, "a": text, "ops": did, "reads": turn.get("reads"), "why": why, "s": round(time.time() - t0, 1),
                             "buttons": [a.get("label") for a in (turn["raw"].get("actions") or []) if isinstance(a, dict)]})
         return got
 

@@ -11,6 +11,19 @@ def client():
                        base_url=settings.SARA_BASE_URL, timeout=90, max_retries=1)
 
 
+async def release(db):
+    """Give the database connection back while the model thinks (26-12). The
+    request kept it for the whole conversation, seconds each: ten people
+    asking at once stopped every other request of the server. The session
+    takes a connection again by itself at its next statement."""
+    if db is None:
+        return
+    try:
+        await db.commit()
+    except Exception:  # noqa: BLE001 - nothing was pending that matters here
+        await db.rollback()
+
+
 def in_form(messages) -> bool:
     """Her last words were a question: the user's next line, however short,
     is an answer to be fitted into a form — the turn that needs thought most."""

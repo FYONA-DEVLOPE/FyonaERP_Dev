@@ -24,7 +24,7 @@ from app.domain.models.m5_models import AIQuery
 from app.domain.services.branch_service import decode_scope_token
 from app.domain.services import hijri, sara_forms, sara_names, sara_rates, system_now
 from app.domain.services.sara_analytics import load_user_timezone_name
-from app.domain.services.sara_model import client, options
+from app.domain.services.sara_model import client, options, release
 from app.domain.services.sara_subscriptions import load_context, subscription_reply, cross_section_reply, policy
 from app.domain.services.sara_presentation import currency_catalog, currency_name, present, conversation_policy, preview_fields, mark_rich
 from app.domain.services.sara_live_screens import live_catalog, live_route
@@ -226,6 +226,8 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
         cross_section_reply(data.query, subscription_context, 'business', language))
     if guidance:
         return {**guidance, 'pending_tools': []}
+    if not resume and sara_rates.asks(data.query, data.history):
+        await release(db)
     if not resume and (text := await sara_rates.direct(data.query, data.history, language)):
         return {'text': present(text, language, 'business'), 'actions': [], 'pending_tools': []}
     endpoints = catalog(request.app)
@@ -238,6 +240,9 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
         endpoints = {k: v for k, v in endpoints.items() if route_shape(k) in shapes}
 
     def on_device(method, path):
+        if re.search(r'[{}<>]', str(path)):
+            # «DELETE /products/{product_id}» is a template, not a record.
+            raise HTTPException(422, detail='المسار ينقصه المعرف الحقيقي: اقرئي القائمة وخذي id العنصر منها ثم أعيدي النداء. لا تسألي المستخدم عن المعرف.')
         spec = resolve(request.app, method, path)
         for key in device_routes:
             verb, template = key.split(' ', 1)
@@ -270,6 +275,9 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
     # Core Business screens are always openable, even from an older app
     # build whose catalog does not list them yet.
     routes |= BUSINESS_FALLBACK_ROUTES
+    # call_api takes a connection of its own: holding ours while it waits for
+    # one stopped the whole server at ten questions in one moment (26-12).
+    await release(db)
     hidden = await workspace_hidden(request)
     if hidden:
         routes = {r for r in routes if not any(
@@ -302,6 +310,14 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
         'هذه ميزات موجودة؛ اقرئي schema ولا تقولي إنها غير مدعومة. '
         'اقرئي البنوك قبل السؤال عن الحساب. العمليات بالعملات المفعّلة فقط؛ بقية الكتالوج للتفعيل إن طلبه المستخدم. '
         'العمليات المفعلة تشمل كل واجهات الكتالوج، مع حدود الصلاحيات والمخزون والرصيد العادية.')
+    prompt += ('\nكلام التجار: «كم في الصندوق / بالدرج» = رصيده في النظام (اقرئيه، وليس طلب مطابقة). «وش خلص / ايش ناقص / وش لازم أشتري» = '
+               'المنتجات التي نفدت أو وصلت حد التنبيه: اقرئي المنتجات واذكري أسماءها وكمياتها. «ايش بينتهي» = تواريخ صلاحية المنتجات. '
+               'اسم ليس في الحسابات البنكية («حساب الريان كم») هو عميل أو مورد: ابحثي عنه في العملاء ثم الموردين واذكري رصيده، ولا تقولي غير موجود قبل ذلك. «بعت / بيع … وحولها على الراجحي» بلا اسم عميل = بيع نقدي يدخل حساب الراجحي: جهزيه ولا تسألي عن العميل. '
+               'إجمالي المبيعات أو المشتريات أو الأرباح أو المصاريف لفترة يُقرأ من التقارير (/business-reports/home أو overview)، ولا يُجمع من صفحة فواتير. '
+               '«فاتورة نت / كهرباء / ماء / جوال 230 من الراجحي» = مصروف لا فاتورة بيع، ونوعه من كلامه (نت وجوال = اتصالات، كهرباء، ضيافة…) فلا تسألي عن النوع. الدرزن = 12 حبة ونصفه 6 والجوز = 2: حوليها إلى الحبة وجهزي، ولا تسألي. '
+               '«فعلي اليورو / شغلي الدولار» = أمر تفعيل عملة: جهزيه مباشرة. «احذفه / عدله / بيع له» يعود على آخر شخص أو صنف ذُكر، ولا تسألي أيهم. '
+               '«هل أشتري أكثر؟ / أعطني نصيحة أو خطوات»: اقرئي الكمية والمبيعات أولًا وأجيبي بأرقامه، ولا تسأليه عنها. '
+               'سؤال عن قائمة أو رقم جوابه القائمة أو الرقم نفسه، لا زر شاشة.')
     if device and scope.all_mode:
         prompt += ALL_BRANCHES_DEVICE_RULE
     elif device:
@@ -334,9 +350,14 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
     confirmation_retry = False
     reconciliation_retry = False
     form_retry = False
+    figure_retry = False
+    claim_retry = False
+    advice_retry = False
+    refused = set()
     forced_tool = None
     force_tool = False
     for step in range(steps):
+        await release(db)
         response = await client().chat.completions.create(messages=messages,
             tools=TOOLS if not scope.all_mode else [t for t in TOOLS if t['function']['name'] not in ('prepare_operation', 'prepare_reconciliation')],
             **({'tool_choice': {'type': 'function', 'function': {'name': forced_tool}}} if forced_tool
@@ -376,6 +397,24 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
             if not correction and not form_retry and scope.all_mode \
                     and sara_forms.collects_in_all_branches(message.content):
                 correction = sara_forms.ALL_BRANCHES_NOTE
+            if not correction and not figure_retry and (wrong := sara_forms.unread_figures(asked, message.content, messages)):
+                figure_retry = True
+                messages.append({'role': 'assistant', 'content': message.content,
+                    **({'reasoning_content': message.reasoning_content} if getattr(message, 'reasoning_content', None) else {})})
+                messages.append({'role': 'system', 'content': sara_forms.figures_note(wrong, messages)})
+                continue
+            if not correction and not claim_retry and not scope.all_mode and sara_forms.claims_done(message.content) \
+                    and not re.search(r'[؟?]|^\s*هل\b', asked) and not any(
+                        str(m.get('content') or '').startswith('{"button_ready"') for m in messages[-3:]):
+                # «تم التنفيذ» with nothing prepared: the work was never done.
+                claim_retry = True
+                correction = sara_forms.CLAIM_NOTE
+            if not correction and not advice_retry and re.search(r'نصيح|انصح|خطوات|خط[ةه]|أزيد|ازيد|advice|steps|improve', asked, re.I) \
+                    and not re.search(r'[؟?]\s*$', message.content or '') and not sara_forms.read_this_turn(messages):
+                # Advice for his shop comes from his shop's figures.
+                advice_retry = force_tool = True
+                correction = ('لم تقرئي شيئًا من بياناته. اقرئي الآن تقرير الشهر (/business-reports/home) والمنتجات والعملاء، ثم أجيبي بخطوات '
+                              'تذكر أسماءه وأرقامه هو (منتج ناقص، عميل عليه مبلغ، حساب). إن كان سؤاله عن طريقة عمل شاشة فأعيدي جوابك كما هو.')
             if correction:
                 # A field no screen of the app has, or a split that does not
                 # add up (owner 23-12): redone once before the user sees it.
@@ -418,6 +457,17 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
                         raise HTTPException(422, detail='نوع العملية غير صالح')
                     if name == 'prepare_operation':
                         args['body'] = sara_forms.fill(args['method'], args['path'], args.get('body') or {})
+                        body = args['body'] if isinstance(args['body'], dict) else {}
+                        items = [x for x in (body.get('items') or []) if isinstance(x, dict)]
+                        ids = args['path'].split('/')[2:] + [v for k, v in body.items() if k.endswith('_id')]
+                        ids += [items[0].get('product_id')] if len(items) == 1 else []
+                        other = next((n for x in ids if x and (n := sara_forms.wrong_target(x, asked, str(args.get('summary') or ''), messages))), '') \
+                            or sara_forms.invented_id(ids + [x.get('product_id') for x in items], messages)
+                        if args['method'] == 'POST' and args['path'] == '/expenses' and not body.get('bank_account_id'):
+                            other = other or 'المصروف ينقصه bank_account_id: اقرئي /banking/accounts وضعي id الحساب الذي ذكره (الصندوق أو البنك)، وإن لم يذكر حسابًا فاسأليه من أي حساب.'
+                        if other and other not in refused:
+                            refused.add(other)      # once: he sees the name on the card
+                            raise HTTPException(422, detail=other)
                     prepared.append({'summary': args['summary'],
                                      'confirm': sara_forms.needs_confirmation(args['method'], args['path'], args.get('body')),
                                      'details': sara_forms.visible(args['method'], args['path'], args.get('body', {})),
@@ -560,6 +610,7 @@ async def attachment(request: Request, query: str = Form(''), history: str = For
     spoken = ''
     if audio_file is not None:
         from app.domain.services.sara_transcription import transcribe
+        await release(db)
         try:
             spoken = await transcribe(audio_file, language)
         except ValueError as error:
@@ -568,6 +619,7 @@ async def attachment(request: Request, query: str = Form(''), history: str = For
             raise HTTPException(422, detail='الصوت غير واضح. أعد التسجيل.')
     if image_file is not None:
         import base64
+        await release(db)
         content = await image_file.read(8 * 1024 * 1024 + 1)
         if len(content) > 8 * 1024 * 1024:
             raise HTTPException(422, detail='حجم الصورة يتجاوز 8 ميجابايت.')
