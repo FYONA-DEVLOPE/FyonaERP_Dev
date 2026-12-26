@@ -56,6 +56,21 @@ _MISSING = re.compile(
     r"(?:can(?:'|no)?t|couldn't|didn't|not)\s+(?:find|found|see|there|show|appear)|n't\s+(?:show|appear|see|find)|missing|hidden|disappear", re.I)
 
 
+_EN_WORDS = re.compile(r"\b(?:the|is|are|do|does|did|how|what|when|where|which|who|why|much|many|my|me|i|we|you|to|of|in|for|from|and|can|please|"
+                       r"show|add|delete|remove|give|tell|write|hello|hi|hey|thanks|record|create|pay|sell|sold|bought|buy|open|transfer|today)\b", re.I)
+
+
+def spoken(text: str, chosen: str = "ar") -> str:
+    """The language he writes in wins over the app's: an English question in
+    an Arabic app is answered in English, and the other way round. A product
+    or a name in Latin letters («Coca Cola») changes nothing."""
+    text = str(text or "")
+    arabic, latin = len(re.findall("[ء-ي]", text)), len(re.findall("[a-z]", text, re.I))
+    if chosen != "en":
+        return "en" if not arabic and _EN_WORDS.search(text) else "ar"
+    return "ar" if arabic > latin else "en"
+
+
 def says_missing(text: str) -> bool:
     """«ما حصلتها عند التاجر», «الزر ما يظهر», "I can't find it"."""
     return bool(_MISSING.search(text or ""))

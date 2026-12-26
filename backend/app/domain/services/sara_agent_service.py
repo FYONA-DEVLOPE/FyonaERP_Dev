@@ -2785,7 +2785,9 @@ class SaraAgentService:
         try:
             _started = time.perf_counter()
             user_key = f'{self._user_key()}:personal'
-            is_en = (ctx.language or "ar").lower() in ("en", "english")
+            from app.domain.services.sara_names import spoken
+            ctx.language = spoken(query, 'en' if (ctx.language or "ar").lower() in ("en", "english") else 'ar')
+            is_en = ctx.language == 'en'
             from app.domain.services.sara_subscriptions import load_context, subscription_reply, cross_section_reply, policy
             subscription_context = ctx.subscription_context or await load_context(self._db, self._user_id)
             language = 'en' if is_en else 'ar'
@@ -2796,6 +2798,8 @@ class SaraAgentService:
                                        results=results, subscription_context=subscription_context)
             if state.get('phase') == 'context':
                 query = str(state.get('query') or '')
+                ctx.language = spoken(query, ctx.language)
+                is_en, language = ctx.language == 'en', ctx.language
                 conversation_history = list(state.get('history') or [])
             else:
                 guidance = (subscription_reply(query, subscription_context, language) or
@@ -2909,7 +2913,11 @@ class SaraAgentService:
         try:
             _started = time.perf_counter()
             user_key = f'{self._user_key()}:personal'
-            is_en = (ctx.language or "ar").lower() in ("en", "english")
+            from app.domain.services.sara_names import spoken
+            said = query or next((str(m.get('content') or '') for m in reversed((resume_state or {}).get('messages') or [])
+                                   if isinstance(m, dict) and m.get('role') == 'user'), '')
+            ctx.language = spoken(said, 'en' if (ctx.language or "ar").lower() in ("en", "english") else 'ar')
+            is_en = ctx.language == 'en'
 
             # 6. AI setup — central router (DeepSeek-first, adaptive
             # effort by question difficulty; legacy OpenAI fallback).

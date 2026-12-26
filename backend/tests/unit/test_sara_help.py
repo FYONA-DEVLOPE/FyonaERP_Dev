@@ -38,3 +38,10 @@ def test_a_heading_row_is_not_a_card():
     p._rich.set(2)
     out = p.present(':::cards وضعك\n| البند | القيمة | ملاحظة\n| الكاش | 650 ريال سعودي | جاهز |\n:::', 'ar', 'personal')
     assert 'القيمة' not in out and '650' in out
+
+
+def test_she_answers_in_the_language_he_writes():
+    from app.domain.services.sara_names import spoken
+    assert spoken('How much is the dollar today?') == 'en' and spoken('Hello') == 'en'
+    assert spoken('كم سعر Coca Cola') == 'ar' and spoken('Coca Cola 330ml') == 'ar' and spoken('') == 'ar'
+    assert spoken('كم في الصندوق', 'en') == 'ar' and spoken('Coca Cola', 'en') == 'en' and spoken('', 'en') == 'en'

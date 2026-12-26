@@ -220,7 +220,9 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
     server only talks to the model); the conversation pauses with
     `device_calls` and resumes in /continue with their results."""
     scope = identity['scope']
-    language = 'en' if data.language == 'en' else 'ar'
+    said = data.query or next((str(m.get('content') or '') for m in reversed((resume or {}).get('messages') or [])
+                               if isinstance(m, dict) and m.get('role') == 'user'), '')
+    language = sara_names.spoken(said, 'en' if data.language == 'en' else 'ar')
     subscription_context = await load_context(db, identity['uid'])
     guidance = None if resume else (
         subscription_reply(data.query, subscription_context, language) or
