@@ -598,6 +598,10 @@ CLAIM_NOTE = (
     'is complete, otherwise ask only for the missing field.')
 
 
+# A closing line that only points at the button or offers more.
+_BUTTON_LINE = re.compile(r'اضغط|زر\b|الزر|أفتح|افتح لك|تحب|بشي ثاني|(?:tap|press|click)\b.{0,30}\bbutton|button below|anything else', re.I)
+
+
 def keep_answer(messages, reply: str) -> str:
     """Her analysis written next to a tool call (a screen button…) is the
     answer: a closing line such as «اضغط الزر» must not replace it."""
@@ -610,6 +614,10 @@ def keep_answer(messages, reply: str) -> str:
             draft = str(m.get('content') or '').strip()
     money = _MONEY_SAID.search(draft)
     figures = bool(money) and not set(_numbers(money[1])) & set(_numbers(reply))      # «هذه حساباتك: …» then «أفتح لك كشفاً؟»
+    told = (len(draft) >= 40 and len(draft) > len(reply) * .8 and len(reply) < 130 and _BUTTON_LINE.search(reply)
+            and re.search(r'«[^»]+»|\*\*[^*]+\*\*|←|→', draft))      # how to do it, then «اضغط الزر»
+    if told and draft not in reply:
+        return draft if _BUTTON_LINE.search(draft) else draft + '\n\n' + reply.strip()
     if (len(draft) >= 200 or figures) and (figures or len(reply) < len(draft) / 2) and draft not in reply:
         return draft + '\n\n' + reply.strip()
     return reply

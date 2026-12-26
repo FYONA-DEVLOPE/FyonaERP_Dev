@@ -365,3 +365,13 @@ def test_the_currency_of_a_named_account_is_known():
     data = [{'role': 'system', 'content': '{"id": "a", "name": "الكاش", "currency": "SAR", "balance": 1}\n{"id": "b", "name": "جيب", "currency": "USD", "balance": 1}'}]
     assert 'SAR' in f.known_currency('صرفت 25 قهوة كاش', 'بأي عملة؟', data)
     assert f.known_currency('صرفت 25 قهوة', 'بأي عملة؟', data) == ''
+
+
+def test_how_to_is_not_replaced_by_press_the_button():
+    from app.domain.services import sara_forms
+    how = 'من صفحة المورد زر «دعوة للمتابعة»، تكتب رقم جواله، فيوافق من عنده.'
+    m = [{'role': 'user', 'content': 'كيف أربط مع مورد'}, {'role': 'assistant', 'content': how, 'tool_calls': [{}]},
+         {'role': 'tool', 'content': '{}'}]
+    assert how in sara_forms.keep_answer(m, 'اضغط الزر لفتح صفحة الموردين.')
+    m[1]['content'] = 'أقرأ بياناتك الآن وأرجع لك بالجواب بعد لحظات'
+    assert sara_forms.keep_answer(m, 'اضغط الزر لفتح الموردين.') == 'اضغط الزر لفتح الموردين.'
