@@ -5250,6 +5250,8 @@
   "invCategoryDeleted": "تم حذف التصنيف بنجاح",
   "invCreateFirstCategory": "إنشاء أول تصنيف",
   "falconRetry": "إعادة المحاولة",
+  "falconAnswerFailed": "تعذّر الرد الآن. تحقق من الاتصال وحاول مجددًا.",
+  "falconAskAbout": "ماذا أفعل مع «{name}»؟",
   "falconAnalyzeFailed": "تعذّر تشغيل التحليل، حاول مجددًا",
   "falconCatLoadFail": "تعذر جلب التصنيفات الآن، تحقق من الاتصال",
   "falconIntro1": "تهيئة بيانات متجرك...",

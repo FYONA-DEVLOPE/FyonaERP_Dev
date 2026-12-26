@@ -235,7 +235,7 @@ Map<String, dynamic> falconDeviceSummary(
   final rep = currency.trim().isEmpty ? 'USD' : currency.trim().toUpperCase();
   var clean = <Map<String, dynamic>>[];
   var unverified = false;
-  for (final raw in items.take(3000)) {
+  for (final raw in items.take(6000)) {
     final row = <String, dynamic>{
       'id': '${raw['id'] ?? ''}',
       'name': _short(raw['name'], 200),
@@ -319,14 +319,54 @@ Map<String, dynamic> falconDeviceSummary(
   return data;
 }
 
-/// Chat still sends rows (a named branch is recomputed from its own rows),
-/// but only the ones the analysis reads: idle products add nothing.
-List<Map<String, dynamic>> falconActiveRows(
-  List<Map<String, dynamic>> items,
-  String scope,
-) => scope == 'product'
-    ? items
-    : [
-        for (final i in items)
-          if (_num(i['qty_sold']) > 0 || _num(i['stock']) > 0) i,
-      ];
+/// What the exact engine on the server computes from (`falcon_engine.py`):
+/// one compact row per product with the dates of its sales. Products never
+/// bought nor sold say nothing and stay home; zeros are left out.
+Map<String, dynamic> falconEngine(
+  List<Map<String, dynamic>> items, {
+  DateTime? today,
+}) {
+  final day = today ?? DateTime.now();
+  final rows = <Map<String, dynamic>>[];
+  for (final i in items) {
+    final service = i['svc'] == true;
+    if (_num(i['qty_sold']) <= 0 && _num(i['stock']) <= 0) continue;
+    final h = i['history'] is Map ? i['history'] as Map : const {};
+    final row = <String, dynamic>{
+      'id': '${i['id'] ?? ''}',
+      'name': _short(i['name'], 200),
+      'unit': _short(i['unit'], 40),
+      'cat': _short(i['cat'], 120),
+      'branch_name': _short(i['branch_name'], 120),
+      'stock': _num(i['stock']),
+      'min': _num(i['min_stock']),
+      'price': _num(i['sell_price']),
+      'cost': _num(i['cost_price']),
+      'sales': _num(i['sales']),
+      'qty': _num(i['qty_sold']),
+      'cogs': _num(i['cogs']),
+      'profit': _num(i['profit']),
+      'buy': _num(i['purchases']),
+      'bqty': _num(i['qty_purchased']),
+      'svc': service,
+      'fx': i['fx_incomplete'] == true,
+      for (final k in ['s90', 'p90', 'q90', 'ret']) k: _num(h[k]),
+      for (final k in ['age', 'w', 'buys', 'lots']) k: h[k],
+    };
+    row.updateAll((_, v) => v is double ? _r4(v) : v);
+    row.removeWhere(
+      (_, v) =>
+          v == null || v == 0 || v == false || v == '' ||
+          (v is Iterable && v.isEmpty) || (v is Map && v.isEmpty),
+    );
+    // Zero is an answer here: sold today.
+    row['first'] = h['first'];
+    row['last'] = h['last'];
+    rows.add(row);
+  }
+  String two(int v) => '$v'.padLeft(2, '0');
+  return {
+    'today': '${day.year}-${two(day.month)}-${two(day.day)}',
+    'items': rows,
+  };
+}

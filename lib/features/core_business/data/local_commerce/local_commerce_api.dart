@@ -89,7 +89,7 @@ final class LocalCommerceBridge {
       if (p != null) rows.add(p);
       category = p?['category_name']?.toString();
     } else {
-      for (var offset = 0; offset < 1500; offset += 300) {
+      for (var offset = 0; offset < 6000; offset += 300) {
         final page = await products(
           limit: 300,
           offset: offset,
@@ -117,7 +117,7 @@ final class LocalCommerceBridge {
       Map<String, dynamic> stats;
       try {
         stats = await productStats(id, displayCurrency: target,
-            movements: false);
+            movements: false, history: DateTime.now());
       } catch (_) {
         stats = const {};
       }
@@ -158,6 +158,15 @@ final class LocalCommerceBridge {
         'purchases': money(stats['purchases_total']),
         'qty_purchased': number(stats['purchases_quantity']),
         'expiry_date': p['expiry_date'],
+        // The dated side, for the engine (falconEngineRows).
+        'cat': p['category_name'],
+        'svc': stats['is_service'] == true,
+        if (stats['history'] case final Map history)
+          'history': {
+            ...history,
+            's90': money(history['s90']),
+            'p90': money(history['p90']),
+          },
         'fx_incomplete': stats['fx_incomplete'] == true || unconverted,
       });
     }
@@ -1165,7 +1174,7 @@ final class LocalCommerceBridge {
 
   Future<Map<String, dynamic>> productStats(
     String id, {String? from, String? to, String? displayCurrency,
-    bool movements = true}
+    bool movements = true, DateTime? history}
   ) async {
     final cost = _can('inventory_cost.read');
     final profit = _can('inventory_profit.read');
@@ -1183,7 +1192,7 @@ final class LocalCommerceBridge {
       permissions,
       (ledger, grant) => ledger.commerceProductStats(grant, id,
           from: from, to: to, displayCurrency: displayCurrency,
-          movements: movements),
+          movements: movements, history: history),
     );
     _require(permissions);
     return result;

@@ -23,7 +23,9 @@ import '../../../../shared/widgets/styled_snack.dart';
 import '../../domain/services/falcon_memory_store.dart';
 import '../../../branches/data/branch_scope.dart';
 import '../providers/inventory_providers.dart';
+import '../../../ai/presentation/widgets/sara_rich_text.dart';
 import '../widgets/falcon_ambient.dart';
+import '../widgets/falcon_report_cards.dart';
 import 'package:fyona_flutter/shared/widgets/fyona_text_field.dart';
 import 'package:fyona_flutter/shared/widgets/fyona_refresh.dart';
 
@@ -440,9 +442,12 @@ class _FalconPageState extends ConsumerState<FalconPage>
       // History for the API never includes the local thinking slot.
       final history =
           _chat.where((m) => m['status'] != 'thinking').toList();
+      // A failed request answers «try again»: left uncaught it kept the
+      // Falcon thinking for ever and the composer locked.
       responseFuture = ref.read(inventoryApiProvider).falconChat(
           widget.scope, widget.refId, q, history,
-          reportCurrency: _reportCurrency);
+          reportCurrency: _reportCurrency)
+          .then<Map<String, dynamic>?>((r) => r, onError: (Object _) => null);
     } catch (_) {
       responseFuture = Future.value(null);
     }
@@ -452,7 +457,8 @@ class _FalconPageState extends ConsumerState<FalconPage>
     ]);
     if (!mounted || requestScope != BranchScope.token) return;
     _bufferedFullResponse =
-        ((results[0] as Map?)?['answer'] ?? 'تعذّر الرد.').toString();
+        ((results[0] as Map?)?['answer'] ?? l10nKey('falconAnswerFailed'))
+            .toString();
 
     // ── HANDOFF: the SAME inline thinking slot morphs into the reply.
     // The journey falcon takes over FIRST (measured while the thinking
@@ -516,7 +522,12 @@ class _FalconPageState extends ConsumerState<FalconPage>
 
     // ── STREAMING: tokens preserving whitespace/lines; the SAME message
     // object grows — never a second commit, never full-text setState.
-    final tokens = _tokenizePreservingWhitespace(_bufferedFullResponse);
+    // The words write themselves; the drawing under them appears whole.
+    final draw = RegExp(r'^\s*:::', multiLine: true)
+        .firstMatch(_bufferedFullResponse);
+    final tokens = _tokenizePreservingWhitespace(draw == null
+        ? _bufferedFullResponse
+        : _bufferedFullResponse.substring(0, draw.start).trimRight());
     var tokenIndex = 0;
     _streamingCancelled = false;
     void streamNext() {
@@ -1145,7 +1156,24 @@ class _FalconPageState extends ConsumerState<FalconPage>
     const gap = SizedBox(height: 10);
     final status = _statusCard(context, l10n);
     final numbers = _keyNumbersCard(context, l10n, stats);
-    final rest = <Widget>[
+    final cards = _report['cards'];
+    final rest = cards is List
+        ? <Widget>[
+            for (final (i, c) in cards.whereType<Map>().indexed)
+              _Reveal(
+                key: ValueKey('falcon-card-$i-${c['kind']}'),
+                child: FalconReportCard(
+                  card: Map<String, dynamic>.from(c),
+                  onAsk: _asking || widget.scope == 'product'
+                      ? null
+                      : (name) => _send(l10n.translate('falconAskAbout',
+                          params: {'name': name})),
+                ),
+              ),
+            if ((stats['branch_summaries'] as List? ?? const []).length > 1)
+              _branchBreakdown(context, l10n, stats),
+          ]
+        : <Widget>[
       if ((stats['branch_summaries'] as List? ?? const []).length > 1)
         _branchBreakdown(context, l10n, stats),
       if ((stats['unified'] == true)) _unifiedNote(context, l10n),
@@ -1780,10 +1808,19 @@ class _FalconPageState extends ConsumerState<FalconPage>
                                 ]
                               : null,
                         ),
-                        child: Text(content,
-                            key: streaming ? _messageTextKey : null,
-                            style: const TextStyle(
-                                fontFamily: 'Cairo', height: 1.7)),
+                        child: isUser || streaming
+                            ? Text(content,
+                                key: streaming ? _messageTextKey : null,
+                                style: const TextStyle(
+                                    fontFamily: 'Cairo', height: 1.7))
+                            : SaraRichText(
+                                text: content,
+                                style: TextStyle(
+                                    fontFamily: 'Cairo',
+                                    fontSize: 14,
+                                    height: 1.7,
+                                    color: AppColors.textPrimary),
+                                direction: Directionality.of(context)),
                       ),
                     ),
                   ),

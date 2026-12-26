@@ -920,16 +920,31 @@ async def set_warehouse_settings(
     )
 
 
+async def _falcon_country(db: AsyncSession, user_id) -> str:
+    """Whose seasons count: the country of the account's phone number."""
+    from sqlalchemy import select
+    from ...domain.entities.auth_entities import User
+    code = (await db.execute(select(User.phone_country).where(User.id == user_id))).scalar_one_or_none()
+    code = str(code or "").strip().upper()
+    return code if len(code) == 2 else ""
+
+
 @router.post("/inventory/falcon/analyze", summary="Falcon inventory analysis")
 async def falcon_analyze(
     data: FalconAnalyzeRequest,
     org_id: str = Depends(get_current_org_id),
+    user_id: UUID = Depends(get_current_user_uuid),
     db: AsyncSession = Depends(get_db),
     branch_context=Depends(get_branch_scope),
     _: bool = Depends(require_permission("falcon", "read")),
 ):
     from ...domain.services import falcon_service
 
+    if data.engine is not None:
+        from ...domain.services import falcon_brain
+        shop = falcon_brain.Shop(data.engine, data.scope, str(data.ref_id) if data.ref_id else None,
+                                 data.report_currency, data.lang, await _falcon_country(db, user_id), data.device_category)
+        return ok(await falcon_brain.report(shop, ""))
     try:
         ref = str(data.ref_id) if data.ref_id else None
         device = (falcon_service.device_summary_dataset(
@@ -955,12 +970,18 @@ async def falcon_analyze(
 async def falcon_chat(
     data: FalconChatRequest,
     org_id: str = Depends(get_current_org_id),
+    user_id: UUID = Depends(get_current_user_uuid),
     db: AsyncSession = Depends(get_db),
     branch_context=Depends(get_branch_scope),
     _: bool = Depends(require_permission("falcon", "read")),
 ):
     from ...domain.services import falcon_service
 
+    if data.engine is not None:
+        from ...domain.services import falcon_brain
+        shop = falcon_brain.Shop(data.engine, data.scope, str(data.ref_id) if data.ref_id else None,
+                                 data.report_currency, data.lang, await _falcon_country(db, user_id), data.device_category)
+        return ok(await falcon_brain.chat(shop, data.question, data.history, data.rich))
     ref = str(data.ref_id) if data.ref_id else None
     device = (falcon_service.device_dataset(data.device_items, data.report_currency,
                                             data.scope, ref, data.device_category)

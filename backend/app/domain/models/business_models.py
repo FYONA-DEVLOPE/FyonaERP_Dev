@@ -290,6 +290,10 @@ class FalconAnalyzeRequest(BaseModel):
     # Or the phone's own deterministic summary of those rows (compact; the
     # same rules as the server's device dataset).
     device_summary: Optional[dict] = None
+    # The exact engine (falcon_engine): dated sales rows made on the phone,
+    # {"today": "2026-12-26", "items": [...]}. Everything is computed from
+    # them; nothing is kept.
+    engine: Optional[dict] = None
 
 
 class FalconChatRequest(BaseModel):
@@ -303,6 +307,9 @@ class FalconChatRequest(BaseModel):
     # report_currency). The server analyses them; it holds no stock data.
     device_items: Optional[list] = None
     device_category: Optional[str] = None
+    engine: Optional[dict] = None
+    # The app draws Sara's layout marks (falcon_words) in the answer.
+    rich: bool = False
 
 
 class InventoryTransferRequest(BaseModel):

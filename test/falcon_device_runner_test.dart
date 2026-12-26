@@ -105,6 +105,34 @@ void main() {
     });
   });
 
+  test('engine rows: dated, compact, zero days kept, hidden cost stays hidden',
+      () {
+    final rows = _rows();
+    rows[0].addAll({
+      'cat': 'حبوب', 'svc': false, 'branch_name': 'المركز',
+      'history': {
+        'w': {'0': 5.0, '3': 2.5}, 'first': 200, 'last': 0, 'age': 210,
+        'q90': 30.0, 's90': 1500.123456, 'p90': 300.0, 'ret': 0.0,
+        'buys': [4, 60], 'lots': [[3.0, '2027-01-10']],
+      },
+    });
+    rows[1]..['cost_price'] = null..['cogs'] = null..['profit'] = null;
+    final e = falconEngine(rows, today: DateTime(2026, 12, 6));
+    expect(e['today'], '2026-12-06');
+    final rice = (e['items'] as List)[0] as Map;
+    expect(rice['w'], {'0': 5.0, '3': 2.5});
+    expect(rice['last'], 0, reason: 'sold today is not «never»');
+    expect(rice['s90'], 1500.1235);
+    expect(rice['branch_name'], 'المركز');
+    expect(rice['lots'], [[3.0, '2027-01-10']]);
+    expect(rice.containsKey('ret'), isFalse);
+    final oil = (e['items'] as List)[1] as Map;
+    for (final k in ['cost', 'cogs', 'profit']) {
+      expect(oil[k], isNull, reason: k);
+    }
+    jsonEncode(e);
+  });
+
   group('runner', () {
     late List<RequestOptions> sent;
     late int reads;
@@ -143,6 +171,8 @@ void main() {
       final body = Map<String, dynamic>.from(sent.single.data as Map);
       expect(body.containsKey('device_items'), isFalse);
       expect(body['device_summary']['total_sales'], 5900);
+      expect([for (final i in body['engine']['items']) i['id']],
+          ['p1', 'p2', 'p3'], reason: 'idle «ملح» stays home');
       expect(body['report_currency'], 'SAR');
       expect(sent.single.path, '/inventory/falcon/analyze');
       expect(sent.single.receiveTimeout, kFalconReceiveTimeout);
@@ -184,8 +214,9 @@ void main() {
       await r.chat('inventory', null, 'كم ربحي؟', const [],
           reportCurrency: 'SAR');
       final body = Map<String, dynamic>.from(sent.single.data as Map);
-      expect([for (final i in body['device_items']) i['id']],
+      expect([for (final i in body['engine']['items']) i['id']],
           ['p1', 'p2', 'p3']);
+      expect(body['rich'], isTrue);
       expect(body['question'], 'كم ربحي؟');
     });
   });

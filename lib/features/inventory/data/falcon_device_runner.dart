@@ -125,7 +125,8 @@ class FalconDeviceRunner {
     final key = _key(scope, refId, currency);
     final figures = cache.takeFigures(key) ?? await read(scope, refId, currency);
     final summary = _summary(figures, scope, refId, currency);
-    final reportKey = '$key|${_encode(summary)}';
+    final engine = falconEngine(figures.items);
+    final reportKey = '$key|${_encode(engine)}';
     final cached = cache.report(reportKey);
     if (cached != null) return cached;
     final report = await _post('/inventory/falcon/analyze', {
@@ -134,8 +135,11 @@ class FalconDeviceRunner {
       if (refId != null) 'ref_id': refId,
       'report_currency': currency,
       'device_summary': summary,
+      'engine': engine,
       if (figures.category != null) 'device_category': figures.category,
     });
+    // The page's key numbers are the phone's own, as in the preview.
+    if (report['stats'] is! Map) report['stats'] = summary;
     // Only a full answer is kept: after a model timeout the next open asks
     // again.
     if (report['ai'] == true) cache.putReport(reportKey, report);
@@ -158,7 +162,8 @@ class FalconDeviceRunner {
       'scope': scope,
       if (refId != null) 'ref_id': refId,
       'report_currency': currency,
-      'device_items': falconActiveRows(figures.items, scope),
+      'engine': falconEngine(figures.items),
+      'rich': true,
       if (figures.category != null) 'device_category': figures.category,
     });
   }

@@ -566,6 +566,35 @@ void main() {
       expect((await lots())[1]['purchase_invoice_id'], bought);
       expect((await lots())[0]['product_name'], 'Tea');
       expect((await card(p))['stock'], 6);
+      // The Falcon's figures: what customers kept (2 of 5) at the cost of the
+      // batches that stayed out (1@2 + 1@2: the returns refilled 1@2 and 2@3),
+      // and what was not sent back to the supplier (3 of 4).
+      final now = DateTime.now();
+      final net = await ledger().commerceProductStats(auth, p,
+          movements: false, history: now);
+      expect(net['sales_total'], '20.00');
+      expect(net['sales_quantity'], 2);
+      expect(net['cogs'], '4.00');
+      expect(net['profit'], '16.00');
+      expect(net['purchases_total'], '9.00');
+      expect(net['purchases_quantity'], 3);
+      final h = net['history'] as Map;
+      expect(h['w'], {'0': 2.0});
+      expect([h['first'], h['last'], h['age'], h['ret'], h['q90']], [0, 0, 0, 3.0, 2.0]);
+      expect([h['s90'], h['p90'], h['buys']], ['20.00', '16.00', [0]]);
+      expect(h['lots'], [[3.0, '2025-01-01']]);
+      final later = await ledger().commerceProductStats(auth, p,
+          movements: false, history: now.add(const Duration(days: 100)));
+      final old = later['history'] as Map;
+      expect(old['w'], {'14': 2.0});
+      expect([old['last'], old['q90'], old['s90']], [100, 0.0, '0.00']);
+      final hidden = await ledger().commerceProductStats(
+        BusinessLedgerAccess(scope, {BusinessLedgerAction.readInventory}), p,
+        movements: false, history: now);
+      expect([hidden['cogs'], hidden['profit'], hidden['history']['p90']],
+          [null, null, null]);
+      expect((await ledger().commerceProductStats(auth, p))['sales_total'], '50.00',
+          reason: 'the statistics screen keeps its own meaning');
       await ledger().adjustCommerceStock(
         auth,
         productId: p,

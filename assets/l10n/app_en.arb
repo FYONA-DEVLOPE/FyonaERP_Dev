@@ -5161,6 +5161,8 @@
   "invCategoryDeleted": "Category deleted successfully",
   "invCreateFirstCategory": "Create first category",
   "falconRetry": "Retry",
+  "falconAnswerFailed": "Couldn't answer just now. Check the connection and try again.",
+  "falconAskAbout": "What should I do about “{name}”?",
   "falconAnalyzeFailed": "Couldn't run the analysis, try again",
   "falconCatLoadFail": "Could not load categories now, check connection",
   "falconIntro1": "Preparing your store data...",

@@ -1,0 +1,96 @@
+{
+ "status": "watch",
+ "status_line": "Profit in the last 90 days: 7,962 Saudi Riyal, 560 Saudi Riyal of your stock is not moving well (2.1%).",
+ "cards": [
+  {
+   "kind": "decisions",
+   "title": "Decisions that matter now",
+   "items": [
+    {
+     "kind": "reorder_low",
+     "title": "بطانية مورا",
+     "text": "2 حبة left, enough for 2 days. Order 40 حبة today.",
+     "chip": "Order cost 3,200 Saudi Riyal",
+     "tone": "warning",
+     "id": "بطانية مورا"
+    },
+    {
+     "kind": "dead",
+     "title": "معسل تفاحتين",
+     "text": "40 حبة with no sale for 210 days. Buy no more and clear what is left.",
+     "chip": "Idle money 560 Saudi Riyal",
+     "tone": "warning",
+     "id": "معسل تفاحتين"
+    },
+    {
+     "kind": "reorder_out",
+     "title": "شاي الكبوس",
+     "text": "Out of stock and in demand. Order 217 حبة.",
+     "chip": "Missed profit a month: 440.21 Saudi Riyal",
+     "tone": "danger",
+     "id": "شاي الكبوس"
+    },
+    {
+     "kind": "reorder_low",
+     "title": "أرز بسمتي أبو كاس 10ك",
+     "text": "8 كيس left, enough for 3 days. Order 83 كيس today.",
+     "chip": "Order cost 2,905 Saudi Riyal",
+     "tone": "warning",
+     "id": "أرز بسمتي أبو كاس 10ك"
+    },
+    {
+     "kind": "price_loss",
+     "title": "زيت دوار الشمس",
+     "text": "Priced at 11 Saudi Riyal, below its cost of 12 Saudi Riyal. Raise it above cost.",
+     "chip": "",
+     "tone": "danger",
+     "id": "زيت دوار الشمس"
+    },
+    {
+     "kind": "expiring",
+     "title": "حليب نيدو",
+     "text": "9 حبة will not sell before expiring at today's pace. Put them on offer now.",
+     "chip": "Worth 297 Saudi Riyal",
+     "tone": "danger",
+     "id": "حليب نيدو"
+    }
+   ]
+  },
+  {
+   "kind": "chart",
+   "body": ":::donut Where is your stock money?\n| Moving | 4,478 Saudi Riyal |\n| Not selling | 560 Saudi Riyal |\n| Waiting for its season | 21,090 Saudi Riyal |\n:::"
+  },
+  {
+   "kind": "chart",
+   "body": ":::bars Most profit in the last 90 days\n| بطانية مورا | 2,120 Saudi Riyal |\n| أرز بسمتي أبو كاس 10ك | 1,302 Saudi Riyal |\n| شاي الكبوس | 1,293 Saudi Riyal |\n| تمر سكري | 1,230 Saudi Riyal |\n| مكيف سبليت 18 | 1,200 Saudi Riyal |\n:::"
+  },
+  {
+   "kind": "season",
+   "title": "Season now: Winter",
+   "chip": "under way until 28 February",
+   "body": "- بطانية مورا: last season you sold 60 حبة, 3.9 times the usual. The order of 40 حبة covers it to its end."
+  },
+  {
+   "kind": "basis",
+   "body": "Measured on the actual sales of 10 products, returns deducted. 2 products sold too little to be judged yet. Order quantities cover 30 days after delivery, assuming it takes 7 days. If your supplier is slower, ask me with his time."
+  }
+ ],
+ "attention": [
+  "شاي الكبوس: Out of stock and in demand. Order 217 حبة.",
+  "زيت دوار الشمس: Priced at 11 Saudi Riyal, below its cost of 12 Saudi Riyal. Raise it above cost.",
+  "حليب نيدو: 9 حبة will not sell before expiring at today's pace. Put them on offer now."
+ ],
+ "recommendations": [
+  "بطانية مورا: 2 حبة left, enough for 2 days. Order 40 حبة today.",
+  "معسل تفاحتين: 40 حبة with no sale for 210 days. Buy no more and clear what is left.",
+  "أرز بسمتي أبو كاس 10ك: 8 كيس left, enough for 3 days. Order 83 كيس today."
+ ],
+ "opportunity": "",
+ "suggested_questions": [
+  "What should I order this week and what will it cost?",
+  "Which goods is my money stuck in?",
+  "How do I prepare for the next season?",
+  "I have a set budget: what should I buy?"
+ ],
+ "ai": true
+}

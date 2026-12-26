@@ -13,6 +13,9 @@ extension BusinessProductStatistics on BusinessLedger {
     // The Falcon reads totals for every product: the movement list (the
     // costliest part) is for the statistics screen only.
     bool movements = true,
+    // The Falcon's engine: the same totals net of returns, with the dates of
+    // the sales, the purchases and the expiry of what is left.
+    DateTime? history,
   }) {
     final branch = _branch(access, BusinessLedgerAction.readInventory);
     final showCost = access._actions.contains(
@@ -29,7 +32,7 @@ extension BusinessProductStatistics on BusinessLedger {
     return _directory._transaction((txn) async {
       final card = (await txn.query(
         _commerceProducts,
-        columns: ['cost_currency', 'name', 'unit', 'min_stock_4', 'is_service', 'image'],
+        columns: ['cost_currency', 'name', 'unit', 'min_stock_4', 'is_service', 'image', 'created_us'],
         where: 'branch_id = ? AND id = ? AND deleted_us IS NULL',
         whereArgs: [branch, product],
       )).singleOrNull;
@@ -56,7 +59,7 @@ extension BusinessProductStatistics on BusinessLedger {
       ];
       final rows = await txn.rawQuery(
         '''
-        SELECT l.*, i.invoice_type, i.currency
+        SELECT l.*, i.invoice_type, i.currency, i.date AS invoice_date
         FROM $_commerceLines l JOIN $_commerceInvoices i
           ON i.branch_id = l.branch_id AND i.id = l.invoice_id
         WHERE l.branch_id = ? AND l.product_id = ? AND i.deleted_us IS NULL
@@ -85,6 +88,9 @@ extension BusinessProductStatistics on BusinessLedger {
       final purchases = _StockStatTotal();
       final costs = _StockStatTotal();
       final profits = _StockStatTotal();
+      final dated = history == null
+          ? null
+          : await _SalesHistory.read(txn, branch, product, history);
       for (final row in rows) {
         final money = row['currency'] as String;
         final price = row['price_currency'] as String?;
@@ -93,10 +99,14 @@ extension BusinessProductStatistics on BusinessLedger {
         final base = row['base_micro'] as int;
         void sum(_StockStatTotal target, int? amount) =>
             target.add(amount, money, display, price, rate);
+        final back = dated?.returned[row['id']];
         if (row['invoice_type'] == 'sale') {
+          final kept = back == null ? base : max(0, base - back.base(row));
           salesIds.add(row['invoice_id']);
-          saleQty += BigInt.from(base);
-          sum(sales, totalMinor);
+          saleQty += BigInt.from(kept);
+          sum(sales, totalMinor - (back?.total ?? 0));
+          final recent = dated?.sale(row, kept) ?? false;
+          if (recent) sum(dated!.sales90, totalMinor - (back?.total ?? 0));
           if (showCost || showProfit) {
             final cost =
                 row['cost_total_minor'] as int? ??
@@ -111,19 +121,28 @@ extension BusinessProductStatistics on BusinessLedger {
                         rate,
                         base,
                       ));
-            if (showCost) sum(costs, cost);
+            // What came back to the shelf gives its cost back; what came
+            // back spoiled does not.
+            final costBack = back?.costBack(row, cost) ?? 0;
+            if (showCost) sum(costs, cost == null ? null : cost - costBack);
             if (showProfit) {
-              sum(
-                profits,
-                row['profit_minor'] as int? ??
-                    (cost == null ? null : totalMinor - cost),
-              );
+              final booked =
+                  row['profit_minor'] as int? ??
+                  (cost == null ? null : totalMinor - cost);
+              final net = booked == null
+                  ? null
+                  : booked - (back?.total ?? 0) + costBack;
+              sum(profits, net);
+              if (recent) sum(dated!.profit90, net);
             }
           }
         } else {
           purchaseIds.add(row['invoice_id']);
-          buyQty += BigInt.from(base);
-          sum(purchases, totalMinor);
+          buyQty += BigInt.from(
+            back == null ? base : max(0, base - back.base(row)),
+          );
+          sum(purchases, totalMinor - (back?.total ?? 0));
+          dated?.purchase(row);
         }
       }
       return {
@@ -150,6 +169,8 @@ extension BusinessProductStatistics on BusinessLedger {
         'purchases_count': purchaseIds.length,
         'cogs': showCost ? costs.display : null,
         'profit': showProfit ? profits.display : null,
+        if (dated != null)
+          'history': dated.toJson(card['created_us'] as int, showProfit),
         'movements': movements
             ? await _productMovements(
                 txn,
@@ -163,6 +184,177 @@ extension BusinessProductStatistics on BusinessLedger {
             : const [],
       };
     });
+  }
+}
+
+/// The dated side of a product's statistics, for the Falcon's engine: the
+/// quantity kept by customers in each week (0 = the seven days ending on
+/// [today]), the last 90 days' money, purchase days, and what is left by
+/// expiry date.
+final class _SalesHistory {
+  _SalesHistory(this.today, this.returned, this.lots);
+  final DateTime today;
+  final Map<Object?, _ReturnedLine> returned;
+  final List<List<Object?>> lots;
+  final weeks = <int, BigInt>{};
+  final buys = <int>{};
+  final sales90 = _StockStatTotal(), profit90 = _StockStatTotal();
+  var qty90 = BigInt.zero, back = BigInt.zero;
+  int? first, last, firstBuy;
+
+  static const maxWeeks = 130;
+
+  static Future<_SalesHistory> read(
+    DatabaseExecutor db,
+    String branch,
+    String product,
+    DateTime today,
+  ) async {
+    final returned = <Object?, _ReturnedLine>{};
+    for (final row in await db.rawQuery(
+      '''
+      SELECT t.item_id, t.quantity_micro, t.total_minor,
+        EXISTS (SELECT 1 FROM $_commerceMovements m
+          WHERE m.branch_id = r.branch_id AND m.reference_id = r.id
+            AND m.product_id = t.product_id
+            AND m.movement_type = 'sale_return_no_stock') AS spoiled
+      FROM $_commerceReturnLines t JOIN $_commerceReturns r
+        ON r.branch_id = t.branch_id AND r.id = t.return_id
+      WHERE t.branch_id = ? AND t.product_id = ? AND r.status = 'confirmed'
+      ''',
+      [branch, product],
+    )) {
+      (returned[row['item_id']] ??= _ReturnedLine()).add(row);
+    }
+    // The very batches a return refilled, as the reports cost it.
+    if (returned.isNotEmpty) {
+      for (final row in await db.rawQuery(
+        '''
+        SELECT c.item_id, c.quantity_micro, c.restored_micro, c.unit_cost_4,
+          c.currency
+        FROM $_commerceConsumptions c JOIN $_commerceLines l
+          ON l.branch_id = c.branch_id AND l.id = c.item_id
+        WHERE l.branch_id = ? AND l.product_id = ? AND EXISTS (
+          SELECT 1 FROM $_commerceReturnLines t
+          WHERE t.branch_id = l.branch_id AND t.item_id = l.id)
+        ''',
+        [branch, product],
+      )) {
+        returned[row['item_id']]?.slices.add(row);
+      }
+    }
+    final lots = [
+      for (final row in await db.rawQuery(
+        '''
+        SELECT expiry_date, SUM(remaining_micro) AS micro FROM $_commerceLots
+        WHERE branch_id = ? AND product_id = ? AND remaining_micro > 0
+          AND expiry_date IS NOT NULL
+        GROUP BY expiry_date ORDER BY expiry_date LIMIT 60
+        ''',
+        [branch, product],
+      ))
+        [(row['micro'] as int) / 1000000, row['expiry_date']],
+    ];
+    return _SalesHistory(
+      DateTime.utc(today.year, today.month, today.day),
+      returned,
+      lots,
+    );
+  }
+
+  int _ago(Object? date) {
+    final d = DateTime.tryParse('$date');
+    if (d == null) return 0;
+    return max(0, today.difference(DateTime.utc(d.year, d.month, d.day)).inDays);
+  }
+
+  /// Books a sale line; true when it is in the last 90 days.
+  bool sale(_CommerceRow row, int kept) {
+    final ago = _ago(row['invoice_date']);
+    back += BigInt.from((row['base_micro'] as int) - kept);
+    if (kept > 0) {
+      first = max(first ?? ago, ago);
+      last = min(last ?? ago, ago);
+      final week = ago ~/ 7;
+      if (week < maxWeeks) {
+        weeks[week] = (weeks[week] ?? BigInt.zero) + BigInt.from(kept);
+      }
+    }
+    if (ago >= 91) return false;
+    qty90 += BigInt.from(kept);
+    return true;
+  }
+
+  void purchase(_CommerceRow row) {
+    final ago = _ago(row['invoice_date']);
+    firstBuy = max(firstBuy ?? ago, ago);
+    buys.add(ago);
+  }
+
+  Map<String, Object?> toJson(int createdUs, bool showProfit) {
+    final created = DateTime.fromMicrosecondsSinceEpoch(createdUs);
+    double base(BigInt v) => v.toDouble() / 1000000;
+    return {
+      'w': {for (final e in weeks.entries) '${e.key}': base(e.value)},
+      'first': first,
+      'last': last,
+      'age': [_ago(created.toIso8601String()), first ?? 0, firstBuy ?? 0]
+          .reduce(max),
+      'q90': base(qty90),
+      's90': sales90.display,
+      'p90': showProfit ? profit90.display : null,
+      'ret': base(back),
+      'buys': (buys.toList()..sort()).take(12).toList(),
+      'lots': lots,
+    };
+  }
+}
+
+/// What came back of one invoice line, over all its returns.
+final class _ReturnedLine {
+  var _micro = 0, _shelf = 0, total = 0;
+  final slices = <_CommerceRow>[];
+
+  void add(_CommerceRow row) {
+    final q = row['quantity_micro'] as int;
+    _micro += q;
+    if (row['spoiled'] != 1) _shelf += q;
+    total += row['total_minor'] as int;
+  }
+
+  static int _share(int whole, int part, int of) => of <= 0
+      ? 0
+      : BusinessMoney.roundRatio(
+          BigInt.from(whole) * BigInt.from(min(part, of)),
+          BigInt.from(of),
+        ).toInt();
+
+  /// The returned quantity in the product's base unit.
+  int base(_CommerceRow line) => _share(
+    line['base_micro'] as int,
+    _micro,
+    line['quantity_micro'] as int,
+  );
+
+  /// The cost that went back to the shelf: that of the batches refilled when
+  /// they account for the whole return, else the line's average.
+  int costBack(_CommerceRow line, int? cost) {
+    if (cost == null) return 0;
+    var whole = BigInt.zero, part = BigInt.zero, restored = 0;
+    for (final s in slices) {
+      final unit = BigInt.from(s['unit_cost_4'] as int);
+      whole += unit * BigInt.from(s['quantity_micro'] as int);
+      part += unit * BigInt.from(s['restored_micro'] as int);
+      restored += s['restored_micro'] as int;
+    }
+    final shelf = _share(
+      line['base_micro'] as int, _shelf, line['quantity_micro'] as int);
+    if (whole > BigInt.zero &&
+        restored == shelf &&
+        {for (final s in slices) s['currency']}.length == 1) {
+      return BusinessMoney.roundRatio(BigInt.from(cost) * part, whole).toInt();
+    }
+    return _share(cost, _shelf, line['quantity_micro'] as int);
   }
 }
 
