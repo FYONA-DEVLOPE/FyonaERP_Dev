@@ -599,7 +599,10 @@ CLAIM_NOTE = (
 
 
 # A closing line that only points at the button or offers more.
-_BUTTON_LINE = re.compile(r'اضغط|زر\b|الزر|أفتح|افتح لك|تحب|بشي ثاني|(?:tap|press|click)\b.{0,30}\bbutton|button below|anything else', re.I)
+_BUTTON_LINE = re.compile(r'اضغط|زر\b|الزر|أفتح|افتح لك|تحب|شي ثاني|تحت أمرك|(?:tap|press|click)\b.{0,30}\bbutton|button below|anything else', re.I)
+
+
+_ASKS_WAY = re.compile(r'^\W*(?:كيف|وين|أين|اين|فين|شلون|طريق[ةه]|من وين|how\b|where\b)', re.I)
 
 
 def keep_answer(messages, reply: str) -> str:
@@ -616,6 +619,11 @@ def keep_answer(messages, reply: str) -> str:
     figures = bool(money) and not set(_numbers(money[1])) & set(_numbers(reply))      # «هذه حساباتك: …» then «أفتح لك كشفاً؟»
     told = (len(draft) >= 40 and len(draft) > len(reply) * .8 and len(reply) < 130 and _BUTTON_LINE.search(reply)
             and re.search(r'«[^»]+»|\*\*[^*]+\*\*|←|→', draft))      # how to do it, then «اضغط الزر»
+    asked = next((str(m.get('content') or '') for m in reversed(messages or []) if isinstance(m, dict) and m.get('role') == 'user'), '')
+    # «تقدر بعد تضيف عملة…» alone, when the way itself was in the draft.
+    path = r'«[^»]+»|\*\*[^*]+\*\*|←|→'
+    told = told or (_ASKS_WAY.search(asked) and len(draft) >= 60 and re.search(path, draft)
+                    and (not re.search(path, reply) or len(reply) < len(draft) / 2))
     if told and draft not in reply:
         return draft if _BUTTON_LINE.search(draft) else draft + '\n\n' + reply.strip()
     if (len(draft) >= 200 or figures) and (figures or len(reply) < len(draft) / 2) and draft not in reply:

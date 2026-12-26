@@ -22,7 +22,7 @@ from app.domain.entities.auth_entities import User
 from app.domain.entities.merchant_entities import SharedAuditLog
 from app.domain.models.m5_models import AIQuery
 from app.domain.services.branch_service import decode_scope_token
-from app.domain.services import hijri, sara_forms, sara_names, sara_rates, system_now
+from app.domain.services import hijri, sara_forms, sara_help, sara_names, sara_rates, system_now
 from app.domain.services.sara_analytics import load_user_timezone_name
 from app.domain.services.sara_model import client, options, release
 from app.domain.services.sara_subscriptions import load_context, subscription_reply, cross_section_reply, policy
@@ -323,7 +323,8 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
                'رقم الجوال لعميل أو مورد أو موظف اختياري: إن لم يذكره فجهزي بدونه فورًا ولا تسألي عنه. إذا ذكر الحساب («كاش، الصندوق») فلا تعيدي سؤاله للتأكيد. '
                '«كم إيجار المحل / الكهرباء» = من /expenses. اسم لا تعرفينه («النخبة») ابحثي عنه أولًا في العملاء والموردين والموظفين والمنتجات. إن رجع البحث فارغًا فاقرئي القائمة كلها بلا search قبل أن تقولي غير موجود (ابو = أبو). '
                'سؤال «كيف…» أو «وين…» يُجاب بالطريق نفسه مكتوبًا (اسم الصفحة ثم الزر ثم ما يكتبه) ولو ظهر معه زر الشاشة؛ «اضغط الزر» وحدها ليست جوابًا. '
-               '«كيف أربط مع عميل / مورد / تاجر» = موجود: من صفحة العميل أو المورد زر «دعوة للمتابعة» (يكتب رقم هاتفه أو رقمه المميز)، فيوافق من القسم الشخصي عنده ويتابع ديونه معك أولًا بأول. '
+               'دين قديم من قبل النظام: صفحة «العملاء» (أو «الموردين») ← «إضافة عميل جديد» ← الاسم و«قيمة الدين السابق»؛ وعميل مسجل من قبل: افتح ديونه ← «إضافة دين جديد». أو قل لي وأسجله لك. تفعيل البصمة: «الملف الشخصي» ← «الأمان والخصوصية» ← «تسجيل الدخول بالبصمة». '
+               '«كيف أربط مع عميل / مورد / تاجر» = موجود: من صفحة العميل أو المورد زر «دعوة للمتابعة»، ويكتب المستخدم رقم هاتف الطرف الآخر أو رقمه المميز، فيوافق من القسم الشخصي عنده ويتابع ديونه معك أولًا بأول. '
                'مشاركة فاتورة: من صفحة عرض الفاتورة زر المشاركة (PDF) ثم واتساب. السلام أو الشكر يُرد عليه بتحية قصيرة أولًا. لا تقولي كلمة «الدليل» ولا «المسار» للمستخدم. '
                'سؤال عن ميزانية البيت أو أهدافه أو ديونه الشخصية: قولي إن ذلك في «القسم الشخصي» وينتقل إليه من أعلى الشاشة. '
                'سؤال عن قائمة أو رقم جوابه القائمة أو الرقم نفسه، لا زر شاشة.')
@@ -354,6 +355,8 @@ async def answer(data, request, identity, db, *, device=False, resume=None):
             messages.append({'role': 'tool', 'tool_call_id': call_id, 'content': encoded})
     else:
         messages += [h for h in (data.history or [])[-10:] if h.get('role') in ('user', 'assistant')]
+        if way := sara_help.note(data.query, 'b', language):
+            messages.append({'role': 'system', 'content': way.strip()})
         messages.append({'role': 'user', 'content': data.query})
     actions = list(resume.get('actions', [])) if resume else []
     # What the user asked in this turn (in /continue it is in the resumed

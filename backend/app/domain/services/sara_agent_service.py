@@ -2848,14 +2848,15 @@ class SaraAgentService:
             # 4. Build dynamic prompt (with memory + relationships + app state)
             system_prompt = build_dynamic_prompt(ctx, intent, data, memory=memory, relationships=relationships)
             system_prompt += policy(subscription_context)
-            from app.domain.services import sara_names, system_now
+            from app.domain.services import sara_help, sara_names, system_now
             system_prompt += '\n\n' + sara_names.GLOSSARY
+            system_prompt += sara_help.note(query, 'p', 'en' if is_en else 'ar')
             system_prompt += await system_now.user_maintenance_rule(self._db, 'personal', 'en' if is_en else 'ar')
             from app.domain.services import hijri
             from app.domain.services.sara_analytics import load_user_timezone_name as _tz_of
             system_prompt += hijri.today_line(await _tz_of(self._db, self._user_id), 'en' if is_en else 'ar')
-            system_prompt += ('\nExporting personal data as a file: the Backup page, button "Export data". Personal has no import.'
-                              if is_en else '\nتصدير بيانات القسم الشخصي في ملف: صفحة «النسخ الاحتياطي» ثم زر «تصدير البيانات». لا يوجد استيراد في القسم الشخصي.')
+            system_prompt += ('\nExporting personal data as a file: the Backup page, button "Export data". Personal has no import. Fingerprint lock exists: Profile → Security → the fingerprint sign-in switch.'
+                              if is_en else '\nتصدير بيانات القسم الشخصي في ملف: صفحة «النسخ الاحتياطي» ثم زر «تصدير البيانات». لا يوجد استيراد في القسم الشخصي. قفل التطبيق بالبصمة موجود: «الملف الشخصي» ← «الأمان والخصوصية» ← «تسجيل الدخول بالبصمة».')
             system_prompt += sara_forms.prompt('personal', 'en' if is_en else 'ar')
             system_prompt += '\nأنت في القسم الشخصي فقط. ارفضي بيانات الأعمال أو المخزون أو الفروع واطلبي الانتقال لقسم الأعمال. لا تقولي تم التنفيذ إلا بعد نتيجة تنفيذ ناجحة. ردود قصيرة مفيدة بفقرات متباعدة ولهجة سهلة.'
             system_prompt += SCREEN_BUTTON_RULE_EN if is_en else SCREEN_BUTTON_RULE_AR

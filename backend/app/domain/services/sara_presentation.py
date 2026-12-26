@@ -190,6 +190,8 @@ def present(text, language='ar', section=None):
     # «::donut» with a colon short would be shown as it is written.
     text = re.sub(r'(?m)^[ \t]*:{2,5}[ \t]*(?=(?:bars|donut|line|steps|cards|progress|screen)\b)', ':::', str(text or ''))
     text = re.sub(r'(?m)^[ \t]*:{2,5}[ \t]*$', ':::', text)
+    # A table's heading row inside a drawing would be drawn as a card of its own.
+    text = re.sub(r'(?m)^(:::(?:cards|bars|donut|line|progress)[^\n]*\n)[ \t]*\|\s*(?:البند|الاسم|العنصر|item|name)\s*\|[^\d\n]*\n', r'\1', text, flags=re.I)
     text = shots(without_calls(text, language), section)
     if not level:
         text = plain(text)
