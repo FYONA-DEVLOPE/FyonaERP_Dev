@@ -98,6 +98,8 @@ def main() -> int:
     blocks = [[x for x in b.splitlines() if x.strip() and not x.startswith("//")]
               for b in re.split(r"\n\s*\n", open(path, encoding="utf-8").read())]
     blocks = [b for b in blocks if b]
+    import lab_budget
+    lab_budget.spend(sum(map(len, blocks)))
     rows = E.sql("SELECT u.id, u.organization_id FROM users u WHERE u.role='owner' AND u.status='active' "
                  "AND (u.tokens_valid_after IS NULL OR u.tokens_valid_after < now() - interval '1 minute') "
                  "AND EXISTS (SELECT 1 FROM user_sessions us WHERE us.user_id=u.id AND us.is_active) "

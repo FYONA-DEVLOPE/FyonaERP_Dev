@@ -37,6 +37,8 @@ def main() -> int:
     workers = int(sys.argv[3]) if len(sys.argv) > 3 else 5
     lang = os.environ.get("SARA_LANG", "ar")
     blocks = [b for b in ([x for x in t.splitlines() if x.strip()] for t in re.split(r"\n\s*\n", open(path, encoding="utf-8").read())) if b]
+    import lab_budget
+    lab_budget.spend(sum(map(len, blocks)))
     c = httpx.Client(timeout=90)
     run = secrets.token_hex(2)
     # The app allows 40 questions an hour to one marketer: enough of them.
