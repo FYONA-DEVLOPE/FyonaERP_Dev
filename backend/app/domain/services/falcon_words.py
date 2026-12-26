@@ -30,6 +30,9 @@ def pct(v: float) -> str:
     return (f"{p:.0f}" if p == int(p) else f"{p:.1f}") + "%"
 
 
+_PLURAL = {"حبة": "حبات", "كيس": "أكياس", "علبة": "علب", "كرتون": "كراتين", "كرتونة": "كراتين", "قطعة": "قطع", "لتر": "لترات",
+           "متر": "أمتار", "شريط": "أشرطة", "زوج": "أزواج", "ربطة": "ربطات", "شدة": "شدات", "درزن": "درازن", "باكت": "باكتات",
+           "صندوق": "صناديق", "وحدة": "وحدات", "قارورة": "قوارير", "طقم": "أطقم", "رول": "رولات", "طبق": "أطباق", "جالون": "جوالين"}
 _THREE = {"KWD", "BHD", "OMR", "JOD", "TND", "LYD", "IQD"}
 
 
@@ -88,6 +91,10 @@ class Say:
         u = self.unit(p)
         if self.ar and v == 2 and " " not in u and u[0] >= "ء":
             return u[:-1] + "تين" if u.endswith("ة") else f"2 {u}" if u in ("كيلو", "لتر") else u + "ين"
+        if self.ar and v == 1 and " " not in u and u[0] >= "ء":
+            return f"{u} " + ("واحدة" if u.endswith("ة") else "واحد")
+        if self.ar and v == int(v) and int(v) % 100 in range(3, 11):
+            u = _PLURAL.get(u, u)
         return f"{q(v)} {u}"
 
     def days(self, n: float) -> str:
@@ -264,6 +271,9 @@ class Say:
         elif s["profit"]:
             parts.append(t(f"ربحك المسجل {self.money(s['profit'])}، ولا بيع في آخر 90 يومًا",
                            f"Recorded profit {self.money(s['profit'])}; no sales in the last 90 days"))
+        elif s["sales90"] and not s["value"]:      # an employee who may not see the cost
+            parts.append(t(f"مبيعاتك في آخر 90 يومًا {self.money(s['sales90'])}، والتكلفة والربح غير ظاهرين هنا",
+                           f"Sales in the last 90 days: {self.money(s['sales90'])}; cost and profit are not shown here"))
         if idle > 0 and s["value"] > 0:
             parts.append(t(f"و{self.money(idle)} من بضاعتك لا تتحرك كما يجب ({pct(idle / s['value'])})",
                            f"{self.money(idle)} of your stock is not moving well ({pct(idle / s['value'])})"))

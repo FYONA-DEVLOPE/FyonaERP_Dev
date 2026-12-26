@@ -261,3 +261,40 @@ async def test_a_quantity_he_names_is_worked_out():
     out = await tools.run("for_quantity", {"name": "أرز", "quantity": 40})
     assert out["buying_it_costs"].startswith("1,400 ") and out["selling_it_brings"].startswith("1,680 ")
     assert out["profit_when_all_sold"].startswith("280 ") and out["with_the_stock_lasts"]
+
+
+def _in_branches():
+    def row(branch, stock, week):
+        n = week * 20
+        return {"id": branch, "name": "تمر سكري", "unit": "علبة", "branch_name": branch, "stock": stock, "price": 25, "cost": 15, "qty": n,
+                "q90": week * 13, "sales": n * 25, "cogs": n * 15, "profit": n * 10, "s90": week * 325, "p90": week * 130, "age": 140,
+                "first": 139, "last": 1, "w": {str(i): week for i in range(20)}}
+    return [row("صنعاء", 60, 6), row("عدن", 0, 3)]
+
+
+@pytest.mark.asyncio
+async def test_each_branch_has_its_own_figures_and_transfers_are_real():
+    from app.domain.services import falcon_brain as brain
+    tools = brain.Tools(brain.Shop({"items": _in_branches()}, "inventory", None, "SAR", "ar"))
+    each = {r["branch"]: r for r in (await tools.run("product", {"name": "تمر"}))["in_each_branch"]}
+    assert each["صنعاء"]["stock"].startswith("60") and each["عدن"]["stock"].startswith("0")
+    alone = await tools.run("product", {"name": "تمر", "branch": "فرع صنعاء"})
+    assert alone["stock_value"].startswith("900 ") and "in_each_branch" not in alone
+    move = (await tools.run("transfers", {}))["transfers"]
+    assert [(m["from"], m["to"]) for m in move] == [("صنعاء", "عدن")]
+    assert 0 < int(move[0]["quantity"].split()[0]) <= 60 - 6 / 7 * 37      # the giver keeps its own month
+    both_out = [dict(r, stock=0) for r in _in_branches()]
+    none = brain.Tools(brain.Shop({"items": both_out}, "inventory", None, "SAR", "ar"))
+    assert (await none.run("transfers", {}))["transfers"] == []
+
+
+@pytest.mark.asyncio
+async def test_a_hidden_cost_is_never_told_as_zero():
+    from app.domain.services import falcon_brain as brain
+    rows = [{k: v for k, v in r.items() if k not in ("cost", "cogs", "profit", "p90", "branch_name")} for r in _in_branches()[:1]]
+    shop = brain.Shop({"items": rows}, "inventory", None, "SAR", "ar")
+    assert shop.no_costs
+    out = await brain.Tools(shop).run("overview", {})
+    assert "sales_90_days" in out and not any(k.startswith("profit") or k == "stock_value" for k in out)
+    report = await brain.report(shop, "")
+    assert "غير ظاهرين" in report["status_line"]
