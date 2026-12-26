@@ -844,6 +844,44 @@ def stale_record(query: str, reply: str, messages) -> list[str]:
     return [m for m, v in said.items() if v not in whole] or list(said)
 
 
+def only_current(query: str, reply: str, messages) -> str:
+    """«كم صار الكاش؟» after «صرفت 50»: 600 already has it taken off. «بعد
+    المصروف يصير 550» is cut from there on, whatever the model insists."""
+    text = str(reply or '')
+    if not _NOW.search(str(query or '')) or len(str(query)) > 60 or _PLAN.search(str(query)):
+        return text
+    rows = [r for r in _records(messages).values() if 'balance' in r]
+    about = [r for r in rows if _named(r.get('name'), query)]
+    if len(about) != 1:
+        return text
+    try:
+        now = float(about[0]['balance'])
+    except (TypeError, ValueError):
+        return text
+    his = {abs(x) for m in messages or [] if isinstance(m, dict) and m.get('role') == 'user' for x in _numbers(m.get('content'))} - {0}
+    fine = {float(r['balance']) for r in rows if str(r.get('balance')).replace('.', '', 1).replace('-', '', 1).isdigit()} | his
+    twice = {now - h for h in his} - fine       # taken off a second time
+    kept, cut = [], False
+    for line in text.split('\n'):
+        parts = []
+        for part in re.split(r'(?<=[.؟!])\s+(?=\D)', line):
+            if any(abs(v - t) < .011 for v in _numbers(part.translate(_EASTERN)) for t in twice):
+                cut = True
+                break
+            parts.append(part)
+        if parts:
+            kept.append(' '.join(parts))
+        if cut:
+            break
+    if not cut:
+        return text
+    left = '\n'.join(kept).strip()
+    if any(abs(v - now) < .011 for v in _numbers(left.translate(_EASTERN))):
+        return left
+    amount = f'{now:,.2f}'.rstrip('0').rstrip('.')
+    return f'«{about[0].get("name")}»: ' + f'{amount} {about[0].get("currency") or ""}'.strip()
+
+
 def standing(messages) -> str:
     """His balances and debts as they are now, said right before his question:
     what stands far up in the prompt lost to «I paid 200» of the last line."""

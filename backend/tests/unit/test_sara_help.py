@@ -83,3 +83,17 @@ def test_a_bare_call_mark_never_reaches_him():
         assert f.call_as_text(mark) and '<' not in f.without_calls(mark)
         assert f.without_calls('الفرع الرئيسي أعلى ربحًا.\n' + mark) == 'الفرع الرئيسي أعلى ربحًا.'
     assert not f.call_as_text('الربح < 5% من البيع')
+
+
+def test_a_spending_is_never_taken_off_the_balance_twice():
+    import json
+    from app.domain.services import sara_forms as f
+    read = [{'role': 'system', 'content': json.dumps([{'id': 'a' * 8, 'name': 'الكاش', 'balance': 600, 'currency': 'SAR'},
+                                                      {'id': 'b' * 8, 'name': 'الراجحي', 'balance': 4200, 'currency': 'SAR'}], ensure_ascii=False)},
+            {'role': 'user', 'content': 'سجل مصروف 50 غداء من الكاش'}, {'role': 'user', 'content': 'كم صار الكاش'}]
+    q = 'كم صار الكاش'
+    assert f.only_current(q, 'رصيد الكاش الحالي **600 ريال سعودي**.\n\nلو صرفت 50 ريال للغداء يصير **550 ريال سعودي**.', read) == 'رصيد الكاش الحالي **600 ريال سعودي**.'
+    assert '600' in f.only_current(q, 'الكاش صار 550 ريال سعودي.', read) and '550' not in f.only_current(q, 'الكاش صار 550 ريال سعودي.', read)
+    fine = 'الكاش الآن 600 ريال سعودي، كان 650 وصرفت منه 50.'
+    assert f.only_current(q, fine, read) == fine
+    assert f.only_current('كم أصرف في اليوم', 'اصرف 550.', read) == 'اصرف 550.'

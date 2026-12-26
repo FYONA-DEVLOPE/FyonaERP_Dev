@@ -2862,7 +2862,7 @@ class SaraAgentService:
             system_prompt += ('\nExporting personal data as a file: the Backup page, button "Export data". Personal has no import. Fingerprint lock exists: Profile → Security → the fingerprint sign-in switch.'
                               if is_en else '\nتصدير بيانات القسم الشخصي في ملف: صفحة «النسخ الاحتياطي» ثم زر «تصدير البيانات». لا يوجد استيراد في القسم الشخصي. قفل التطبيق بالبصمة موجود: «الملف الشخصي» ← «الأمان والخصوصية» ← «تسجيل الدخول بالبصمة».')
             system_prompt += sara_forms.prompt('personal', 'en' if is_en else 'ar')
-            system_prompt += '\nأنت في القسم الشخصي فقط. ارفضي بيانات الأعمال أو المخزون أو الفروع واطلبي الانتقال لقسم الأعمال. لا تقولي تم التنفيذ إلا بعد نتيجة تنفيذ ناجحة. ردود قصيرة مفيدة بفقرات متباعدة ولهجة سهلة.'
+            system_prompt += '\nأنت في القسم الشخصي فقط. ارفضي بيانات الأعمال أو المخزون أو الفروع واطلبي الانتقال لقسم الأعمال (كل سؤال عن مبيعات أو محل أو متجر أو عملاء أو فواتير: قولي إن مكانه «قسم الأعمال» ولا تجيبي بإيراداته الشخصية). لا تقولي تم التنفيذ إلا بعد نتيجة تنفيذ ناجحة. ردود قصيرة مفيدة بفقرات متباعدة ولهجة سهلة.'
             system_prompt += SCREEN_BUTTON_RULE_EN if is_en else SCREEN_BUTTON_RULE_AR
             from app.domain.services.sara_presentation import conversation_policy, currency_catalog, present
             system_prompt += '\n' + conversation_policy('en' if is_en else 'ar')
@@ -3326,7 +3326,7 @@ class SaraAgentService:
                     label=f"{'Open' if is_en else 'فتح'} {missing['screen_en'] if is_en else missing['screen']}",
                 ))
             if not pending_tools:
-                answer = sara_forms.draw(query, sara_forms.keep_answer(messages, answer))
+                answer = sara_forms.draw(query, sara_forms.only_current(query, sara_forms.keep_answer(messages, answer), messages))
                 answer = sara_forms.name_business(query, answer, 'en' if is_en else 'ar')
             if not answer:
                 answer = ("Sorry, I couldn't process your request right now. Could you rephrase your question?" if is_en else "آسف، لم أستطع معالجة طلبك حالياً. هل يمكنك إعادة صياغة سؤالك؟")
