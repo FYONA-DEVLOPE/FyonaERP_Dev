@@ -239,3 +239,25 @@ def test_the_report_says_the_rates_it_used():
     assert "| 3.75 ريال سعودي |" in card and "| 1 ريال سعودي | 140 ريال يمني قديم |" in card
     assert card.count("\n|") == 3
     assert words.Say("ar", "KWD", date(2026, 12, 26)).money(0.000575).startswith("0.000575 ")
+
+
+def test_price_less_cost_is_the_profit_he_reads():
+    from datetime import date
+    from app.domain.services import falcon_words as words
+    import re
+    for code, k in (("YER_NEW", 124.13), ("KWD", .08192), ("USD", .2666666667), ("JPY", 41.65), ("SAR", 1)):
+        say = words.Say("ar", code, date(2026, 12, 26))
+        n = [float(re.match(r"[\d,.]+", say.money(v * k))[0].replace(",", "")) for v in (12, 9, 3)]
+        assert abs(n[0] - n[1] - n[2]) <= .0101 if code != "KWD" else abs(n[0] - n[1] - n[2]) <= .00101, (code, n)
+    assert words.Say("ar", "KWD", date(2026, 12, 26)).money(.98304).startswith("0.983 ")
+
+
+@pytest.mark.asyncio
+async def test_a_quantity_he_names_is_worked_out():
+    from app.domain.services import falcon_brain as brain
+    item = {"id": "r", "name": "أرز بسمتي", "unit": "كيس", "stock": 8, "price": 42, "cost": 35, "qty": 140, "q90": 140, "sales": 5880,
+            "cogs": 4900, "profit": 980, "s90": 5880, "p90": 980, "age": 90, "first": 89, "last": 1, "w": {str(i): 11 for i in range(13)}}
+    tools = brain.Tools(brain.Shop({"items": [item]}, "inventory", None, "SAR", "ar"))
+    out = await tools.run("for_quantity", {"name": "أرز", "quantity": 40})
+    assert out["buying_it_costs"].startswith("1,400 ") and out["selling_it_brings"].startswith("1,680 ")
+    assert out["profit_when_all_sold"].startswith("280 ") and out["with_the_stock_lasts"]

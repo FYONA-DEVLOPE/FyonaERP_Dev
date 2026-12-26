@@ -304,6 +304,8 @@ TOOLS = [
     _tool("price_change", "What a new price or a discount does to the profit, and how much must be sold to keep the same profit. Give exactly one of new_price, change_percent (-10 = a 10% discount), wanted_margin_percent.",
           {"name": _NAME, "new_price": {"type": "number"}, "change_percent": {"type": "number"},
            "wanted_margin_percent": {"type": "number"}}, ["name"]),
+    _tool("for_quantity", "What a quantity HE names comes to: what buying it costs, what selling it brings and the profit, how long it lasts. «بكم أشتري 40 كيس؟», «كم أربح لو بعت 100؟».",
+          {"name": _NAME, "quantity": {"type": "number"}}, ["name", "quantity"]),
     _tool("season", "A trade season: when it begins, when to buy, which goods it moves, which of his products suit it and what they sold in it last time. Without a key: the coming seasons.",
           {"key": {"type": "string", "enum": list(seasons.KEYS)}}),
     _tool("product_season", "Which seasons raise the sales of one kind of goods, sold in the shop or not.", {"name": _NAME}, ["name"]),
@@ -332,6 +334,7 @@ _SYSTEM_AR = """أنت «الصقر»، خبير تجارة ومخزون يكل�
 - «هل هو ناجح؟» يُجاب من بيعه في المحل أولًا (product)، ومن المصدر العام فقط إن لم يكن يبيعه (market).
 - إذا كان السؤال بلا اسم منتج والنطاق منتج واحد فالمقصود هذا المنتج.
 - إذا ذكر مدة المورّد أو مبلغًا أو سعرًا فمرّره للأداة كما قاله.
+- كمية يسميها هو («بكم أشتري 40 كيس»، «كم أربح لو بعت 100»): for_quantity.
 - سؤال عن سعر الصرف أو تحويل مبلغ: exchange_rate. قل السعر مباشرة بلا ذكر مصدر.
 - طلب عام («نصيحة واحدة»، «وش أسوي؟»): استدعِ overview وأعطه أول قرار، ولا تسأله عن أي شيء.
 - لا تذكر كلمة «الأداة» ولا ما يجري خلف الجواب.
@@ -356,6 +359,7 @@ The answer:
 - "Is it successful?" is answered from its sales in the shop first (product); from the public source only when he does not sell it (market).
 - No product named and the scope is one product: he means that product.
 - A supplier's time, a budget or a price he mentions goes to the tool as he said it.
+- A quantity he names ("what do 40 bags cost", "what if I sell 100"): for_quantity.
 - Exchange rates and converting an amount: exchange_rate. Say the rate at once, with no source.
 - A general request ("one piece of advice", "what should I do?"): call overview and give the first decision; do not ask back.
 - Never mention tools or what happens behind the answer.
@@ -631,6 +635,37 @@ class Tools:
         out["not_known"] = "how many customers the new price brings or loses cannot be known before trying"
         self.draw.append(":::cards " + p.name + "\n" + "\n".join(f"| {a} | {b} |" for a, b in rows) + "\n:::")
         self.fallback.append(line)
+        return out
+
+    async def _for_quantity(self, name: str = "", quantity=None):
+        p, other = await self._pick(name)
+        if p is None:
+            return other
+        say, t, n = self.say, self.say.t, float(quantity or 0)
+        if not 0 < n < 1e9:
+            return {"error": "ask him for the quantity", **self.facts(p)}
+        qty, rows, out = say.qty(p, n), [], {"name": p.name, "quantity": say.qty(p, n), "stock_now": say.qty(p, p.stock)}
+        if p.cost > 0:
+            out["cost_each"], out["buying_it_costs"] = say.money(p.cost), say.money(p.cost * n)
+            rows.append((t("تكلفة الشراء", "Buying it"), say.money(p.cost * n)))
+        else:
+            out["cost"] = "not recorded"
+        if p.price > 0:
+            out["price_each"], out["selling_it_brings"] = say.money(p.price), say.money(p.price * n)
+            rows.append((t("قيمة البيع", "Selling it"), say.money(p.price * n)))
+        if p.cost > 0 and p.price > 0:
+            out["profit_when_all_sold"] = say.money((p.price - p.cost) * n)
+            rows.append((t("الربح بعد بيعها", "Profit when sold"), say.money((p.price - p.cost) * n)))
+        if (w := p.m["weekly"]) and w > 0:
+            out["the_quantity_lasts"] = say.days(n / w * 7)
+            out["with_the_stock_lasts"] = say.days((n + max(p.stock, 0)) / w * 7)
+            rows.append((t("تكفي مع الموجود", "Lasts with the stock"), out["with_the_stock_lasts"]))
+        if (o := p.m["order"]) and o["qty"]:
+            out["recommended_order_now"] = say.qty(p, o["qty"])
+        self.fallback.append(t(f"{qty} من {p.name}: ", f"{qty} of {p.name}: ") + t("، ", ", ").join(f"{a} {b}" for a, b in rows) + "."
+                             if rows else t("سعر المنتج وتكلفته غير مسجلين.", "Its price and cost are not recorded."))
+        if rows:
+            self.draw.append(f":::cards {p.name}: {qty}\n" + "\n".join(f"| {a} | {b} |" for a, b in rows) + "\n:::")
         return out
 
     async def _season(self, key: str = ""):
@@ -953,6 +988,8 @@ async def _talk(shop: Shop, tools: Tools, msgs: list, spoken: str) -> str:
                 msgs.append({"role": "tool", "tool_call_id": c.id, "content": json.dumps(out, ensure_ascii=False)})
             continue
         answer = _tidy(msg.content)
+        if corrected:      # he saw no first answer: nothing to apologise for
+            answer = re.sub(r"^(?:آسف|معذرة|أعتذر|عذرًا|عذرا|sorry|apologies)[^،,.:]{0,25}[،,.:]\s*", "", answer, flags=re.I)
         bad = unproven(answer, " ".join(tools.evidence) + " " + spoken)
         gone = false_gone(answer, shop.products)
         if answer and not bad and not gone:
@@ -968,8 +1005,8 @@ async def _talk(shop: Shop, tools: Tools, msgs: list, spoken: str) -> str:
                 spoken += " " + have
                 continue
             msgs.append({"role": "user", "content": shop.say.t(
-                f"أرقام في جوابك ليست من نتائج الأدوات: {'، '.join(bad)}. استدعِ الأداة المناسبة، أو أعد الجواب بأرقام الأدوات فقط وبلا هذه الأرقام.",
-                f"Numbers in your answer are not from the tools: {', '.join(bad)}. Call the right tool, or answer again with tool figures only.")
+                f"أرقام في جوابك ليست من نتائج الأدوات: {'، '.join(bad)}. استدعِ الأداة المناسبة، أو أعد الجواب كاملًا بأرقام الأدوات فقط وبلا هذه الأرقام، بلا اعتذار ولا إشارة إلى تصحيح.",
+                f"Numbers in your answer are not from the tools: {', '.join(bad)}. Call the right tool, or give the whole answer again with tool figures only, with no apology or mention of a correction.")
                 if bad else shop.say.t("أجب الآن بجملة واضحة.", "Answer now in a clear sentence.")})
             continue
         # Keep what is proven; drop the sentences that are not.

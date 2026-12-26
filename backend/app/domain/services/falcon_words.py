@@ -30,6 +30,9 @@ def pct(v: float) -> str:
     return (f"{p:.0f}" if p == int(p) else f"{p:.1f}") + "%"
 
 
+_THREE = {"KWD", "BHD", "OMR", "JOD", "TND", "LYD", "IQD"}
+
+
 class Say:
     def __init__(self, lang: str, currency: str, today: date):
         self.ar, self.currency_code, self.today = lang != "en", currency, today
@@ -39,12 +42,15 @@ class Say:
         return ar if self.ar else en
 
     def money(self, v: float) -> str:
-        r = eng.half_up(v, 2)
+        # Dinars of a thousand fils; and to the last piaster below ten
+        # thousand, so that price - cost is the profit he reads.
+        places = 3 if self.currency_code in _THREE and abs(v) < 1000 else 2
+        r = eng.half_up(v, places)
         if 0 < abs(v) < 1 and abs(r - v) > abs(v) * 0.005:
             # A few old rials in dinars: 0.0043, never «0».
             digits = min(8, 2 - math.floor(math.log10(abs(v))))
             return f"{eng.half_up(v, digits):.{digits}f}".rstrip("0") + f" {self.cur}"
-        return f"{r:,.0f} {self.cur}" if r == int(r) or abs(r) >= 1000 else f"{r:,.2f} {self.cur}"
+        return f"{r:,.0f} {self.cur}" if r == int(r) or abs(r) >= 10000 else f"{r:,.{places}f} {self.cur}"
 
     def currency(self, code: str) -> str:
         return currency_name(code, "ar" if self.ar else "en")
